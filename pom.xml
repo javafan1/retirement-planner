@@ -19,6 +19,7 @@
         <git.commit.id.abbrev>unknown</git.commit.id.abbrev>
     </properties>
 
+
     <dependencies>
 
         <dependency>
@@ -98,6 +99,11 @@
                     <mainClass>
                         com.daviddunn.retirementplanner.ui.MainApplication
                     </mainClass>
+
+                    <options>
+                        <option>-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=127.0.0.1:5005</option>
+                    </options>
+
                 </configuration>
             </plugin>
 
@@ -132,6 +138,10 @@
                                 <includeOnlyProperty>^git.commit.id$</includeOnlyProperty>
                                 <includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
                             </includeOnlyProperties>
+
+
+
+
                         </configuration>
                     </plugin>
                 </plugins>

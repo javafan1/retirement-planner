@@ -53,6 +53,10 @@ public final class RothConversionConfiguration {
     }
 
     public static void validateTransition(RetirementPlan plan, RothConversionRequest proposed) {
+        if (proposed != null && proposed.isEnabled() && proposed.getSourcePolicy() != null
+                && !com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.supportsSurvivorIraConversionSources(plan)) {
+            throw new SurvivorIraConversionSources.Unavailable("Survivor IRA conversion requires an admitted Spouse-as-Owner IRA projection.");
+        }
         if (proposed == null || !proposed.isEnabled() || assess(plan).canEnable()) return;
         if (!same(plan.getRothConversionRequest(), proposed))
             throw new IllegalArgumentException("Roth conversions cannot be newly enabled or edited without a supported present-owner source available now or in a future year. The saved schedule remains unchanged.");
@@ -60,7 +64,8 @@ public final class RothConversionConfiguration {
 
     public static RothConversionRequest disabled(RothConversionRequest saved) {
         return saved == null ? null : new RothConversionRequest(false, saved.getStartYear(), saved.getAnnualAmount(),
-                saved.getStopRule(), saved.getStrategy(), saved.getFrequency(), saved.getCustomTargetTaxableIncome(), saved.getScheduling());
+                saved.getStopRule(), saved.getStrategy(), saved.getFrequency(), saved.getCustomTargetTaxableIncome(), saved.getScheduling(),
+                saved.getSourcePolicy());
     }
 
     public static boolean same(RothConversionRequest a, RothConversionRequest b) {
@@ -69,7 +74,7 @@ public final class RothConversionConfiguration {
                 && decimalEquals(a.getAnnualAmount(), b.getAnnualAmount()) && a.getStopRule() == b.getStopRule()
                 && a.getStrategy() == b.getStrategy() && a.getFrequency() == b.getFrequency()
                 && decimalEquals(a.getCustomTargetTaxableIncome(), b.getCustomTargetTaxableIncome())
-                && Objects.equals(a.getScheduling(), b.getScheduling());
+                && Objects.equals(a.getScheduling(), b.getScheduling()) && a.getSourcePolicy() == b.getSourcePolicy();
     }
 
     private static boolean decimalEquals(BigDecimal a, BigDecimal b) {

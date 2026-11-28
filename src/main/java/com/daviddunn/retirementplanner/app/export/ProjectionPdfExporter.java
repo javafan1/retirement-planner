@@ -587,6 +587,8 @@ public class ProjectionPdfExporter {
         if (RothConversionRequest.usesVersionedExecution(roth)) {
             writeKeyValue("Roth End Year", Integer.toString(roth.getScheduling().conversionEndYear()), GRAY);
             writeKeyValue("When RMDs Begin", roth.getScheduling().rmdSchedulingPolicy().label(), GRAY);
+            if (roth.getSourcePolicy() != null)
+                writeKeyValue("Roth Sources", "Includes eligible survivor-owned traditional IRAs", GRAY);
             if (roth.getCustomTargetTaxableIncome() != null)
                 writeKeyValue("Roth Taxable Income Target", money(roth.getCustomTargetTaxableIncome()), GRAY);
         } else if (roth != null) {

@@ -3305,7 +3305,7 @@ public class ResultsSummaryView extends BorderPane {
                             stopRule,
                             strategy,
                             frequency,
-                            customTargetTaxableIncome, pendingRothSchedule.read());
+                            customTargetTaxableIncome, pendingRothSchedule.read(), pendingRothSchedule.readSourcePolicy());
 
             com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.validateTransition(currentPlan, request);
             submitRothConversion(request);

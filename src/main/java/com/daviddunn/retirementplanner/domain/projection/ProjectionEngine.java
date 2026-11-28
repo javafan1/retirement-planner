@@ -13,6 +13,7 @@ import com.daviddunn.retirementplanner.domain.income.HouseholdPensionIncomeCalcu
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
+import com.daviddunn.retirementplanner.domain.roth.SurvivorIraConversionSources;
 import com.daviddunn.retirementplanner.domain.rules.FederalTaxBracket;
 import com.daviddunn.retirementplanner.domain.rules.FederalTaxRules;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
@@ -332,14 +333,52 @@ public class ProjectionEngine {
                 Optional.empty());
         int finalYear = assumptions.getProjectionStartDate().getYear() + assumptions.getProjectionLengthYears() - 1;
         return deaths.firstDeathYear().filter(year -> year.getValue() <= finalYear).isEmpty()
-                || requestsAppliedSpousalIraRmd(plan);
+                || requestsAppliedSpousalIraRmd(plan)
+                || isEmptySpousalRetirementSuccession(plan);
+    }
+
+    private static boolean isEmptySpousalRetirementSuccession(RetirementPlan plan) {
+        var assumptions = plan.getPlanningAssumptions();
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
+                Optional.empty());
+        var firstDeath = deaths.firstDeathYear();
+        if (!plan.getHousehold().hasSpouse() || firstDeath.isEmpty()
+                || firstDeath.get().getValue() < assumptions.getProjectionStartDate().getYear()
+                || firstDeath.get().getValue() > SpousalIraRmdPolicy.finalRequestYear(plan)) return false;
+
+        return plan.getAccountPortfolio().getAccounts().stream().noneMatch(account -> {
+            var type = account.getType();
+            return type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA
+                    || type.requiresIndividualOwnership() && deaths.deathDate(account.getOwnership()).isPresent();
+        });
+    }
+
+    public static boolean supportsSurvivorIraConversionSources(RetirementPlan plan) {
+        return supportsVersionedRothScheduling(plan)
+                && (requestsSpousalIraRmd(plan) || isEmptySpousalRetirementSuccession(plan));
     }
 
     /** Explicit normal workflow. Contextual and analyzer entry points retain their versioned-request refusal. */
     public ProjectionExecutionResult projectNormalWithRothScheduling(RetirementPlan plan) {
         if (!RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())
-                || !supportsVersionedRothScheduling(plan) || arkansasValidation != null || arkansasProduction) {
+                || arkansasValidation != null || arkansasProduction) {
             throw new RothConversionRequest.SchedulingUnavailable();
+        }
+        if (!supportsVersionedRothScheduling(plan)) {
+            if (plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()
+                    == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL
+                    && com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
+                        == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC) {
+                throw new RothConversionRequest.SchedulingUnavailable(
+                        "Version-1 Roth scheduling cannot run with this modeled death. "
+                        + "A supported spousal retirement inheritance route requires a matching deceased spouse "
+                        + "retirement account, an applicable inheritance election, and a projection year after death.",
+                        SpousalInheritanceAdmission.inspect(plan));
+            }
+            throw new RothConversionRequest.SchedulingUnavailable();
+        }
+        if (plan.getRothConversionRequest().getSourcePolicy() != null && !supportsSurvivorIraConversionSources(plan)) {
+            throw new SurvivorIraConversionSources.Unavailable("Survivor IRA conversion requires an admitted Spouse-as-Owner IRA projection.");
         }
         com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission.requireDeterministicSupported(plan);
         boolean ownerEmployer = requestsSpousalPostRbd401kOwner(plan);
@@ -1094,6 +1133,8 @@ public class ProjectionEngine {
         var conversionOwners = versionedRoth ? eligibleOwners.stream()
                 .filter(owner -> deathView.isAlive(owner, calendarYear)).collect(java.util.stream.Collectors.toUnmodifiableSet())
                 : eligibleOwners;
+        var successorSources = versionedRoth && rothConversionRequest.getSourcePolicy() != null && membership != null
+                ? membership.survivorConversionSources() : SurvivorIraConversionSources.NONE;
         if (rothConversionRequest != null && (versionedRoth
                 ? scheduledRothConversionPolicy.shouldExecuteVersioned(rothConversionRequest, calendarYear,
                         householdSubjectToRmd, householdRmdHasOccurred)
@@ -1181,7 +1222,7 @@ public class ProjectionEngine {
                                         socialSecurityResult,
                                         availableHouseholdCashForTaxes,
                                         authoritativePensionIncome, preConversionSources, taxContext, conversionOwners,
-                                        assumptions.getStateTaxAssumptions(), survivorIraPeriod);
+                                        assumptions.getStateTaxAssumptions(), survivorIraPeriod, successorSources);
                 }
             }
         }
@@ -1234,12 +1275,12 @@ public class ProjectionEngine {
             rothConversion = rothConversion.min(
                     projectedPortfolioRothConverter
                             .getMaximumConvertibleAmount(
-                                    portfolioAfterAdditionalWithdrawal, conversionOwners, calendarYear));
+                                    portfolioAfterAdditionalWithdrawal, conversionOwners, calendarYear, successorSources));
 
             rothConversionResult =
                     projectedPortfolioRothConverter.convertHousehold(
                             portfolioAfterAdditionalWithdrawal,
-                            rothConversion, conversionOwners, calendarYear);
+                            rothConversion, conversionOwners, calendarYear, successorSources);
 
             rothConversion = rothConversionResult.getTotalConversion();
 

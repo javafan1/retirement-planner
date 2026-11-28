@@ -5,6 +5,7 @@ import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
 import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -36,6 +37,7 @@ public final class RothConversionDestinationService {
 
         int startYear = plan.getPlanningAssumptions().getProjectionStartDate().getYear();
         int endYear = Math.addExact(startYear, plan.getPlanningAssumptions().getProjectionLengthYears() - 1);
+        if (request.getSourcePolicy() != null) endYear = Math.min(endYear, request.getScheduling().conversionEndYear());
         int firstScheduledYear = Math.max(startYear, request.getStartYear());
         if (firstScheduledYear > endYear) {
             return List.of();
@@ -44,6 +46,18 @@ public final class RothConversionDestinationService {
         Set<AccountOwnership> presentOwners = plan.getHousehold().peopleByOwner().keySet();
         List<Account> accounts = plan.getAccountPortfolio().getAccounts();
         List<AccountOwnership> missing = new ArrayList<>();
+        AccountOwnership prospectiveSuccessor = null;
+        if (request.getSourcePolicy() != null && ProjectionEngine.requestsSpousalIraRmd(plan)) {
+            var deaths = plan.getPlanningAssumptions().getDeathScenarioAssumptions();
+            if (deaths.getDeathYear() != null && deaths.getDeathYear() < endYear) {
+                prospectiveSuccessor = switch (deaths.getDeathScenario()) {
+                    case PRIMARY_DIES -> AccountOwnership.SPOUSE;
+                    case SPOUSE_DIES -> AccountOwnership.PRIMARY;
+                    default -> null;
+                };
+            }
+        }
+        int lastScheduledYear = endYear;
         for (AccountOwnership owner : List.of(AccountOwnership.PRIMARY, AccountOwnership.SPOUSE)) {
             if (!presentOwners.contains(owner) || hasDestination(accounts, owner)) {
                 continue;
@@ -51,8 +65,8 @@ public final class RothConversionDestinationService {
             boolean sourceUsableDuringSchedule = accounts.stream()
                     .filter(account -> account.getOwnership() == owner)
                     .filter(account -> RothConversionEligibilityPolicy.isSupportedPretaxSource(account.getType()))
-                    .anyMatch(account -> usableDuringSchedule(account, firstScheduledYear, endYear));
-            if (sourceUsableDuringSchedule) {
+                    .anyMatch(account -> usableDuringSchedule(account, firstScheduledYear, lastScheduledYear));
+            if (sourceUsableDuringSchedule || owner == prospectiveSuccessor) {
                 missing.add(owner);
             }
         }

@@ -2,6 +2,7 @@ package com.daviddunn.retirementplanner.domain.roth;
 
 import java.util.Set;
 import com.daviddunn.retirementplanner.domain.financial.Account;
+import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.AccountReference;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedAccountBalance;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedPortfolio;
@@ -114,6 +115,16 @@ public final class ProjectedPortfolioRothConverter {
 
     private ProjectedRothConversionResult convertHouseholdForYear(ProjectedPortfolio portfolio, BigDecimal amount,
             Set<AccountOwnership> eligibleOwners, Integer calendarYear) {
+        return convertHouseholdForYear(portfolio, amount, eligibleOwners, calendarYear, SurvivorIraConversionSources.NONE);
+    }
+
+    public ProjectedRothConversionResult convertHousehold(ProjectedPortfolio portfolio, BigDecimal amount,
+            Set<AccountOwnership> eligibleOwners, int calendarYear, SurvivorIraConversionSources successors) {
+        return convertHouseholdForYear(portfolio, amount, eligibleOwners, calendarYear, successors);
+    }
+
+    private ProjectedRothConversionResult convertHouseholdForYear(ProjectedPortfolio portfolio, BigDecimal amount,
+            Set<AccountOwnership> eligibleOwners, Integer calendarYear, SurvivorIraConversionSources successors) {
         eligibleOwners = Set.copyOf(Objects.requireNonNull(eligibleOwners));
         Objects.requireNonNull(
                 portfolio,
@@ -195,6 +206,29 @@ public final class ProjectedPortfolioRothConverter {
             }
         }
 
+        if (!successors.isEmpty()) {
+            for (ProjectedAccountBalance projected : portfolio.getAccountBalances()) {
+                if (remaining.signum() == 0) break;
+                var source = projected.getAccount();
+                var disposition = successors.find(AccountReference.capture(source));
+                if (disposition == null || projected.getBalance().signum() <= 0) continue;
+                var owner = disposition.effectiveRmdOwner().orElseThrow();
+                if (!eligibleOwners.contains(owner) || disposition.year().getValue() != calendarYear) {
+                    throw new SurvivorIraConversionSources.Unavailable("Survivor IRA conversion ownership does not match the current year.");
+                }
+                successors.requireAge(disposition);
+                var destination = findDestinationAccount(updatedPortfolio, owner);
+                if (destination == null) {
+                    throw new SurvivorIraConversionSources.Unavailable("A survivor Roth IRA is required before converting an inherited own IRA.");
+                }
+                var amountToMove = updatedPortfolio.getBalance(source).min(remaining);
+                updatedPortfolio = updatedPortfolio.withWithdrawal(source, amountToMove);
+                updatedPortfolio = updatedPortfolio.withBalance(destination,
+                        updatedPortfolio.getBalance(destination).add(amountToMove));
+                allocations.add(new RothConversionAllocation(owner, source, destination, amountToMove, disposition));
+                remaining = remaining.subtract(amountToMove);
+            }
+        }
         return new ProjectedRothConversionResult(
                 updatedPortfolio,
                 allocations);
@@ -231,6 +265,17 @@ public final class ProjectedPortfolioRothConverter {
                         findDestinationAccount(portfolio, projected.getAccount().getOwnership()),
                         owners, projected.getBalance(), calendarYear).maximumConvertibleAmount())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    public BigDecimal getMaximumConvertibleAmount(ProjectedPortfolio portfolio, Set<AccountOwnership> owners,
+            int calendarYear, SurvivorIraConversionSources successors) {
+        BigDecimal original = maximumForYear(portfolio, owners, calendarYear);
+        if (successors.isEmpty()) return original;
+        // The trial allocator validates age and destination only when it reaches a positive successor debit.
+        return original.add(portfolio.getAccountBalances().stream()
+                .filter(position -> successors.find(AccountReference.capture(position.getAccount())) != null)
+                .map(ProjectedAccountBalance::getBalance).filter(balance -> balance.signum() > 0)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
 //    private ProjectedAccountBalance findSourceAccount(

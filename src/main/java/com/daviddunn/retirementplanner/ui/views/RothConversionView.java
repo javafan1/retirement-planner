@@ -756,7 +756,7 @@ public class RothConversionView extends VBox {
         }
         return read(enabledCheckBox, "Conversion schedule", () -> {
             var proposed = new RothConversionRequest(true, year, amount, stop, strategy, frequency, target,
-                    pendingSchedule.read());
+                    pendingSchedule.read(), pendingSchedule.readSourcePolicy());
             com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.validateTransition(currentPlan, proposed);
             return proposed;
         });
@@ -768,7 +768,7 @@ public class RothConversionView extends VBox {
         }
         return Arrays.<Object>asList(request.isEnabled(), request.getStartYear(), request.getAnnualAmount(),
                 request.getStrategy(), request.getCustomTargetTaxableIncome(), request.getFrequency(),
-                request.getStopRule(), request.getScheduling()).stream()
+                request.getStopRule(), request.getScheduling(), request.getSourcePolicy()).stream()
                 .map(value -> value instanceof BigDecimal decimal ? decimal.stripTrailingZeros() : value)
                 .toList();
     }

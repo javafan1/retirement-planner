@@ -16,6 +16,8 @@ import java.util.stream.Collectors;
 public final class PendingRothSchedulingView extends GridPane {
     private final Label pending = new Label();
     private final CheckBox versioned = new CheckBox("Use start and end year scheduling");
+    private final CheckBox survivorIra = new CheckBox("Include eligible survivor-owned inherited traditional IRAs");
+    private final javafx.beans.property.BooleanProperty survivorRoute = new javafx.beans.property.SimpleBooleanProperty();
     private final TextField endYear = new TextField();
     private final ComboBox<String> policy = new ComboBox<>();
 
@@ -37,6 +39,10 @@ public final class PendingRothSchedulingView extends GridPane {
         add(versioned, 0, 1, 2, 1);
         addRow(2, new Label("End Year"), endYear);
         addRow(3, new Label("When RMDs Begin"), policy);
+        survivorIra.setId("survivor-ira-roth-sources");
+        InputHelp.install(survivorIra, "Applies to eligible own-IRA succession after required distributions. Beneficiary accounts and inherited employer rollovers are excluded.");
+        survivorIra.disableProperty().bind(versioned.selectedProperty().not().or(survivorRoute.not().and(survivorIra.selectedProperty().not())));
+        add(survivorIra, 0, 4, 2, 1);
         policy.disableProperty().bind(versioned.disableProperty().or(versioned.selectedProperty().not()));
         InputHelp.linkGridLabels(this);
     }
@@ -47,6 +53,7 @@ public final class PendingRothSchedulingView extends GridPane {
         var scheduling = draft == null ? null : draft.getScheduling();
         refreshAdmission(plan);
         versioned.setSelected(scheduling != null && (!versioned.isDisabled() || saved != null));
+        survivorIra.setSelected(saved != null && saved.getSourcePolicy() != null);
         endYear.setText(scheduling == null ? (saved == null ? "" : Integer.toString(saved.getStartYear()))
                 : Integer.toString(scheduling.conversionEndYear()));
         policy.setValue(scheduling == null ? RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR.label()
@@ -55,19 +62,26 @@ public final class PendingRothSchedulingView extends GridPane {
 
     public void refreshAdmission(RetirementPlan plan) {
         versioned.setDisable(!ProjectionEngine.supportsVersionedRothScheduling(plan));
+        survivorRoute.set(ProjectionEngine.supportsSurvivorIraConversionSources(plan));
         pending.setText(versioned.isDisabled() ? "Versioned scheduling requires a supported Florida Basic normal projection." : "");
         pending.setManaged(versioned.isDisabled());
     }
 
     public boolean selected() { return versioned.isSelected(); }
     public java.util.List<Object> draftFields() {
-        return java.util.Arrays.asList(selected(), endYear.getText(), policy.getValue());
+        return java.util.Arrays.asList(selected(), endYear.getText(), policy.getValue(), survivorIra.isSelected());
     }
 
     public void onChange(Runnable listener) {
         versioned.selectedProperty().addListener((o, a, b) -> listener.run());
         endYear.textProperty().addListener((o, a, b) -> listener.run());
         policy.valueProperty().addListener((o, a, b) -> listener.run());
+        survivorIra.selectedProperty().addListener((o, a, b) -> listener.run());
+    }
+
+    public RothConversionRequest.SourcePolicy readSourcePolicy() {
+        return selected() && survivorIra.isSelected()
+                ? RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA : null;
     }
 
     public RothConversionRequest.Scheduling read() {

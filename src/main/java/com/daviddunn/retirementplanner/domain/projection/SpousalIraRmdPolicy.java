@@ -71,22 +71,49 @@ final class SpousalIraRmdPolicy {
 
     private static boolean requested(RetirementPlan plan, AccountType sourceType,
             SpousalInheritanceAssumption.Treatment selected) {
+        return requestFailure(plan, sourceType, selected) == SpousalInheritanceAdmission.Prerequisite.NONE;
+    }
+
+    static SpousalInheritanceAdmission.Prerequisite requestFailure(RetirementPlan plan, AccountType sourceType,
+            SpousalInheritanceAssumption.Treatment selected) {
         var assumptions = plan.getPlanningAssumptions();
         var choice = assumptions.getEconomicAssumptions().getSpousalInheritance();
-        if (choice == null || choice.treatment() != selected
-                || assumptions.getStateTaxAssumptions().jurisdiction() != StateTaxJurisdiction.FL
-                || FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC
-                || !plan.getHousehold().hasSpouse()) return false;
+        if (choice == null) return SpousalInheritanceAdmission.Prerequisite.MISSING_ELECTION;
+        if (choice.treatment() != selected) return SpousalInheritanceAdmission.Prerequisite.DIFFERENT_ELECTION;
+        if (assumptions.getStateTaxAssumptions().jurisdiction() != StateTaxJurisdiction.FL)
+            return SpousalInheritanceAdmission.Prerequisite.JURISDICTION;
+        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)
+            return SpousalInheritanceAdmission.Prerequisite.FINANCIAL_MODE;
+        if (!plan.getHousehold().hasSpouse()) return SpousalInheritanceAdmission.Prerequisite.SPOUSE_ABSENT;
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
                 Optional.empty());
-        int lastYear = assumptions.getProjectionStartDate().getYear() + assumptions.getProjectionLengthYears() - 1;
-        return deaths.firstDeathYear().filter(y -> y.getValue() < lastYear).isPresent()
-                && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                    account.getType() == sourceType
-                            && (sourceType != AccountType.TRADITIONAL_401K
-                                || selected == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
-                                || account.getCurrentBalance().signum() > 0)
-                            && !deaths.isAlive(account.getOwnership(), lastYear));
+        int lastYear = finalRequestYear(plan);
+        var firstDeath = deaths.firstDeathYear();
+        if (firstDeath.isEmpty()) return SpousalInheritanceAdmission.Prerequisite.NO_EFFECTIVE_DEATH;
+        if (firstDeath.orElseThrow().getValue() >= lastYear)
+            return SpousalInheritanceAdmission.Prerequisite.NO_FOLLOWING_PROJECTION_YEAR;
+        boolean matchingSource = false;
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (!matchesRequestSource(account, sourceType, deaths, lastYear)) continue;
+            matchingSource = true;
+            if (sourceType != AccountType.TRADITIONAL_401K
+                    || selected == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
+                    || account.getCurrentBalance().signum() > 0) {
+                return SpousalInheritanceAdmission.Prerequisite.NONE;
+            }
+        }
+        return matchingSource ? SpousalInheritanceAdmission.Prerequisite.NO_POSITIVE_OWNER_EMPLOYER_SOURCE
+                : SpousalInheritanceAdmission.Prerequisite.NO_MATCHING_DECEASED_SOURCE;
+    }
+
+    static boolean matchesRequestSource(com.daviddunn.retirementplanner.domain.financial.Account account,
+            AccountType sourceType, EffectiveHouseholdDeathView deaths, int lastYear) {
+        return account.getType() == sourceType && !deaths.isAlive(account.getOwnership(), lastYear);
+    }
+
+    static int finalRequestYear(RetirementPlan plan) {
+        var assumptions = plan.getPlanningAssumptions();
+        return assumptions.getProjectionStartDate().getYear() + assumptions.getProjectionLengthYears() - 1;
     }
 
     SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules) {
@@ -182,7 +209,11 @@ final class SpousalIraRmdPolicy {
             if (deathYearPolicy && !((beneficiary401k || postRbdRollover) ? employer : ira) && account.getType().requiresIndividualOwnership()
                     && account.getCurrentBalance().signum() > 0) {
                 throw refusal(death.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
-                        "The death-year policy requires complete holdings of the supported account family and does not cover mixed deceased-owned retirement assets.");
+                        "The death-year policy requires complete holdings of the supported account family. "
+                        + "The selected " + (beneficiary401k || postRbdRollover ? AccountType.TRADITIONAL_401K
+                                : AccountType.TRADITIONAL_IRA)
+                        + " route does not cover this additional deceased-owned account type: "
+                        + account.getType() + ".");
             }
             if (!ira && !employer || deathYearPolicy && (beneficiary401k || postRbdRollover) && !employer) continue;
             var openingRmd = account.getOpeningRmdAccountData();

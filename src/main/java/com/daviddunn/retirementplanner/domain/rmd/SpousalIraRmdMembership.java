@@ -148,6 +148,10 @@ public final class SpousalIraRmdMembership {
     }
 
     public int year() { return ownership.year().getValue(); }
+
+    public com.daviddunn.retirementplanner.domain.roth.SurvivorIraConversionSources survivorConversionSources() {
+        return com.daviddunn.retirementplanner.domain.roth.SurvivorIraConversionSources.from(ownership);
+    }
     public List<Spousal401kRollover> openingRollovers() { return openingRollovers; }
     public BeneficiaryIraRmd beneficiaryObligation() { return beneficiaryObligation; }
 

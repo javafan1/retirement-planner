@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 @com.fasterxml.jackson.annotation.JsonPropertyOrder({"enabled", "startYear", "annualAmount", "stopRule", "strategy",
-        "frequency", "customTargetTaxableIncome", "scheduling"})
+        "frequency", "customTargetTaxableIncome", "scheduling", "sourcePolicy"})
 @JsonDeserialize(using = RothConversionRequest.Reader.class)
 public final class RothConversionRequest {
 
@@ -29,6 +29,9 @@ public final class RothConversionRequest {
     private final BigDecimal customTargetTaxableIncome;
 
     private final Scheduling scheduling;
+    private final SourcePolicy sourcePolicy;
+
+    public enum SourcePolicy { VERSION_1_SURVIVOR_OWNED_IRA }
 
     public record Scheduling(int schedulingVersion, int conversionEndYear, RothRmdSchedulingPolicy rmdSchedulingPolicy) {
         public Scheduling {
@@ -59,6 +62,12 @@ public final class RothConversionRequest {
             RothConversionFrequency frequency,
 
             BigDecimal customTargetTaxableIncome, Scheduling scheduling) {
+        this(enabled, startYear, annualAmount, stopRule, strategy, frequency, customTargetTaxableIncome, scheduling, null);
+    }
+
+    public RothConversionRequest(boolean enabled, int startYear, BigDecimal annualAmount, RothConversionStopRule stopRule,
+            RothConversionStrategy strategy, RothConversionFrequency frequency, BigDecimal customTargetTaxableIncome,
+            Scheduling scheduling, SourcePolicy sourcePolicy) {
 
         if (startYear < 1900) {
             throw new IllegalArgumentException(
@@ -106,6 +115,10 @@ public final class RothConversionRequest {
             throw new IllegalArgumentException("The Roth schedule requires start at or before end and a single year for one-time conversions.");
         }
         this.scheduling = scheduling;
+        if (sourcePolicy != null && scheduling == null) {
+            throw new IllegalArgumentException("Survivor IRA sourcing requires a version-1 schedule.");
+        }
+        this.sourcePolicy = sourcePolicy;
 
     }
 
@@ -158,6 +171,9 @@ public final class RothConversionRequest {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public Scheduling getScheduling() { return scheduling; }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public SourcePolicy getSourcePolicy() { return sourcePolicy; }
+
     public static boolean usesVersionedExecution(RothConversionRequest request) {
         return request != null && request.isEnabled() && request.getScheduling() != null;
     }
@@ -169,14 +185,30 @@ public final class RothConversionRequest {
     }
 
     public static final class SchedulingUnavailable extends IllegalArgumentException {
+        private final transient com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission inheritanceAdmission;
+
         public SchedulingUnavailable() {
-            super("Version-1 Roth scheduling requires a supported Florida Basic normal projection.");
+            this("Version-1 Roth scheduling requires a supported Florida Basic normal projection.");
+        }
+
+        public SchedulingUnavailable(String message) {
+            this(message, null);
+        }
+
+        public SchedulingUnavailable(String message,
+                com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission inheritanceAdmission) {
+            super(message);
+            this.inheritanceAdmission = inheritanceAdmission;
+        }
+
+        public java.util.Optional<com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission> inheritanceAdmission() {
+            return java.util.Optional.ofNullable(inheritanceAdmission);
         }
     }
 
     private record Wire(boolean enabled, int startYear, BigDecimal annualAmount, RothConversionStopRule stopRule,
                         RothConversionStrategy strategy, RothConversionFrequency frequency,
-                        BigDecimal customTargetTaxableIncome, Scheduling scheduling) { }
+                        BigDecimal customTargetTaxableIncome, Scheduling scheduling, SourcePolicy sourcePolicy) { }
 
     public static final class Reader extends JsonDeserializer<RothConversionRequest> {
         @Override
@@ -187,6 +219,7 @@ public final class RothConversionRequest {
             try (var copy = new TokenBuffer(parser, context)) {
                 copy.writeStartObject();
                 boolean hasSchedule = false;
+                boolean hasSource = false;
                 while (parser.nextToken() == JsonToken.FIELD_NAME) {
                     var name = parser.currentName();
                     parser.nextToken();
@@ -197,6 +230,12 @@ public final class RothConversionRequest {
                         hasSchedule = true;
                         copy.writeFieldName(name);
                         copy.writeObject(readSchedule(parser));
+                    } else if ("sourcePolicy".equals(name)) {
+                        if (hasSource || parser.currentToken() != JsonToken.VALUE_STRING) {
+                            throw JsonMappingException.from(parser, "Expected a single explicit Roth source policy.");
+                        }
+                        hasSource = true;
+                        copy.writeStringField(name, SourcePolicy.valueOf(parser.getText()).name());
                     } else {
                         copy.writeFieldName(name);
                         copy.copyCurrentStructure(parser);
@@ -206,12 +245,13 @@ public final class RothConversionRequest {
                     throw JsonMappingException.from(parser, "Expected the end of the Roth conversion request.");
                 }
                 if (!hasSchedule) copy.writeNullField("scheduling");
+                if (!hasSource) copy.writeNullField("sourcePolicy");
                 copy.writeEndObject();
                 try (var buffered = copy.asParser(parser)) {
                     buffered.nextToken();
                     var wire = context.readValue(buffered, Wire.class);
                     return new RothConversionRequest(wire.enabled(), wire.startYear(), wire.annualAmount(), wire.stopRule(),
-                            wire.strategy(), wire.frequency(), wire.customTargetTaxableIncome(), wire.scheduling());
+                            wire.strategy(), wire.frequency(), wire.customTargetTaxableIncome(), wire.scheduling(), wire.sourcePolicy());
                 }
             } catch (IllegalArgumentException | NullPointerException invalid) {
                 throw JsonMappingException.from(parser, invalid.getMessage(), invalid);

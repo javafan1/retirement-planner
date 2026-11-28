@@ -5,6 +5,8 @@ import com.daviddunn.retirementplanner.domain.projection.*;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.DeathScenario;
+import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
 import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
 import javafx.scene.control.ComboBox;
@@ -20,6 +22,104 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {2034, 2037})
+    void deathScenarioApplyRefreshesNormalVersionedProjection(int deathYear) throws Exception {
+        ProjectionChartViewTest.fx(() -> {
+            var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.BOTH_SURVIVE, 2034, "0", "100000", false);
+            var request = new RothConversionRequest(true, 2035, new BigDecimal("20000"), null,
+                    RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
+                    new RothConversionRequest.Scheduling(1, 2035, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR));
+            plan.setRothConversionRequest(request);
+            var controller = new ApplicationController();
+            controller.newPlan(plan);
+            var initial = controller.getCurrentProjection();
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            var view = new ResultsSummaryView(controller);
+            view.load(plan, initial, List.of());
+            new javafx.scene.Scene(view);
+            view.applyCss();
+            var failure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
+            view.setOnDeathScenarioApply(assumptions -> {
+                plan.setPlanningAssumptions(assumptions);
+                controller.markModified();
+                controller.invalidateProjection();
+                try {
+                    controller.getCurrentProjection();
+                } catch (RuntimeException refused) {
+                    failure.set(refused);
+                }
+            });
+            @SuppressWarnings("unchecked")
+            ComboBox<String> scenario = (ComboBox<String>) deathControl(view, "deathScenarioComboBox");
+            scenario.setValue("Spouse Dies");
+            ((javafx.scene.control.TextField) deathControl(view, "deathYearField")).setText(Integer.toString(deathYear));
+            var age = (ComboBox<?>) deathControl(view, "survivorAgeComboBox");
+            age.getSelectionModel().selectFirst();
+            assertEquals(DeathScenario.BOTH_SURVIVE, plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
+            ((javafx.scene.control.Button) view.lookup(".apply-death")).fire();
+            assertEquals(DeathScenario.SPOUSE_DIES, plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
+            assertSame(request, plan.getRothConversionRequest());
+            if (deathYear == 2034) {
+                assertNull(failure.get());
+                assertNotEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            } else {
+                var refused = assertInstanceOf(RothConversionRequest.SchedulingUnavailable.class, failure.get());
+                assertTrue(refused.getMessage().contains("a projection year after death"));
+                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+            }
+        });
+    }
+
+    private static Object deathControl(ResultsSummaryView view, String name) {
+        try {
+            var field = ResultsSummaryView.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(view);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    @Test void survivorSourceScopeIsShownInBothEditorsAndFrozenPdf(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        ProjectionChartViewTest.fx(() -> {
+            var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034, "100000", "0", false);
+            var request = new RothConversionRequest(true, 2035, new BigDecimal("20000"), null,
+                    RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
+                    new RothConversionRequest.Scheduling(1, 2035, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR),
+                    RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA);
+            plan.setRothConversionRequest(request);
+            var controller = new ApplicationController();
+            controller.newPlan(plan);
+            var projection = controller.getCurrentProjection();
+            var frozen = controller.getAcceptedProjectionSnapshot();
+            var dedicated = new com.daviddunn.retirementplanner.ui.views.RothConversionView();
+            dedicated.load(plan);
+            var summary = new ResultsSummaryView(controller);
+            summary.load(plan, projection, List.of());
+            new javafx.scene.Scene(summary);
+            summary.applyCss();
+            for (var editor : List.of(dedicated, summary)) {
+                var source = assertInstanceOf(javafx.scene.control.CheckBox.class, editor.lookup("#survivor-ira-roth-sources"));
+                assertTrue(source.isSelected());
+                source.setSelected(false);
+                assertSame(request, plan.getRothConversionRequest());
+            }
+            plan.setRothConversionRequest(null);
+            try {
+                var file = folder.resolve("survivor-source.pdf");
+                new ProjectionPdfExporter().export(frozen.restoreExecutionPlan(), frozen.restoreProjection(),
+                        frozen.restoreNonInvestable(), summary.prepareProjectionPdfReport(), file);
+                try (var pdf = Loader.loadPDF(file.toFile())) {
+                    var contents = new PDFTextStripper().getText(pdf).replaceAll("\\s+", " ");
+                    assertTrue(contents.contains("Includes eligible survivor-owned traditional IRAs"));
+                }
+            } catch (java.io.IOException failure) {
+                throw new java.io.UncheckedIOException(failure);
+            }
+        });
+    }
 
     @Test void versionedPdfShowsFrozenWindowAfterEditingTheLiveRequest(@org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         ProjectionChartViewTest.fx(() -> {

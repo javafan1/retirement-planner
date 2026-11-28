@@ -80,6 +80,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private static final String ROTH_POLICY = "; roth-scheduling=FL-BASIC-ROTH-SCHEDULING-V1/";
+    private static final String ROTH_SOURCE_POLICY = "; roth-sources=FL-BASIC-SURVIVOR-ROTH-SOURCES-V1";
+
+    private static boolean usesSurvivorSources(com.daviddunn.retirementplanner.domain.roth.RothConversionRequest request) {
+        return com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)
+                && request.getSourcePolicy() != null;
+    }
 
     public static String rothSchedulingStamp(
             com.daviddunn.retirementplanner.domain.roth.RothConversionRequest request,
@@ -87,7 +93,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         if (!com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) return "";
         return ROTH_POLICY + request.getScheduling().rmdSchedulingPolicy() + "/"
                 + new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec()
-                        .executionDigest(java.util.List.of(digest(inputs), annual));
+                        .executionDigest(java.util.List.of(digest(inputs), annual))
+                + (usesSurvivorSources(request) ? ROTH_SOURCE_POLICY : "");
     }
 
     private static boolean validateRothScheduling(String inputsDocument, RetainedProjectionSnapshot annual, String provenance) {
@@ -96,6 +103,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                     ? restoreInputs(inputsDocument).getRothConversionRequest() : null;
             var stamp = rothSchedulingStamp(request, inputsDocument, annual);
             int marker = provenance.indexOf(ROTH_POLICY);
+            int sourceMarker = provenance.indexOf("; roth-sources=");
+            if (usesSurvivorSources(request) ? sourceMarker != marker + stamp.length() - ROTH_SOURCE_POLICY.length()
+                    || sourceMarker != provenance.lastIndexOf("; roth-sources=")
+                    || !hasExactSourceStamp(provenance, sourceMarker) : sourceMarker >= 0) {
+                throw new IllegalArgumentException("Missing or mismatched survivor IRA Roth source policy.");
+            }
             if (stamp.isEmpty() ? marker >= 0 : marker < 0 || marker != provenance.lastIndexOf(ROTH_POLICY)
                     || !provenance.substring(marker).startsWith(stamp)) {
                 throw new IllegalArgumentException("Missing or mismatched versioned Roth scheduling identity.");
@@ -106,7 +119,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
     }
 
-    private static void validateSpousalIraRmd(String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth) {
+    private static boolean hasExactSourceStamp(String provenance, int offset) {
+        if (offset < 0 || !provenance.startsWith(ROTH_SOURCE_POLICY, offset)) return false;
+        int end = offset + ROTH_SOURCE_POLICY.length();
+        return end == provenance.length() || provenance.charAt(end) == ';';
+    }
+
+    private static com.daviddunn.retirementplanner.domain.projection.Projection validateSpousalIraRmd(
+            String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth) {
         var frozen = executionPlan(restoreInputs(inputsDocument));
         int year = annual.years().getFirst().year();
         var mismatch = com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.HISTORICAL_EVIDENCE_MISMATCH;
@@ -145,7 +165,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                                 RetainedProjectionSnapshot.captureSpousalBeneficiary401kRmd(done.projection()).equals(annual);
                         default -> (versionedRoth ? RetainedProjectionSnapshot.capture(done.projection())
                                 : RetainedProjectionSnapshot.captureSpousalIraRmd(done.projection())).equals(annual);
-                    }) return;
+                    }) return done.projection();
         } catch (java.util.concurrent.CancellationException canceled) {
             throw canceled;
         } catch (RuntimeException failure) {
@@ -357,7 +377,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         };
         return "Applied Roth schedule " + request.getStartYear() + "–" + schedule.conversionEndYear()
                 + ". " + schedule.rmdSchedulingPolicy().label() + ". " + request.getFrequency()
-                + " " + request.getStrategy().name().replace('_', ' ') + target + ".";
+                + " " + request.getStrategy().name().replace('_', ' ') + target + "."
+                + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "");
     }
 
     public String inheritancePlanningDisclosure() {
@@ -367,6 +388,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
+        if (provenance.contains(ROTH_SOURCE_POLICY)) {
+            return validateSpousalIraRmd(inputsDocument, annual, true);
+        }
         return spousalIraRmdApplied() ? annual.restoreSpousalIraRmd(this) : annual.restoreProjection();
     }
     /** Separate from exact configured-input identity, which still permits historical swaps. */

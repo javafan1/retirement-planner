@@ -333,6 +333,24 @@ public final class RothConversionBracketFillCalculator {
             List<IncomeSourceAttribution> supplementalSources, TaxHouseholdContext taxContext,
             java.util.Set<com.daviddunn.retirementplanner.domain.model.AccountOwnership> conversionOwners,
             StateTaxAssumptions stateTaxAssumptions, boolean priceExecutableFunding) {
+        return calculateConversion(household, projectionDate, portfolio, existingWithdrawals, withdrawalStrategy,
+                filingStatus, projectedGovernmentRules, targetTaxableIncome, taxableInterestIncome, socialSecurityColaRate,
+                deathAssumptions, openingTaxDeferredDistribution, socialSecurityResult, availableHouseholdCash,
+                authoritativePensionIncome, supplementalSources, taxContext, conversionOwners, stateTaxAssumptions,
+                priceExecutableFunding, SurvivorIraConversionSources.NONE);
+    }
+
+    public BigDecimal calculateConversion(
+            Household household, LocalDate projectionDate, ProjectedPortfolio portfolio,
+            WithdrawalBreakdown existingWithdrawals, WithdrawalStrategy withdrawalStrategy, FilingStatus filingStatus,
+            GovernmentRules projectedGovernmentRules, BigDecimal targetTaxableIncome, BigDecimal taxableInterestIncome,
+            BigDecimal socialSecurityColaRate, DeathScenarioAssumptions deathAssumptions,
+            BigDecimal openingTaxDeferredDistribution, HouseholdSocialSecurityResult socialSecurityResult,
+            BigDecimal availableHouseholdCash, Optional<BigDecimal> authoritativePensionIncome,
+            List<IncomeSourceAttribution> supplementalSources, TaxHouseholdContext taxContext,
+            java.util.Set<com.daviddunn.retirementplanner.domain.model.AccountOwnership> conversionOwners,
+            StateTaxAssumptions stateTaxAssumptions, boolean priceExecutableFunding,
+            SurvivorIraConversionSources successors) {
         supplementalSources = List.copyOf(Objects.requireNonNull(supplementalSources));
         conversionOwners = java.util.Set.copyOf(Objects.requireNonNull(conversionOwners));
         Objects.requireNonNull(taxContext, "Tax household context is required.");
@@ -466,7 +484,7 @@ public final class RothConversionBracketFillCalculator {
                 || stateTaxAssumptions.jurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.OK
                 || stateTaxAssumptions.jurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS
                 || stateTaxAssumptions.jurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL
-                ? conversionAttribution.getMaximumConvertibleAmount(portfolio, conversionOwners, projectionDate.getYear())
+                ? conversionAttribution.getMaximumConvertibleAmount(portfolio, conversionOwners, projectionDate.getYear(), successors)
                 : null;
 
         for (int iteration = 0;
@@ -475,7 +493,7 @@ public final class RothConversionBracketFillCalculator {
 
             if (attributedCapacity != null) rothConversion = rothConversion.min(attributedCapacity);
 
-            var trial = conversionAttribution.convertHousehold(portfolio, rothConversion, conversionOwners, projectionDate.getYear());
+            var trial = conversionAttribution.convertHousehold(portfolio, rothConversion, conversionOwners, projectionDate.getYear(), successors);
             if (priceExecutableFunding) rothConversion = trial.getTotalConversion();
             List<IncomeSourceAttribution> trialSources = new ArrayList<>(supplementalSources);
             trialSources.addAll(trial.getIncomeSources(projectionDate.getYear()));

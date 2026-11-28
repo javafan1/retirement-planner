@@ -42,7 +42,8 @@ public final class ProjectedRothConversionResult {
                 Optional.of(IncomeSourceAttribution.AccountReference.capture(allocation.sourceAccount())),
                 Optional.of(IncomeSourceAttribution.AccountReference.capture(allocation.destinationAccount())),
                 allocation.sourceAccount().getName(), allocation.amount(), Optional.of(allocation.amount()),
-                OptionalInt.of(taxYear), Optional.empty())).toList();
+                OptionalInt.of(taxYear), Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty(),
+                Optional.empty(), Optional.empty(), Optional.ofNullable(allocation.successor()))).toList();
     }
     public BigDecimal getTotalConversion() {
         return allocations.stream()
