@@ -24,7 +24,7 @@ public final class SurvivorIraConversionSources {
 
     public static SurvivorIraConversionSources from(AnnualRetirementOwnership ownership) {
         return new SurvivorIraConversionSources(ownership.accounts().entrySet().stream()
-                .filter(entry -> entry.getKey().type() == AccountType.TRADITIONAL_IRA
+                .filter(entry -> entry.getKey().type().getRmdAccountCategory() == com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory.IRA
                         && entry.getKey().inheritedInformation().isEmpty()
                         && entry.getValue().treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1)
                 .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue)), ownership);

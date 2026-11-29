@@ -1479,17 +1479,19 @@ public class ApplicationController {
             // Preserve the established normal-result account identities. The synchronous engine
             // receives the same live graph as before; detached metadata and the post-run guards
             // prevent publishing a result whose effective input state changed during execution.
+            boolean originalRolloverFamily = ProjectionEngine.requestsOriginalRolloverIraFamily(executionPlan);
             boolean appliedSpousal = ProjectionEngine.requestsAppliedSpousalIraRmd(executionPlan);
             boolean deathYearIra = ProjectionEngine.requestsSpousalIraDeathYear(executionPlan);
             boolean postRbd401k = ProjectionEngine.requestsSpousalPostRbd401k(executionPlan);
             boolean postRbdOwner = ProjectionEngine.requestsSpousalPostRbd401kOwner(executionPlan);
-            var outcome = com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(executionPlan.getRothConversionRequest())
+            var outcome = originalRolloverFamily ? projectionEngine.projectOriginalRolloverIraFamily(executionPlan)
+                    : com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(executionPlan.getRothConversionRequest())
                     ? projectionEngine.projectNormalWithRothScheduling(executionPlan)
                     : postRbdOwner ? projectionEngine.projectSpousalPostRbd401kOwner(executionPlan)
                     : postRbd401k ? projectionEngine.projectSpousalPostRbd401k(executionPlan)
                     : deathYearIra ? projectionEngine.projectSpousalIraDeathYear(executionPlan)
                     : appliedSpousal ? projectionEngine.projectSpousalSuccessorOrdinary(executionPlan)
-                    : projectionEngine.projectWithOutcome(runPlan);
+                    : projectionEngine.projectLiveNormalWithoutSpousalTreatment(runPlan);
             CompleteProjectionSnapshot complete = null;
             ProjectionSummary completedSummary = null;
             Projection completedProjection = null;
@@ -1499,7 +1501,8 @@ public class ApplicationController {
                 completedProjection = projection;
                 completedSummary = projectionSummaryService.summarize(executionPlan, projection);
                 var nonInvestable = nonInvestableAssetProjectionService.project(executionPlan.getNonInvestableAssets(), projection.getStartYear(), projection.getEndYear());
-                var retained = postRbdOwner ? RetainedProjectionSnapshot.captureSpousalPostRbd401kOwner(projection)
+                var retained = originalRolloverFamily ? RetainedProjectionSnapshot.captureOriginalRolloverIraFamily(projection)
+                        : postRbdOwner ? RetainedProjectionSnapshot.captureSpousalPostRbd401kOwner(projection)
                         : postRbd401k ? RetainedProjectionSnapshot.captureSpousalPostRbd401k(projection)
                         : deathYearIra ? RetainedProjectionSnapshot.captureSpousalIraDeathYear(projection)
                         : appliedSpousal ? RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(projection)

@@ -180,6 +180,7 @@ public class ProjectionPdfExporter {
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
             }
+            writeRolloverIraSuccessionReceipts(projection);
             writeConditionalBenefits(plan,projection);
             finishPage();
             addPageNumbers();
@@ -189,6 +190,20 @@ public class ProjectionPdfExporter {
         } finally {
 
             document.close();
+        }
+    }
+
+    private void writeRolloverIraSuccessionReceipts(Projection projection) throws IOException {
+        for (var year : projection.getYears()) {
+            for (var source : year.getIncomeSources()) {
+                var account = source.account().orElse(null);
+                if (account == null || account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
+                        || (source.successorRmd().isEmpty() && source.successorOrdinary().isEmpty()
+                            && source.successorConversion().isEmpty())) continue;
+                writeKeyValue(year.getCalendarYear() + " / Rollover IRA " + source.kind().name().replace('_', ' '),
+                        account.name() + " (" + account.owner() + ") to " + source.owner().orElseThrow()
+                                + ", " + conditionalMoney(source.grossAmount()), GRAY);
+            }
         }
     }
 

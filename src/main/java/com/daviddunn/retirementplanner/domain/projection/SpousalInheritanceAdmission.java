@@ -1,10 +1,12 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 
 import java.time.Year;
 import java.util.EnumMap;
@@ -40,6 +42,50 @@ public record SpousalInheritanceAdmission(
     public SpousalInheritanceAdmission {
         deceasedAccountTypes = Map.copyOf(deceasedAccountTypes);
         routeFailures = Map.copyOf(routeFailures);
+    }
+
+    static void requireSafeLiveFallback(RetirementPlan plan) {
+        requireNoOpeningBeneficiaryObligation(plan);
+        if (!plan.getHousehold().hasSpouse()) return;
+        var assumptions = plan.getPlanningAssumptions();
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
+                Optional.empty());
+        int finalYear = SpousalIraRmdPolicy.finalRequestYear(plan);
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (!account.getType().requiresIndividualOwnership() || !hasFinancialExposure(account)) continue;
+            var death = deaths.deathDate(account.getOwnership());
+            if (death.isEmpty() || death.get().getYear() > finalYear) continue;
+            int year = death.get().getYear();
+            String reason = year == finalYear ? "Death falls in the final projection year."
+                    : assumptions.getEconomicAssumptions().getSpousalInheritance() == null
+                            ? "Review the spousal inheritance election."
+                            : "The selected inheritance route does not support this account family.";
+            throw unavailable(year, "A deceased-owned " + account.getType()
+                    + " requires certified retirement treatment. " + reason);
+        }
+    }
+
+    static void requireNoOpeningBeneficiaryObligation(RetirementPlan plan) {
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            var type = account.getType();
+            if ((type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA)
+                    && hasFinancialExposure(account)) {
+                throw unavailable(plan.getPlanningAssumptions().getProjectionStartDate().getYear(),
+                        "An existing " + type + " requires beneficiary distribution treatment "
+                        + "that this projection does not support.");
+            }
+        }
+    }
+
+    static boolean hasFinancialExposure(Account account) {
+        var opening = account.getOpeningRmdAccountData();
+        return account.getCurrentBalance().signum() > 0 || opening != null
+                && (opening.getPriorDecember31Balance().signum() > 0
+                    || opening.getRmdAlreadyDistributedBeforeProjection().signum() > 0);
+    }
+
+    private static SpousalIraRmdUnavailable unavailable(int year, String detail) {
+        return new SpousalIraRmdUnavailable(year, SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, detail);
     }
 
     public static SpousalInheritanceAdmission inspect(RetirementPlan plan) {

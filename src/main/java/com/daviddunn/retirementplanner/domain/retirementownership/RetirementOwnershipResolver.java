@@ -94,6 +94,16 @@ public final class RetirementOwnershipResolver {
             List<AccountReference> originalAccounts, SpousalInheritanceAssumption selection,
             Set<AccountReference> clearedMandatoryHistory, Map<AccountReference, Spousal401kRollover> rollovers,
             boolean deathYearPolicy) {
+        return resolveForPlanning(year, opening, deaths, birthDates, rules, originalAccounts, selection,
+                clearedMandatoryHistory, rollovers, deathYearPolicy, false);
+    }
+
+    public static AnnualRetirementOwnership resolveForPlanning(
+            Year year, LocalDate opening, EffectiveHouseholdDeathView deaths,
+            Map<AccountOwnership, LocalDate> birthDates, RmdRules rules,
+            List<AccountReference> originalAccounts, SpousalInheritanceAssumption selection,
+            Set<AccountReference> clearedMandatoryHistory, Map<AccountReference, Spousal401kRollover> rollovers,
+            boolean deathYearPolicy, boolean originalRolloverFamily) {
         Objects.requireNonNull(selection, "Spousal inheritance selection is required.");
         var accounts = List.copyOf(originalAccounts);
         var roster = Map.copyOf(birthDates);
@@ -106,7 +116,9 @@ public final class RetirementOwnershipResolver {
                 && roster.keySet().equals(Set.of(PRIMARY, SPOUSE))
                 && deaths.state(SPOUSE, year.getValue()) != EffectiveHouseholdDeathView.PersonState.ABSENT) {
             for (var account : accounts) {
-                if (account.type() != AccountType.TRADITIONAL_IRA) continue;
+                if (account.type() != AccountType.TRADITIONAL_IRA
+                        && (!originalRolloverFamily || account.type() != AccountType.ROLLOVER_IRA
+                            || !cleared.contains(account))) continue;
                 var survivor = account.owner() == PRIMARY ? SPOUSE : PRIMARY;
                 var death = deaths.deathDate(account.owner());
                 if (death.isEmpty() || death.get().getYear() >= Year.MAX_VALUE
@@ -127,7 +139,7 @@ public final class RetirementOwnershipResolver {
         }
         return resolve(year, opening, deaths, roster, rules, accounts, assumptions, Map.copyOf(rollovers),
                 selection.treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY && deathYearPolicy
-                        ? cleared : Set.of(), deathYearPolicy ? cleared : Set.of());
+                        ? cleared : Set.of(), deathYearPolicy ? cleared : Set.of(), originalRolloverFamily ? cleared : Set.of());
     }
 
     /** Explicit no-election, sole-spouse life-expectancy method, with mandatory history already cleared. */
@@ -135,11 +147,21 @@ public final class RetirementOwnershipResolver {
             Year year, LocalDate opening, EffectiveHouseholdDeathView deaths,
             Map<AccountOwnership, LocalDate> birthDates, RmdRules rules, List<AccountReference> originalAccounts,
             SpousalInheritanceAssumption selection, Set<AccountReference> clearedMandatoryHistory) {
+        return resolveForBeneficiaryPlanning(year, opening, deaths, birthDates, rules, originalAccounts, selection,
+                clearedMandatoryHistory, false);
+    }
+
+    public static AnnualRetirementOwnership resolveForBeneficiaryPlanning(
+            Year year, LocalDate opening, EffectiveHouseholdDeathView deaths,
+            Map<AccountOwnership, LocalDate> birthDates, RmdRules rules, List<AccountReference> originalAccounts,
+            SpousalInheritanceAssumption selection, Set<AccountReference> clearedMandatoryHistory,
+            boolean originalRolloverFamily) {
         if (selection.treatment() != SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY) {
             throw new IllegalArgumentException("The life-expectancy method requires retained spouse-as-beneficiary status.");
         }
         return resolve(year, opening, deaths, birthDates, rules, originalAccounts,
-                List.of(), Map.of(), Set.copyOf(clearedMandatoryHistory), Set.of());
+                List.of(), Map.of(), Set.copyOf(clearedMandatoryHistory), Set.of(),
+                originalRolloverFamily ? Set.copyOf(clearedMandatoryHistory) : Set.of());
     }
 
     /** Resolves membership using birth and account facts frozen with the existing death view and RMD rules. */
@@ -151,14 +173,15 @@ public final class RetirementOwnershipResolver {
             RmdRules rmdRules,
             List<AccountReference> originalAccounts,
             List<SpouseAsOwnerAssumption> assumptions) {
-        return resolve(year, projectionOpening, deathView, birthDates, rmdRules, originalAccounts, assumptions, Map.of(), Set.of(), Set.of());
+        return resolve(year, projectionOpening, deathView, birthDates, rmdRules, originalAccounts, assumptions, Map.of(), Set.of(), Set.of(), Set.of());
     }
 
     private static AnnualRetirementOwnership resolve(
             Year year, LocalDate projectionOpening, EffectiveHouseholdDeathView deathView,
             Map<AccountOwnership, LocalDate> birthDates, RmdRules rmdRules, List<AccountReference> originalAccounts,
             List<SpouseAsOwnerAssumption> assumptions, Map<AccountReference, Spousal401kRollover> rollovers,
-            Set<AccountReference> beneficiaryAccounts, Set<AccountReference> verifiedDeathYearSources) {
+            Set<AccountReference> beneficiaryAccounts, Set<AccountReference> verifiedDeathYearSources,
+            Set<AccountReference> verifiedOriginalRolloverSources) {
         Objects.requireNonNull(year, "Projection year is required.");
         Objects.requireNonNull(projectionOpening, "Projection opening is required.");
         Objects.requireNonNull(deathView, "Frozen household death view is required.");
@@ -197,7 +220,8 @@ public final class RetirementOwnershipResolver {
         for (AccountReference account : accounts) {
             dispositions.put(account, resolveAccount(
                     account, byAccount.get(account), year, projectionOpening, deathView, roster, living, rmdRules,
-                    rollovers.get(account), beneficiaryAccounts.contains(account), verifiedDeathYearSources.contains(account)));
+                    rollovers.get(account), beneficiaryAccounts.contains(account), verifiedDeathYearSources.contains(account),
+                    verifiedOriginalRolloverSources.contains(account)));
         }
         return new AnnualRetirementOwnership(year, projectionOpening, deathView, living, roster, dispositions);
     }
@@ -254,7 +278,7 @@ public final class RetirementOwnershipResolver {
             AccountReference account, SpouseAsOwnerAssumption assumption, Year year, LocalDate opening,
             EffectiveHouseholdDeathView deathView, Map<AccountOwnership, LocalDate> roster,
             Set<AccountOwnership> living, RmdRules rmdRules, Spousal401kRollover rollover, boolean beneficiary,
-            boolean deathYearPolicy) {
+            boolean deathYearPolicy, boolean verifiedOriginalRollover) {
         if (!account.type().requiresIndividualOwnership()) {
             return assumption == null
                     ? RetirementOwnershipDisposition.notApplicable(year, account)
@@ -290,7 +314,9 @@ public final class RetirementOwnershipResolver {
         boolean retainedEmployer = (beneficiary || deathYearPolicy && deathView.deathDate(account.owner())
                 .filter(date -> date.getYear() == year.getValue()).isPresent())
                 && account.type() == AccountType.TRADITIONAL_401K;
-        if ((!retainedEmployer && account.type() != AccountType.TRADITIONAL_IRA)
+        boolean originalIra = account.type() == AccountType.TRADITIONAL_IRA
+                || account.type() == AccountType.ROLLOVER_IRA && verifiedOriginalRollover;
+        if ((!retainedEmployer && !originalIra)
                 || account.inheritedInformation().isPresent()
                 || (!retainedEmployer && !account.participantFacts().equals(RetirementParticipantFacts.UNKNOWN))) {
             return RetirementOwnershipDisposition.refused(year, account, UNSUPPORTED_SUCCESSOR_ACCOUNT);
@@ -298,8 +324,7 @@ public final class RetirementOwnershipResolver {
         var modeledDeath = deathView.deathDate(account.owner()).orElseThrow();
         var originalBirthDate = roster.get(account.owner());
         var startingAge = supportedStartingAge(originalBirthDate, rmdRules);
-        if (deathYearPolicy && (account.type() == AccountType.TRADITIONAL_IRA
-                || retainedEmployer) && startingAge.isPresent()
+        if (deathYearPolicy && (originalIra || retainedEmployer) && startingAge.isPresent()
                 && year.getValue() == modeledDeath.getYear()
                 && !modeledDeath.isBefore(LocalDate.of(originalBirthDate.getYear() + startingAge.getAsInt() + 1, 4, 1))) {
             return RetirementOwnershipDisposition.deathYearRecipient(year, account, living.iterator().next());

@@ -45,6 +45,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int SPOUSAL_DEATH_YEAR_IRA_SCHEMA = 9;
     public static final int SPOUSAL_POST_RBD_401K_SCHEMA = 10;
     public static final int SPOUSAL_POST_RBD_401K_OWNER_SCHEMA = 11;
+    public static final int SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA = 12;
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
             ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
@@ -73,7 +74,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     }
 
     public RetainedProjectionSnapshot {
-        boolean deathYear = schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA;
+        boolean deathYear = schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
         boolean postRbd401k = schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA;
         boolean postRbdOwner = schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
         boolean ordinary = schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || deathYear || postRbd401k || postRbdOwner;
@@ -235,6 +237,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         return capture(projection, null, null, null, List.of(), SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA);
     }
 
+    public static RetainedProjectionSnapshot captureOriginalRolloverIraFamily(Projection projection) {
+        return capture(projection, null, null, null, List.of(), SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA);
+    }
+
     public static RetainedProjectionSnapshot captureSpousalIraDeathYear(Projection projection) {
         return capture(projection, null, null, null, List.of(), SPOUSAL_DEATH_YEAR_IRA_SCHEMA);
     }
@@ -283,6 +289,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 .map(event -> new Rollover(registry.reference(event.source()), event.survivor(), event.effectiveDate(),
                         event.eligibleTransferredBalance())).toList();
         boolean ordinary = version == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || version == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+                || version == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
                 || version == SPOUSAL_POST_RBD_401K_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
         boolean rolloverPolicy = version == SPOUSAL_401K_ROLLOVER_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
                 || ordinary && !rollovers.isEmpty();
@@ -309,7 +316,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         if (schemaVersion == SPOUSAL_IRA_RMD_SCHEMA || schemaVersion == SPOUSAL_401K_ROLLOVER_SCHEMA
                 || schemaVersion == SPOUSAL_BENEFICIARY_IRA_SCHEMA || schemaVersion == SPOUSAL_BENEFICIARY_401K_SCHEMA
                 || schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
-                || schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA || schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA) {
+                || schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA || schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
+                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
             throw new IllegalArgumentException("Applied spousal IRA history requires its complete snapshot.");
         }
         return restoreProjection(identities, null, List.of());

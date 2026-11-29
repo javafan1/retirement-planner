@@ -197,7 +197,7 @@ public record IncomeSourceAttribution(
             if (kind != Kind.ROTH_CONVERSION || purpose != Purpose.CONVERSION
                     || disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1
                     || !account.equals(Optional.of(disposition.originalAccount()))
-                    || account.orElseThrow().type() != AccountType.TRADITIONAL_IRA
+                    || account.orElseThrow().type().getRmdAccountCategory() != com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory.IRA
                     || !owner.equals(disposition.effectiveRmdOwner())
                     || owner.orElseThrow() == account.orElseThrow().owner()
                     || destination.filter(ref -> ref.type() == AccountType.ROTH_IRA && ref.owner() == owner.orElseThrow()).isEmpty()
@@ -340,7 +340,7 @@ public record IncomeSourceAttribution(
         return switch (treatment) {
             case MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1, MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1,
                     MODELED_SPOUSAL_DEATH_YEAR_IRA_V1 ->
-                    reference.type() == AccountType.TRADITIONAL_IRA;
+                    reference.type().getRmdAccountCategory() == com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory.IRA;
             case MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1, MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1,
                     MODELED_SPOUSAL_DEATH_YEAR_401K_V1 ->
                     reference.type() == AccountType.TRADITIONAL_401K;

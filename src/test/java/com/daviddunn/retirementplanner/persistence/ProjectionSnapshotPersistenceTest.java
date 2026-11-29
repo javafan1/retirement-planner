@@ -690,9 +690,31 @@ class ProjectionSnapshotPersistenceTest {
         plan.setPlanningAssumptions(selected.withEconomicAssumptions(
                 selected.getEconomicAssumptions().withSpousalInheritance(null)));
         controller.newPlan(plan);
-        controller.getCurrentProjection();
-        var legacy = controller.getAcceptedProjectionSnapshot();
-        controller.saveCurrentAsBaseline("Legacy IRA result");
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                controller::getCurrentProjection);
+        // Construct the pre-D2 retained artifact using the historical generic arithmetic.
+        var legacyProjection = new ProjectionEngine().project(plan);
+        var inputs = CompleteProjectionSnapshot.freeze(plan);
+        var owner = controller.getAnalysisSessionId();
+        var summary = new com.daviddunn.retirementplanner.domain.projection.summary.ProjectionSummaryService(
+                new com.daviddunn.retirementplanner.domain.projection.statistics.ProjectionStatisticsService(),
+                new com.daviddunn.retirementplanner.domain.projection.summary.IncomeSummaryService())
+                .summarize(plan, legacyProjection);
+        var nonInvestable = new com.daviddunn.retirementplanner.domain.noninvestable.NonInvestableAssetProjectionService()
+                .project(plan.getNonInvestableAssets(), legacyProjection.getStartYear(), legacyProjection.getEndYear());
+        var annual = RetainedProjectionSnapshot.capture(legacyProjection);
+        var provenance = ConditionalBenefitExecutionSemantics.completed(plan, inputs, annual,
+                PensionSelectionSemantics.PROVENANCE + "Accepted normal projection; retained schema " + annual.schemaVersion());
+        var legacy = new CompleteProjectionSnapshot(1, UUID.randomUUID(), owner, owner, java.time.Instant.now(),
+                inputs, CompleteProjectionSnapshot.digest(inputs), provenance, annual,
+                nonInvestable.stream().map(CompleteProjectionSnapshot.NonInvestableYear::capture).toList(),
+                CompleteProjectionSnapshot.Summary.capture(summary),
+                com.daviddunn.retirementplanner.domain.breakeven.BreakEvenPlanSummary.from(plan));
+        plan.setBaseline(new ProjectionBaseline(legacy.restoreInputs(), java.time.LocalDateTime.now(),
+                "Legacy IRA result", legacy.id()));
+        plan.installProjectionComponents(Map.of(legacy.id(), legacy));
+        plan.setProjectionState(new ProjectionRoleManifest(1, owner, null,
+                new ProjectionRoleManifest.Reference(legacy.id(), "0".repeat(64))));
         plan.setPlanningAssumptions(selected);
         controller.invalidateProjection();
         controller.getCurrentProjection();

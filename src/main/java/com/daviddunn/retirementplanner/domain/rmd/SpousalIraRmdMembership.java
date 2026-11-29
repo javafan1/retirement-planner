@@ -54,6 +54,12 @@ public final class SpousalIraRmdMembership {
     public SpousalIraRmdMembership(AnnualRetirementOwnership ownership, AccountOwnership survivor,
             RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
             Integer firstBeneficiaryYear, Integer postRbdDeathYear) {
+        this(ownership, survivor, prior, opening, rollovers, firstBeneficiaryYear, postRbdDeathYear, false);
+    }
+
+    public SpousalIraRmdMembership(AnnualRetirementOwnership ownership, AccountOwnership survivor,
+            RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
+            Integer firstBeneficiaryYear, Integer postRbdDeathYear, boolean originalRolloverFamily) {
         this.postRbdDeathYear = postRbdDeathYear;
         this.ownership = java.util.Objects.requireNonNull(ownership);
         this.survivor = java.util.Objects.requireNonNull(survivor);
@@ -82,7 +88,7 @@ public final class SpousalIraRmdMembership {
                 if (balance == null || disposition.effectiveRmdRecipient().orElse(null) != survivor) throw invalidSource();
                 if (original.type() == AccountType.TRADITIONAL_401K) {
                     employer.put(original, balance);
-                } else if (original.type() == AccountType.TRADITIONAL_IRA) {
+                } else if (original.type().getRmdAccountCategory() == RmdAccountCategory.IRA) {
                     inherited.put(original, balance);
                 } else {
                     throw invalidSource();
@@ -91,7 +97,8 @@ public final class SpousalIraRmdMembership {
             }
             boolean rolledOver = disposition.treatment()
                     == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1;
-            if ((original.type() == AccountType.TRADITIONAL_IRA || rolledOver)
+            if ((original.type() == AccountType.TRADITIONAL_IRA || rolledOver
+                    || originalRolloverFamily && original.type() == AccountType.ROLLOVER_IRA)
                     && disposition.effectiveRmdCategory() == RmdAccountCategory.IRA
                     && disposition.effectiveRmdOwner().orElse(null) == survivor) {
                 var balance = balances.get(original);
@@ -182,7 +189,7 @@ public final class SpousalIraRmdMembership {
         var decedent = decedent();
         var birth = ownership.birthDates().get(decedent);
         var balance = deathYearBalances.entrySet().stream()
-                .filter(entry -> entry.getKey().type() == AccountType.TRADITIONAL_IRA)
+                .filter(entry -> entry.getKey().type().getRmdAccountCategory() == RmdAccountCategory.IRA)
                 .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
         var amount = new OwnerRmdService().calculateIraRmd(balance, birth, year(), rules);
         var employerService = new EmployerPlanRmdService();
