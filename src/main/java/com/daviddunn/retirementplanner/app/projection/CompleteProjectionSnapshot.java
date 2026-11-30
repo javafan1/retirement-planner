@@ -137,7 +137,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             if (versionedRoth && !matchesVersionedRoute(frozen, annual)) {
                 throw new IllegalArgumentException("Retained inheritance policy differs from normal execution.");
             }
-            var outcome = annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+            var outcome = annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA
+                    ? engine.projectCombinedSpousalFamilies(frozen)
+                    : annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
                     ? engine.projectOriginalRolloverIraFamily(frozen)
                     : versionedRoth ? engine.replayVersionedRothScheduling(frozen) : switch (annual.schemaVersion()) {
                 case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA -> engine.projectSpousalPostRbd401kOwner(frozen);
@@ -151,6 +153,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             };
             if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed done
                     && switch (annual.schemaVersion()) {
+                        case RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA ->
+                                RetainedProjectionSnapshot.captureCombinedSpousalFamilies(done.projection()).equals(annual);
                         case RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA ->
                                 RetainedProjectionSnapshot.captureOriginalRolloverIraFamily(done.projection()).equals(annual);
                         case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA ->
@@ -184,6 +188,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static boolean matchesVersionedRoute(RetirementPlan plan, RetainedProjectionSnapshot annual) {
         int schema = annual.schemaVersion();
+        if (schema == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA)
+            return ProjectionEngine.requestsCombinedSpousalFamilies(plan);
         if (schema == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA)
             return ProjectionEngine.requestsOriginalRolloverIraFamily(plan);
         if (ProjectionEngine.requestsSpousalPostRbd401kOwner(plan))
@@ -394,7 +400,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
-        if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+                || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
             return validateSpousalIraRmd(inputsDocument, annual, validateRothScheduling(inputsDocument, annual, provenance));
         }
         if (provenance.contains(ROTH_SOURCE_POLICY)) {
@@ -423,7 +430,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             var original = restoreInputs();
             if (original.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
                 var plan = executionPlan(original);
-                if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
+                if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
+                    if (!ProjectionEngine.requestsCombinedSpousalFamilies(plan)) return false;
+                } else if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
                     if (!ProjectionEngine.requestsOriginalRolloverIraFamily(plan)) return false;
                 } else if (ProjectionEngine.requestsSpousalPostRbd401kOwner(plan)) {
                     if (annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA) return false;

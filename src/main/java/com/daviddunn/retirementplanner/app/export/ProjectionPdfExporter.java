@@ -180,7 +180,7 @@ public class ProjectionPdfExporter {
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
             }
-            writeRolloverIraSuccessionReceipts(projection);
+            writeRetirementSuccessionReceipts(projection);
             writeConditionalBenefits(plan,projection);
             finishPage();
             addPageNumbers();
@@ -193,14 +193,20 @@ public class ProjectionPdfExporter {
         }
     }
 
-    private void writeRolloverIraSuccessionReceipts(Projection projection) throws IOException {
+    private void writeRetirementSuccessionReceipts(Projection projection) throws IOException {
+        var deathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1;
+        var iraDeathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1;
+        var treatments = projection.getYears().stream().flatMap(year -> year.getIncomeSources().stream())
+                .flatMap(source -> source.successorRmd().stream()).map(receipt -> receipt.treatment()).toList();
+        boolean combinedDeathYear = treatments.contains(deathYear) && treatments.contains(iraDeathYear);
         for (var year : projection.getYears()) {
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
-                if (account == null || account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
+                if (account == null || (!combinedDeathYear
+                        && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA)
                         || (source.successorRmd().isEmpty() && source.successorOrdinary().isEmpty()
                             && source.successorConversion().isEmpty())) continue;
-                writeKeyValue(year.getCalendarYear() + " / Rollover IRA " + source.kind().name().replace('_', ' '),
+                writeKeyValue(year.getCalendarYear() + " / " + account.type() + " " + source.kind().name().replace('_', ' '),
                         account.name() + " (" + account.owner() + ") to " + source.owner().orElseThrow()
                                 + ", " + conditionalMoney(source.grossAmount()), GRAY);
             }

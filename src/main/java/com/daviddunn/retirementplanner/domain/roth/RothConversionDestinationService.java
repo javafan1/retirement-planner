@@ -48,7 +48,8 @@ public final class RothConversionDestinationService {
         List<AccountOwnership> missing = new ArrayList<>();
         AccountOwnership prospectiveSuccessor = null;
         if (request.getSourcePolicy() != null && (ProjectionEngine.requestsSpousalIraRmd(plan)
-                || ProjectionEngine.requestsOriginalRolloverIraFamily(plan))) {
+                || ProjectionEngine.requestsOriginalRolloverIraFamily(plan)
+                || ProjectionEngine.requestsCombinedSpousalFamilies(plan))) {
             var deaths = plan.getPlanningAssumptions().getDeathScenarioAssumptions();
             if (deaths.getDeathYear() != null && deaths.getDeathYear() < endYear) {
                 prospectiveSuccessor = switch (deaths.getDeathScenario()) {

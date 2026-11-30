@@ -175,7 +175,8 @@ public final class SpousalIraRmdMembership {
     public boolean includes(Account account, AccountOwnership owner) {
         var reference = AccountReference.capture(account);
         return owner == survivor ? priorBalances.containsKey(reference)
-                : owner == reference.owner() && deathYearBalances.containsKey(reference);
+                : owner == reference.owner() && reference.type().getRmdAccountCategory() == RmdAccountCategory.IRA
+                    && deathYearBalances.containsKey(reference);
     }
 
     BigDecimal priorIraBalance(AccountOwnership owner) {

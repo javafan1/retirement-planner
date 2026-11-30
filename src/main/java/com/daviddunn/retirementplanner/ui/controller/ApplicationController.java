@@ -1479,12 +1479,14 @@ public class ApplicationController {
             // Preserve the established normal-result account identities. The synchronous engine
             // receives the same live graph as before; detached metadata and the post-run guards
             // prevent publishing a result whose effective input state changed during execution.
+            boolean combinedFamilies = ProjectionEngine.requestsCombinedSpousalFamilies(executionPlan);
             boolean originalRolloverFamily = ProjectionEngine.requestsOriginalRolloverIraFamily(executionPlan);
             boolean appliedSpousal = ProjectionEngine.requestsAppliedSpousalIraRmd(executionPlan);
             boolean deathYearIra = ProjectionEngine.requestsSpousalIraDeathYear(executionPlan);
             boolean postRbd401k = ProjectionEngine.requestsSpousalPostRbd401k(executionPlan);
             boolean postRbdOwner = ProjectionEngine.requestsSpousalPostRbd401kOwner(executionPlan);
-            var outcome = originalRolloverFamily ? projectionEngine.projectOriginalRolloverIraFamily(executionPlan)
+            var outcome = combinedFamilies ? projectionEngine.projectCombinedSpousalFamilies(executionPlan)
+                    : originalRolloverFamily ? projectionEngine.projectOriginalRolloverIraFamily(executionPlan)
                     : com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(executionPlan.getRothConversionRequest())
                     ? projectionEngine.projectNormalWithRothScheduling(executionPlan)
                     : postRbdOwner ? projectionEngine.projectSpousalPostRbd401kOwner(executionPlan)
@@ -1501,7 +1503,8 @@ public class ApplicationController {
                 completedProjection = projection;
                 completedSummary = projectionSummaryService.summarize(executionPlan, projection);
                 var nonInvestable = nonInvestableAssetProjectionService.project(executionPlan.getNonInvestableAssets(), projection.getStartYear(), projection.getEndYear());
-                var retained = originalRolloverFamily ? RetainedProjectionSnapshot.captureOriginalRolloverIraFamily(projection)
+                var retained = combinedFamilies ? RetainedProjectionSnapshot.captureCombinedSpousalFamilies(projection)
+                        : originalRolloverFamily ? RetainedProjectionSnapshot.captureOriginalRolloverIraFamily(projection)
                         : postRbdOwner ? RetainedProjectionSnapshot.captureSpousalPostRbd401kOwner(projection)
                         : postRbd401k ? RetainedProjectionSnapshot.captureSpousalPostRbd401k(projection)
                         : deathYearIra ? RetainedProjectionSnapshot.captureSpousalIraDeathYear(projection)

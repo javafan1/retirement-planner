@@ -324,7 +324,8 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsVersionedRothScheduling(RetirementPlan plan) {
-        return requestsOriginalRolloverIraFamily(plan) || supportsHistoricalRothScheduling(plan);
+        return requestsCombinedSpousalFamilies(plan) || requestsOriginalRolloverIraFamily(plan)
+                || supportsHistoricalRothScheduling(plan);
     }
 
     private static boolean supportsHistoricalRothScheduling(RetirementPlan plan) {
@@ -370,7 +371,7 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsSurvivorIraConversionSources(RetirementPlan plan) {
-        return requestsOriginalRolloverIraFamily(plan) && rolloverIraOwnerElection(plan)
+        return (requestsCombinedSpousalFamilies(plan) || requestsOriginalRolloverIraFamily(plan)) && rolloverIraOwnerElection(plan)
                 || supportsHistoricalRothScheduling(plan)
                     && (requestsSpousalIraRmd(plan) || isEmptySpousalRetirementSuccession(plan));
     }
@@ -386,6 +387,38 @@ public class ProjectionEngine {
                 || (requestsSpousalIraRmd(plan) || requestsSpousalBeneficiaryIraRmd(plan))
                     && plan.getAccountPortfolio().getAccounts().stream()
                         .anyMatch(account -> account.getType() == AccountType.ROLLOVER_IRA);
+    }
+
+    public static boolean requestsCombinedSpousalFamilies(RetirementPlan plan) {
+        return isFloridaBasic(plan)
+                && (requestsSpousalIraRmd(plan) || requestsSpousalBeneficiaryIraRmd(plan)
+                    || SpousalIraRmdPolicy.originalRolloverRequested(plan))
+                && (requestsSpousal401kRollover(plan) || requestsSpousalBeneficiary401kRmd(plan))
+                && (modeledIraDeathYear(plan) || requestsOriginalRolloverIraFamily(plan));
+    }
+
+    /** Combined execution for normal desktop calculation and independent retained replay. */
+    public ProjectionExecutionResult projectCombinedSpousalFamilies(RetirementPlan plan) {
+        if (!requestsCombinedSpousalFamilies(plan) || arkansasValidation != null || arkansasProduction) {
+            throw new com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable(
+                    plan.getPlanningAssumptions().getProjectionStartDate().getYear(),
+                    com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    "Combined spousal treatment requires an eligible Florida Basic IRA and 401(k) route.");
+        }
+        SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
+        var request = plan.getRothConversionRequest();
+        boolean versionedRoth = RothConversionRequest.usesVersionedExecution(request);
+        boolean owner = rolloverIraOwnerElection(plan);
+        if (versionedRoth && request.getSourcePolicy() != null && !owner) {
+            throw new SurvivorIraConversionSources.Unavailable(
+                    "Survivor IRA conversion requires an admitted Spouse-as-Owner IRA projection.");
+        }
+        com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission.requireDeterministicSupported(plan);
+        var treatment = owner ? SpousalIraRmdPolicy.Treatment.OWNER_ROLLOVER : SpousalIraRmdPolicy.Treatment.BENEFICIARY_401K;
+        var policy = new SpousalIraRmdPolicy(plan, governmentRules.getRmdRules(), treatment, true,
+                modeledIraDeathYear(plan), true, true);
+        return runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, policy, versionedRoth);
     }
 
     /** Financial execution and independent replay for the explicitly retained original IRA-family revision. */
@@ -558,7 +591,7 @@ public class ProjectionEngine {
             com.daviddunn.retirementplanner.domain.financial.Account account) {
         if (!(account.getType() == AccountType.TRADITIONAL_IRA && requestsSpousalIraDeathYear(plan)
                 || account.getType().getRmdAccountCategory() == com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory.IRA
-                    && requestsOriginalRolloverIraFamily(plan) && modeledIraDeathYear(plan)
+                    && (requestsOriginalRolloverIraFamily(plan) || requestsCombinedSpousalFamilies(plan)) && modeledIraDeathYear(plan)
                 || account.getType() == AccountType.TRADITIONAL_401K && (requestsSpousalPostRbd401k(plan) || requestsSpousalPostRbd401kOwner(plan)))) return false;
         var assumptions = plan.getPlanningAssumptions();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),

@@ -51,6 +51,7 @@ final class SpousalIraRmdPolicy {
     final boolean ordinaryEnabled;
     private final boolean deathYearPolicy;
     private final boolean originalRolloverFamily;
+    private final boolean combinedFamilies;
     private final boolean postRbd;
     private final boolean postRbdRollover;
 
@@ -149,6 +150,12 @@ final class SpousalIraRmdPolicy {
 
     SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
             boolean deathYearPolicy, boolean originalRolloverFamily) {
+        this(plan, rules, treatment, ordinaryEnabled, deathYearPolicy, originalRolloverFamily, false);
+    }
+
+    SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
+            boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies) {
+        this.combinedFamilies = combinedFamilies;
         this.originalRolloverFamily = originalRolloverFamily;
         this.deathYearPolicy = deathYearPolicy;
         this.rules = rules;
@@ -222,13 +229,13 @@ final class SpousalIraRmdPolicy {
             if (account.getOwnership() != deceased) continue;
             boolean ira = includesOriginalIra(account.getType());
             boolean employer = (employerRollovers || beneficiary401k) && account.getType() == AccountType.TRADITIONAL_401K;
-            if (originalRolloverFamily && !ira && account.getType().requiresIndividualOwnership()
+            if (originalRolloverFamily && !ira && !(combinedFamilies && employer) && account.getType().requiresIndividualOwnership()
                     && SpousalInheritanceAdmission.hasFinancialExposure(account)) {
                 throw refusal(death.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
                         "The original IRA-family route cannot apply to this additional deceased-owned account type: "
                                 + account.getType() + ".");
             }
-            if (deathYearPolicy && !((beneficiary401k || postRbdRollover) ? employer : ira) && account.getType().requiresIndividualOwnership()
+            if (!combinedFamilies && deathYearPolicy && !((beneficiary401k || postRbdRollover) ? employer : ira) && account.getType().requiresIndividualOwnership()
                     && account.getCurrentBalance().signum() > 0) {
                 throw refusal(death.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
                         "The death-year policy requires complete holdings of the supported account family. "
@@ -237,7 +244,7 @@ final class SpousalIraRmdPolicy {
                         + " route does not cover this additional deceased-owned account type: "
                         + account.getType() + ".");
             }
-            if (!ira && !employer || deathYearPolicy && (beneficiary401k || postRbdRollover) && !employer) continue;
+            if (!ira && !employer || !combinedFamilies && deathYearPolicy && (beneficiary401k || postRbdRollover) && !employer) continue;
             var openingRmd = account.getOpeningRmdAccountData();
             if (originalRolloverFamily && opening.equals(death) && openingRmd != null
                     && openingRmd.getRmdAlreadyDistributedBeforeProjection().signum() > 0) {
@@ -324,7 +331,9 @@ final class SpousalIraRmdPolicy {
                 "The original plan payment belongs to the January rollover year.");
         var intermediateChoice = new SpousalInheritanceAssumption(SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
         return RetirementOwnershipResolver.resolveForPlanning(Year.of(year), opening, deaths, births, rules,
-                accounts, intermediateChoice, cleared, Map.of(), true);
+                accounts, intermediateChoice, combinedFamilies ? cleared.stream()
+                        .filter(source -> source.type() == AccountType.TRADITIONAL_401K)
+                        .collect(java.util.stream.Collectors.toUnmodifiableSet()) : cleared, Map.of(), true);
     }
 
     Map<AccountReference, Spousal401kRollover> rolloversAtOpening(

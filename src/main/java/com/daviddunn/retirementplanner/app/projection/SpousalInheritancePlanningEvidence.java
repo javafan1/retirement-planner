@@ -18,6 +18,7 @@ public final class SpousalInheritancePlanningEvidence {
     public static final String EMPLOYER_BENEFICIARY_POLICY = "FL-BASIC-SPOUSE-BENEFICIARY-401K-RMD-V1";
     public static final String POST_RBD_401K_OWNER_POLICY = "FL-BASIC-SPOUSAL-401K-POST-RBD-OWNER-ROLLOVER-V1";
     public static final String POST_RBD_401K_POLICY = "FL-BASIC-SPOUSAL-401K-POST-RBD-BENEFICIARY-V1";
+    public static final String COMBINED_IRA_401K_POLICY = "FL-BASIC-SPOUSAL-COMBINED-IRA-401K-V1";
     public static final String ORIGINAL_ROLLOVER_IRA_POLICY = "FL-BASIC-SPOUSAL-ORIGINAL-ROLLOVER-IRA-V1";
     public static final String DEATH_YEAR_IRA_POLICY = "FL-BASIC-SPOUSAL-DEATH-YEAR-RMD-V1";
     public static final String SUCCESSOR_ORDINARY_POLICY = "FL-BASIC-SPOUSAL-SUCCESSOR-ORDINARY-WITHDRAWALS-V1";
@@ -47,6 +48,7 @@ public final class SpousalInheritancePlanningEvidence {
             if (assumption == null || (annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA
                         && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                         && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+                        && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA
                         && assumption.treatment() != expected)
                     || !provenance.startsWith(prefix(assumption, inputs, annual)) || provenance.contains(KEY)
                     || provenance.indexOf(APPLIED_KEY) != provenance.lastIndexOf(APPLIED_KEY)) {
@@ -82,6 +84,11 @@ public final class SpousalInheritancePlanningEvidence {
                     + "Each original plan pays its death-year minimum to the survivor. Following-year minimums use the "
                     + "greater applicable Single Life factor. This requires compatible plan terms permitting beneficiary "
                     + "life-expectancy payments and additional withdrawals. Actual plans may require faster payouts.";
+        }
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
+            return "Spousal retirement account inheritance: " + assumption.treatment().label()
+                    + " applied to eligible original IRAs and 401(k)s in Florida Basic."
+                    + " Each employer plan pays its own minimum separately from the IRA group.";
         }
         if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
             return "Spousal retirement account inheritance: " + assumption.treatment().label()
@@ -134,6 +141,7 @@ public final class SpousalInheritancePlanningEvidence {
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+                || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
     }
@@ -154,6 +162,7 @@ public final class SpousalInheritancePlanningEvidence {
                 case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_SCHEMA -> POST_RBD_401K_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA -> POST_RBD_401K_OWNER_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA -> DEATH_YEAR_IRA_POLICY;
+                case RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA -> COMBINED_IRA_401K_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA -> ORIGINAL_ROLLOVER_IRA_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA -> SUCCESSOR_ORDINARY_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_401K_ROLLOVER_SCHEMA -> ROLLOVER_POLICY;

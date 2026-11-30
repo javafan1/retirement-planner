@@ -46,6 +46,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int SPOUSAL_POST_RBD_401K_SCHEMA = 10;
     public static final int SPOUSAL_POST_RBD_401K_OWNER_SCHEMA = 11;
     public static final int SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA = 12;
+    public static final int SPOUSAL_COMBINED_IRA_401K_SCHEMA = 13;
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
             ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
@@ -74,11 +75,12 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     }
 
     public RetainedProjectionSnapshot {
+        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA;
         boolean deathYear = schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
         boolean postRbd401k = schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA;
         boolean postRbdOwner = schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
-        boolean ordinary = schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || deathYear || postRbd401k || postRbdOwner;
+        boolean ordinary = schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || deathYear || postRbd401k || postRbdOwner || combined;
         if (postRbd401k && (spousal401kRollovers != null || beneficiary401kObligations == null
                 || beneficiary401kObligations.isEmpty() || beneficiaryIraObligations == null
                 || !beneficiaryIraObligations.isEmpty())) {
@@ -101,7 +103,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             throw new IllegalArgumentException("The death-year policy only accepts traditional IRA evidence.");
         }
         accounts = List.copyOf(accounts); years = List.copyOf(years); warnings = List.copyOf(warnings);
-        if (rolloverPolicy != (spousal401kRollovers != null) || rolloverPolicy && beneficiary && !postRbdOwner) {
+        if (rolloverPolicy != (spousal401kRollovers != null) || rolloverPolicy && beneficiary && !postRbdOwner && !combined) {
             throw new IllegalArgumentException("Rollover evidence requires its applied projection policy.");
         }
         if (beneficiary != (beneficiaryIraObligations != null)) {
@@ -160,14 +162,15 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 }
                 if (row.successorRmdTreatment()
                         == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1) {
-                    if (!deathYear) throw new IllegalArgumentException("The death-year receipt requires its applied policy.");
+                    if (!deathYear && !combined) throw new IllegalArgumentException("The death-year receipt requires its applied policy.");
                     continue;
                 }
                 if (row.successorRmdTreatment()
                         == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1) {
-                    if (!postRbd401k && !postRbdOwner) throw new IllegalArgumentException("The employer death-year receipt requires its applied policy.");
+                    if (!postRbd401k && !postRbdOwner && !combined) throw new IllegalArgumentException("The employer death-year receipt requires its applied policy.");
                     continue;
                 }
+                if (combined) continue; // Independent replay checks the receipt against its exact group and election.
                 if (postRbdOwner && row.successorRmdTreatment()
                         == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1) continue;
                 boolean employerReceipt = row.successorRmdTreatment()
@@ -237,6 +240,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         return capture(projection, null, null, null, List.of(), SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA);
     }
 
+    public static RetainedProjectionSnapshot captureCombinedSpousalFamilies(Projection projection) {
+        return capture(projection, null, null, null, List.of(), SPOUSAL_COMBINED_IRA_401K_SCHEMA);
+    }
+
     public static RetainedProjectionSnapshot captureOriginalRolloverIraFamily(Projection projection) {
         return capture(projection, null, null, null, List.of(), SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA);
     }
@@ -289,7 +296,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 .map(event -> new Rollover(registry.reference(event.source()), event.survivor(), event.effectiveDate(),
                         event.eligibleTransferredBalance())).toList();
         boolean ordinary = version == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || version == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
-                || version == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+                || version == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || version == SPOUSAL_COMBINED_IRA_401K_SCHEMA
                 || version == SPOUSAL_POST_RBD_401K_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
         boolean rolloverPolicy = version == SPOUSAL_401K_ROLLOVER_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
                 || ordinary && !rollovers.isEmpty();
@@ -317,7 +324,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 || schemaVersion == SPOUSAL_BENEFICIARY_IRA_SCHEMA || schemaVersion == SPOUSAL_BENEFICIARY_401K_SCHEMA
                 || schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA || schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
-                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA) {
+                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
             throw new IllegalArgumentException("Applied spousal IRA history requires its complete snapshot.");
         }
         return restoreProjection(identities, null, List.of());
