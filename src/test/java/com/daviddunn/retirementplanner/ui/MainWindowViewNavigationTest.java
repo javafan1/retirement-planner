@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class MainWindowViewNavigationTest {
     private static final Map<String, String> LABELS = Map.of(
             "results-summary", "Results Summary",
+            "account-projection-ledger", "Account Projection Ledger",
             "household", "Household",
             "accounts", "Accounts",
             "income", "Income",
@@ -67,10 +68,10 @@ class MainWindowViewNavigationTest {
             assertEquals(List.of("File", "View", "Analysis", "Help"),
                     menuBar.getMenus().stream().map(Menu::getText).toList());
             Menu viewMenu = menuBar.getMenus().get(1);
-            assertEquals(List.of("Results Summary", "|", "Household", "Accounts", "Income",
+            assertEquals(List.of("Results Summary", "Account Projection Ledger", "|", "Household", "Accounts", "Income",
                             "Expenses", "Non-Investible Assets", "Assumptions", "Roth Conversions"),
                     viewMenu.getItems().stream().map(item -> item instanceof SeparatorMenuItem ? "|" : item.getText()).toList());
-            assertEquals(8, viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).count());
+            assertEquals(9, viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).count());
             assertTrue(viewMenu.getItems().stream().filter(item -> !(item instanceof SeparatorMenuItem))
                     .allMatch(RadioMenuItem.class::isInstance));
             assertEquals(List.of("Social Security Strategy Analyzer...", "Monte Carlo Retirement Analysis...",
@@ -79,7 +80,7 @@ class MainWindowViewNavigationTest {
                     .map(MenuItem::getText).filter(text -> text.endsWith("...")).toList());
 
             StackPane host = (StackPane) root.getCenter();
-            assertEquals(8, host.getChildren().size());
+            assertEquals(9, host.getChildren().size());
             ResultsSummaryView summary = field(window, "resultsSummaryView");
             Node keyAssumptions = summary.getRight();
             assertNotNull(keyAssumptions, "Summary must retain its right-hand Key Assumptions column.");
@@ -103,7 +104,7 @@ class MainWindowViewNavigationTest {
                 Node content = (Node) ((Map<?, ?>) field(window, "workspaceViews")).get(entry.getKey());
                 if (visible instanceof WorkspaceScreenFrame frame) assertSame(content, frame.getContent());
                 else assertSame(content, visible);
-                assertEquals(8, host.getChildren().size(), "Navigation must reuse the original view instances.");
+                assertEquals(9, host.getChildren().size(), "Navigation must reuse the original view instances.");
             }
             viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).map(RadioMenuItem.class::cast)
                     .filter(item -> item.getId().equals("view-results-summary")).findFirst().orElseThrow().fire();
@@ -348,7 +349,7 @@ class MainWindowViewNavigationTest {
             assertTrue(action.isDisabled());
             Menu view = MainWindowTestSupport.menuBar(root).getMenus().get(1);
             assertFalse(view.getItems().stream().anyMatch(item -> "Yearly Detail".equals(item.getText())));
-            assertEquals(8, ((StackPane) root.getCenter()).getChildren().size());
+            assertEquals(9, ((StackPane) root.getCenter()).getChildren().size());
             window.closeApplicationPreferences();
         });
     }
@@ -414,7 +415,7 @@ class MainWindowViewNavigationTest {
             Node visible = host.getChildren().stream().filter(Node::isVisible).findFirst().orElseThrow();
             assertInstanceOf(WorkspaceScreenFrame.class, visible);
             assertSame(accountsBefore, ((WorkspaceScreenFrame) visible).getContent());
-            assertEquals(8, host.getChildren().size());
+            assertEquals(9, host.getChildren().size());
             assertSame(replacement, controller.getCurrentPlan());
             window.closeApplicationPreferences();
         });

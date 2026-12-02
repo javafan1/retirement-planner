@@ -1479,21 +1479,30 @@ public class ApplicationController {
             // Preserve the established normal-result account identities. The synchronous engine
             // receives the same live graph as before; detached metadata and the post-run guards
             // prevent publishing a result whose effective input state changed during execution.
+            boolean rothSuccession = ProjectionEngine.requestsRothSuccession(executionPlan);
             boolean combinedFamilies = ProjectionEngine.requestsCombinedSpousalFamilies(executionPlan);
             boolean originalRolloverFamily = ProjectionEngine.requestsOriginalRolloverIraFamily(executionPlan);
             boolean appliedSpousal = ProjectionEngine.requestsAppliedSpousalIraRmd(executionPlan);
             boolean deathYearIra = ProjectionEngine.requestsSpousalIraDeathYear(executionPlan);
             boolean postRbd401k = ProjectionEngine.requestsSpousalPostRbd401k(executionPlan);
             boolean postRbdOwner = ProjectionEngine.requestsSpousalPostRbd401kOwner(executionPlan);
-            var outcome = combinedFamilies ? projectionEngine.projectCombinedSpousalFamilies(executionPlan)
-                    : originalRolloverFamily ? projectionEngine.projectOriginalRolloverIraFamily(executionPlan)
+            var engine = rothSuccession || combinedFamilies || originalRolloverFamily || appliedSpousal
+                    ? ProjectionEngine.forAuthorizedSurvivorFunding() : projectionEngine;
+            boolean federalTraditionalIra = appliedSpousal && !rothSuccession && !combinedFamilies && !originalRolloverFamily
+                    && com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.supportsTaxSources(executionPlan)
+                    && engine.federalRetirementDecision(executionPlan).status()
+                        == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+            var outcome = federalTraditionalIra ? engine.projectFederalTraditionalIra(executionPlan)
+                    : rothSuccession ? engine.projectSpousalRothEmployerSuccession(executionPlan)
+                    : combinedFamilies ? engine.projectCombinedSpousalFamilies(executionPlan)
+                    : originalRolloverFamily ? engine.projectOriginalRolloverIraFamily(executionPlan)
                     : com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(executionPlan.getRothConversionRequest())
-                    ? projectionEngine.projectNormalWithRothScheduling(executionPlan)
-                    : postRbdOwner ? projectionEngine.projectSpousalPostRbd401kOwner(executionPlan)
-                    : postRbd401k ? projectionEngine.projectSpousalPostRbd401k(executionPlan)
-                    : deathYearIra ? projectionEngine.projectSpousalIraDeathYear(executionPlan)
-                    : appliedSpousal ? projectionEngine.projectSpousalSuccessorOrdinary(executionPlan)
-                    : projectionEngine.projectLiveNormalWithoutSpousalTreatment(runPlan);
+                    ? engine.projectNormalWithRothScheduling(executionPlan)
+                    : postRbdOwner ? engine.projectSpousalPostRbd401kOwner(executionPlan)
+                    : postRbd401k ? engine.projectSpousalPostRbd401k(executionPlan)
+                    : deathYearIra ? engine.projectSpousalIraDeathYear(executionPlan)
+                    : appliedSpousal ? engine.projectSpousalSuccessorOrdinary(executionPlan)
+                    : engine.projectLiveNormalWithoutSpousalTreatment(runPlan);
             CompleteProjectionSnapshot complete = null;
             ProjectionSummary completedSummary = null;
             Projection completedProjection = null;
@@ -1503,7 +1512,9 @@ public class ApplicationController {
                 completedProjection = projection;
                 completedSummary = projectionSummaryService.summarize(executionPlan, projection);
                 var nonInvestable = nonInvestableAssetProjectionService.project(executionPlan.getNonInvestableAssets(), projection.getStartYear(), projection.getEndYear());
-                var retained = combinedFamilies ? RetainedProjectionSnapshot.captureCombinedSpousalFamilies(projection)
+                var retained = federalTraditionalIra ? RetainedProjectionSnapshot.captureFederalTraditionalIra(projection)
+                        : rothSuccession ? RetainedProjectionSnapshot.captureRothSuccession(done)
+                        : combinedFamilies ? RetainedProjectionSnapshot.captureCombinedSpousalFamilies(projection)
                         : originalRolloverFamily ? RetainedProjectionSnapshot.captureOriginalRolloverIraFamily(projection)
                         : postRbdOwner ? RetainedProjectionSnapshot.captureSpousalPostRbd401kOwner(projection)
                         : postRbd401k ? RetainedProjectionSnapshot.captureSpousalPostRbd401k(projection)
@@ -1517,7 +1528,10 @@ public class ApplicationController {
                                 com.daviddunn.retirementplanner.app.projection.ConditionalBenefitExecutionSemantics.completed(executionPlan,inputDocument,retained,
                                 com.daviddunn.retirementplanner.app.projection.PensionSelectionSemantics.PROVENANCE
                                 + "Accepted normal projection; retained schema " + retained.schemaVersion() + "; original build version not recorded"
-                                + CompleteProjectionSnapshot.rothSchedulingStamp(frozen.getRothConversionRequest(), inputDocument, retained))),
+                                + CompleteProjectionSnapshot.rothSchedulingStamp(frozen.getRothConversionRequest(), inputDocument, retained)
+                                + CompleteProjectionSnapshot.rothSuccessionStamp(retained)
+                                + CompleteProjectionSnapshot.authorizedSurvivorFundingStamp(retained)
+                                + (federalTraditionalIra ? CompleteProjectionSnapshot.federalTraditionalIraStamp(executionPlan) : ""))),
                         retained, nonInvestable.stream().map(CompleteProjectionSnapshot.NonInvestableYear::capture).toList(),
                         CompleteProjectionSnapshot.Summary.capture(completedSummary), BreakEvenPlanSummary.from(executionPlan));
                 completedChart = complete.chart(); // Validate/detach before publishing any accepted state.

@@ -49,7 +49,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || annual.accounts().size() > 1000 || nonInvestable.size() != annual.years().size())
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
+        boolean authorizedFunding = usesAuthorizedSurvivorFunding(annual, provenance);
         boolean versionedRoth = validateRothScheduling(inputsDocument, annual, provenance);
+        boolean federalIra = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA;
+        validateFederalExecution(inputsDocument, provenance, federalIra);
         SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, provenance);
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
         ConditionalBenefitExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
@@ -74,9 +77,108 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                     || (i > 0 && annual.years().get(i).year() != annual.years().get(i - 1).year() + 1))
                 throw new IllegalArgumentException("Projection year mismatch.");
         }
-        if (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual)) {
-            validateSpousalIraRmd(inputsDocument, annual, versionedRoth);
+        int rothMarker = provenance.indexOf(ROTH_INHERITANCE_KEY);
+        if (annual.rothSuccession() != null) {
+            var expected = rothSuccessionStamp(annual);
+            int end = rothMarker + expected.length();
+            if (rothMarker < 0 || !provenance.startsWith(expected, rothMarker)
+                    || end < provenance.length() && provenance.charAt(end) != ';'
+                    || rothMarker != provenance.lastIndexOf(ROTH_INHERITANCE_KEY)) {
+                throw new IllegalArgumentException("Missing or mismatched Roth succession provenance.");
+            }
+            replayRothSuccession(inputsDocument, annual, authorizedFunding);
+        } else if (rothMarker >= 0) {
+            throw new IllegalArgumentException("Roth succession provenance requires its retained schema.");
+        } else if (federalIra) {
+            replayFederalTraditionalIra(inputsDocument, annual);
+        } else if (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual)) {
+            validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding);
         }
+    }
+
+    private static final String ROTH_INHERITANCE_KEY = "; roth-inheritance=";
+    static final String FEDERAL_EXECUTION_KEY = "; federal-execution=";
+
+    public static String federalTraditionalIraStamp(RetirementPlan plan) {
+        var decision = new ProjectionEngine().federalRetirementDecision(plan);
+        com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.requireFloridaBasic(plan, decision);
+        return FEDERAL_EXECUTION_KEY
+                + com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.PROFILE
+                + "/" + decision.election().name()
+                + "/" + (decision.deathYearMinimumPolicy() ? "DEATH-YEAR-AND-SUCCESSOR" : "SUCCESSOR")
+                + "/" + com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.FUNDING;
+    }
+
+    private static void validateFederalExecution(String inputs, String provenance, boolean federalIra) {
+        int marker = provenance.indexOf(FEDERAL_EXECUTION_KEY);
+        if (!federalIra && marker < 0) return;
+        if (!federalIra || marker < 0 || marker != provenance.lastIndexOf(FEDERAL_EXECUTION_KEY)
+                || !provenance.substring(marker).equals(federalTraditionalIraStamp(executionPlan(restoreInputs(inputs))))) {
+            throw new IllegalArgumentException("Missing or mismatched federal retirement execution evidence.");
+        }
+    }
+
+    private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalTraditionalIra(
+            String inputs, RetainedProjectionSnapshot annual) {
+        var outcome = new ProjectionEngine().projectFederalTraditionalIra(executionPlan(restoreInputs(inputs)));
+        if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
+                && RetainedProjectionSnapshot.captureFederalTraditionalIra(completed.projection()).equals(annual)) {
+            return completed.projection();
+        }
+        throw new IllegalArgumentException("Federal Traditional IRA history differs from independent replay.");
+    }
+
+    public String federalRetirementProfile() {
+        return annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA
+                ? com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.PROFILE : "";
+    }
+    private static final String SURVIVOR_FUNDING_KEY = "; survivor-funding=";
+    private static final String SURVIVOR_FUNDING_POLICY = "FL-BASIC-AUTHORIZED-SURVIVOR-FUNDING-V1";
+
+    public static String authorizedSurvivorFundingStamp(RetainedProjectionSnapshot annual) {
+        if (annual.rothSuccession() != null) {
+            return "NONE".equals(annual.rothSuccession().traditionalPolicy())
+                    ? "" : SURVIVOR_FUNDING_KEY + SURVIVOR_FUNDING_POLICY;
+        }
+        return switch (annual.schemaVersion()) {
+            case RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA,
+                 RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA,
+                 RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_SCHEMA,
+                 RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA,
+                 RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA,
+                 RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA ->
+                    SURVIVOR_FUNDING_KEY + SURVIVOR_FUNDING_POLICY;
+            default -> "";
+        };
+    }
+
+    static boolean usesAuthorizedSurvivorFunding(RetainedProjectionSnapshot annual, String provenance) {
+        int marker = provenance.indexOf(SURVIVOR_FUNDING_KEY);
+        if (marker < 0) return false;
+        String stamp = authorizedSurvivorFundingStamp(annual);
+        int end = marker + stamp.length();
+        if (stamp.isEmpty() || marker != provenance.lastIndexOf(SURVIVOR_FUNDING_KEY)
+                || !provenance.startsWith(stamp, marker)
+                || end < provenance.length() && provenance.charAt(end) != ';') {
+            throw new IllegalArgumentException("Unsupported or mismatched survivor funding policy.");
+        }
+        return true;
+    }
+
+    public static String rothSuccessionStamp(RetainedProjectionSnapshot annual) {
+        return annual.rothSuccession() == null ? "" : ROTH_INHERITANCE_KEY + annual.rothSuccession().policy();
+    }
+
+    private static Projection replayRothSuccession(String inputsDocument, RetainedProjectionSnapshot annual,
+            boolean authorizedFunding) {
+        var plan = executionPlan(restoreInputs(inputsDocument));
+        var engine = authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+        var replay = engine.projectSpousalRothEmployerSuccession(plan);
+        if (replay instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
+                && RetainedProjectionSnapshot.captureRothSuccession(completed).equals(annual)) {
+            return completed.projection();
+        }
+        throw new IllegalArgumentException("Retained Roth events or annual financial results differ from independent replay.");
     }
 
     private static final String ROTH_POLICY = "; roth-scheduling=FL-BASIC-ROTH-SCHEDULING-V1/";
@@ -126,14 +228,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection validateSpousalIraRmd(
-            String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth) {
+            String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth, boolean authorizedFunding) {
         var frozen = executionPlan(restoreInputs(inputsDocument));
         int year = annual.years().getFirst().year();
         var mismatch = com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.HISTORICAL_EVIDENCE_MISMATCH;
         try {
             // The accepted rows cannot prove their own debits. Independently reproduce the scoped calculation
             // from the frozen opening graph and compare every retained field, including years without a debit.
-            var engine = new ProjectionEngine();
+            var engine = authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
             if (versionedRoth && !matchesVersionedRoute(frozen, annual)) {
                 throw new IllegalArgumentException("Retained inheritance policy differs from normal execution.");
             }
@@ -394,24 +496,65 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String inheritancePlanningDisclosure() {
-        return SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual);
+        var fundingDisclosure = survivorFundingPolicy().isEmpty() ? ""
+                : " Survivor spending and tax funding use eligible sources in the configured order.";
+        if (annual.rothSuccession() == null) {
+            return SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual) + fundingDisclosure;
+        }
+        var evidence = annual.rothSuccession();
+        var description = new StringBuilder(evidence.policy()).append(". Traditional execution: ")
+                .append(evidence.traditionalPolicy()).append(". Exact investment growth. ");
+        for (var event : evidence.ownAccounts()) {
+            description.append(annual.accounts().get(event.source().account()).name())
+                    .append(" (original owner ").append(event.originalOwner()).append(") became owned by ").append(event.survivor()).append(" on ")
+                    .append(event.effectiveDate()).append(". ");
+        }
+        for (var event : evidence.transfers()) {
+            description.append("Tax-free Roth rollover from ")
+                    .append(annual.accounts().get(event.source().account()).name()).append(" to ")
+                    .append(annual.accounts().get(event.destination().account()).name())
+                    .append(" on ").append(event.effectiveDate()).append(" for $")
+                    .append(event.amount().stripTrailingZeros().toPlainString()).append(". ");
+        }
+        return description.append("Following-January succession assumes qualified Roth withdrawals. ")
+                .append("Deceased Roth principal is unavailable for death-year funding.")
+                .append(fundingDisclosure).toString();
+    }
+
+    public String survivorFundingPolicy() {
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
+            return com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.FUNDING;
+        }
+        return usesAuthorizedSurvivorFunding(annual, provenance) ? SURVIVOR_FUNDING_POLICY : "";
     }
     public boolean spousalIraRmdApplied() {
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
-        if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
+            return replayFederalTraditionalIra(inputsDocument, annual);
+        }
+        boolean authorizedFunding = usesAuthorizedSurvivorFunding(annual, provenance);
+        if (annual.rothSuccession() != null) return replayRothSuccession(inputsDocument, annual, authorizedFunding);
+        if (authorizedFunding || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
-            return validateSpousalIraRmd(inputsDocument, annual, validateRothScheduling(inputsDocument, annual, provenance));
+            return validateSpousalIraRmd(inputsDocument, annual, validateRothScheduling(inputsDocument, annual, provenance),
+                    authorizedFunding);
         }
         if (provenance.contains(ROTH_SOURCE_POLICY)) {
-            return validateSpousalIraRmd(inputsDocument, annual, true);
+            return validateSpousalIraRmd(inputsDocument, annual, true, false);
         }
         return spousalIraRmdApplied() ? annual.restoreSpousalIraRmd(this) : annual.restoreProjection();
     }
     /** Separate from exact configured-input identity, which still permits historical swaps. */
     public boolean calculationSemanticsCurrent() {
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
+            var original = restoreInputs();
+            return original.getFinancialCalculationMode() == null
+                    ? calculationProvenance.startsWith(PensionSelectionSemantics.PROVENANCE)
+                    : ConditionalBenefitExecutionSemantics.current(inputsDocument, annual, calculationProvenance);
+        }
         if (arkansasHistory()) {
             var reviewed = ArkansasValidationTax.reviewedVersions();
             if (annual.arkansas().hasLifePrincipalPolicy()) {
@@ -428,7 +571,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         // Decode property names rather than searching raw JSON (which may escape them).
         try {
             var original = restoreInputs();
-            if (original.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
+            var rothRequested = ProjectionEngine.requestsRothSuccession(executionPlan(original));
+            if (rothRequested != (annual.rothSuccession() != null)) return false;
+            if (!rothRequested && original.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
                 var plan = executionPlan(original);
                 if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
                     if (!ProjectionEngine.requestsCombinedSpousalFamilies(plan)) return false;

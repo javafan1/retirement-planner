@@ -233,7 +233,7 @@ class CombinedSpousalExecutionTest {
                 .getRequiredMinimumDistribution());
     }
 
-    private static com.daviddunn.retirementplanner.domain.model.RetirementPlan fixture(
+    static com.daviddunn.retirementplanner.domain.model.RetirementPlan fixture(
             boolean primaryDies, boolean owner, boolean rollover) {
         var plan = SpousalPostRbd401kExecutionTest.fixture(primaryDies, 2040, 1960, 1965, "404000", "246000");
         var employer = plan.getAccountPortfolio().getAccounts().getFirst();

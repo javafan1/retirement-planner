@@ -33,7 +33,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
         List<BeneficiaryIraRmd> beneficiaryIraObligations,
         @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-        List<EmployerBeneficiaryObligation> beneficiary401kObligations) {
+        List<EmployerBeneficiaryObligation> beneficiary401kObligations,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        RothSuccession rothSuccession) {
     public static final int SCHEMA = 1;
     public static final int AVAILABILITY_SCHEMA = 2;
     public static final int ARKANSAS_SCHEMA = 3;
@@ -47,6 +49,36 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int SPOUSAL_POST_RBD_401K_OWNER_SCHEMA = 11;
     public static final int SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA = 12;
     public static final int SPOUSAL_COMBINED_IRA_401K_SCHEMA = 13;
+    public static final int ROTH_SUCCESSION_SCHEMA = 14;
+    public static final int FEDERAL_TRADITIONAL_IRA_SCHEMA = 15;
+
+    public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
+            ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
+            List<String> warnings, Arkansas arkansas, List<Rollover> rollovers, List<BeneficiaryIraRmd> iraObligations,
+            List<EmployerBeneficiaryObligation> employerObligations) {
+        this(schemaVersion, accounts, years, metrics, strategy, advancedSocialSecurityPathUsed, warnings, arkansas,
+                rollovers, iraObligations, employerObligations, null);
+    }
+
+    public record RothSuccession(String policy, String traditionalPolicy, List<RothOwnAccount> ownAccounts,
+            List<RothTransfer> transfers) {
+        public RothSuccession {
+            ownAccounts = List.copyOf(ownAccounts);
+            transfers = List.copyOf(transfers);
+            if (!RothSuccessionExecutionEvidence.POLICY.equals(policy) || traditionalPolicy == null
+                    || ownAccounts.isEmpty() && transfers.isEmpty()) {
+                throw new IllegalArgumentException("Missing applied Roth succession evidence.");
+            }
+        }
+    }
+
+    public record RothOwnAccount(Reference source, AccountOwnership originalOwner, AccountOwnership survivor,
+            int modeledDeathYear, LocalDate effectiveDate, BigDecimal openingPrincipal) {}
+
+    public record RothTransfer(Reference source, Reference destination, LocalDate effectiveDate,
+            BigDecimal amount, BigDecimal sourceOpeningPrincipal, BigDecimal sourceClosingPrincipal,
+            BigDecimal destinationOpeningPrincipal, BigDecimal destinationAfterCredit,
+            SpousalRothRolloverAuthorization authorization) {}
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
             ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
@@ -75,8 +107,17 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     }
 
     public RetainedProjectionSnapshot {
-        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA;
-        boolean deathYear = schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+        boolean roth = schemaVersion == ROTH_SUCCESSION_SCHEMA;
+        boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
+        if (federalIra && (spousal401kRollovers != null || beneficiary401kObligations != null
+                || metrics != null || strategy != null || advancedSocialSecurityPathUsed != null)) {
+            throw new IllegalArgumentException("Federal Traditional IRA history cannot contain employer or analyzer evidence.");
+        }
+        if (roth != (rothSuccession != null)) {
+            throw new IllegalArgumentException("Roth succession evidence requires its applied retained schema.");
+        }
+        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA || roth;
+        boolean deathYear = federalIra || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
         boolean postRbd401k = schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA;
         boolean postRbdOwner = schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
@@ -150,6 +191,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         }
         for (var year : years) {
             for (var row : year.sources()) {
+                if (row.successorOrdinaryTreatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1
+                        && !roth) {
+                    throw new IllegalArgumentException("Roth ownership receipts require applied Roth succession.");
+                }
                 if (row.successorOrdinaryTreatment() != null && !ordinary) {
                     throw new IllegalArgumentException("Ordinary successor distributions require their applied projection policy.");
                 }
@@ -252,6 +297,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         return capture(projection, null, null, null, List.of(), SPOUSAL_DEATH_YEAR_IRA_SCHEMA);
     }
 
+    public static RetainedProjectionSnapshot captureFederalTraditionalIra(Projection projection) {
+        return capture(projection, null, null, null, List.of(), FEDERAL_TRADITIONAL_IRA_SCHEMA);
+    }
+
     public static RetainedProjectionSnapshot captureSpousalPostRbd401kOwner(Projection projection) {
         return capture(projection, null, null, null, List.of(), SPOUSAL_POST_RBD_401K_OWNER_SCHEMA);
     }
@@ -271,8 +320,19 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         return capture(result.projection(), result.metrics(), WeightedSnapshots.Strategy.from(result.evaluatedStrategy()),
                 result.advancedSocialSecurityPathUsed(), result.warnings(), ARKANSAS_SCHEMA);
     }
+    public static RetainedProjectionSnapshot captureRothSuccession(ProjectionExecutionResult.Completed result) {
+        return capture(result.projection(), null, null, null, List.of(), ROTH_SUCCESSION_SCHEMA,
+                Objects.requireNonNull(result.rothSuccession()));
+    }
+
     private static RetainedProjectionSnapshot capture(Projection projection, ProjectionMetrics metrics,
             WeightedSnapshots.Strategy strategy, Boolean advanced, List<String> warnings, int scopedSchema) {
+        return capture(projection, metrics, strategy, advanced, warnings, scopedSchema, null);
+    }
+
+    private static RetainedProjectionSnapshot capture(Projection projection, ProjectionMetrics metrics,
+            WeightedSnapshots.Strategy strategy, Boolean advanced, List<String> warnings, int scopedSchema,
+            RothSuccessionExecutionEvidence rothEvidence) {
         boolean gatedArkansas = scopedSchema == ARKANSAS_SCHEMA;
         var arkansasYears = projection.getYears().stream().flatMap(year -> year.arkansasValidationTax().stream()).toList();
         if (!gatedArkansas && !arkansasYears.isEmpty()) {
@@ -295,9 +355,11 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         var rollovers = projection.getYears().stream().flatMap(year -> year.spousal401kRollovers().stream())
                 .map(event -> new Rollover(registry.reference(event.source()), event.survivor(), event.effectiveDate(),
                         event.eligibleTransferredBalance())).toList();
-        boolean ordinary = version == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || version == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+        boolean ordinary = version == FEDERAL_TRADITIONAL_IRA_SCHEMA
+                || version == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || version == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || version == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || version == SPOUSAL_COMBINED_IRA_401K_SCHEMA
-                || version == SPOUSAL_POST_RBD_401K_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
+                || version == SPOUSAL_POST_RBD_401K_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
+                || version == ROTH_SUCCESSION_SCHEMA;
         boolean rolloverPolicy = version == SPOUSAL_401K_ROLLOVER_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
                 || ordinary && !rollovers.isEmpty();
         if (!rolloverPolicy && !rollovers.isEmpty()) {
@@ -313,18 +375,73 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         if ((!beneficiary && !obligations.isEmpty()) || (!employerBeneficiary && !employerObligations.isEmpty())) {
             throw new IllegalArgumentException("Beneficiary obligation evidence requires its applied projection schema.");
         }
+        var roth = rothEvidence == null ? null : new RothSuccession(rothEvidence.policy(),
+                rothEvidence.traditionalPolicy(),
+                rothEvidence.ownAccounts().stream().map(event -> new RothOwnAccount(
+                        registry.reference(event.source()), event.source().owner(), event.survivor(),
+                        event.effectiveDate().getYear() - 1, event.effectiveDate(), event.openingPrincipal())).toList(),
+                rothEvidence.transfers().stream().map(event -> new RothTransfer(registry.reference(event.source()),
+                        registry.reference(event.destination()), event.effectiveDate(), event.amount(), event.amount(), BigDecimal.ZERO,
+                        event.destinationOpeningPrincipal(), event.destinationOpeningPrincipal().add(event.amount()),
+                        event.authorization())).toList());
         return new RetainedProjectionSnapshot(version, registry.accounts,
                 projection.getYears().stream().map(y -> Annual.capture(y, registry)).toList(), metrics, strategy, advanced, warnings, arkansas,
                 rolloverPolicy ? rollovers : null,
-                beneficiary ? obligations : null, employerBeneficiary ? employerObligations : null);
+                beneficiary ? obligations : null, employerBeneficiary ? employerObligations : null, roth);
     }
+    /**
+     * Rebinds validated traditional composition to its frozen occurrence order.
+     * This invokes only the ownership policy and does not evaluate a projection year financially.
+     */
+    public java.util.function.IntFunction<List<RetirementOwnershipDisposition>> traditionalOwnershipForReporting(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot verified) {
+        boolean originalIras = schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
+        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA;
+        boolean ordinary = schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA;
+        boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
+        boolean rothTraditional = rothSuccession != null && !"NONE".equals(rothSuccession.traditionalPolicy());
+        if (verified.annual() != this || !(federalIra || ordinary || originalIras || combined || rothTraditional)) {
+            return year -> List.of();
+        }
+        var frozen = verified.restoreExecutionPlan();
+        var positions = frozen.getAccountPortfolio().getAccounts();
+        if (positions.size() != accounts.size() || years.getFirst().balances().size() != accounts.size()) {
+            return year -> List.of();
+        }
+        for (int index = 0; index < positions.size(); index++) {
+            if (years.getFirst().balances().get(index).account() != index
+                    || !AccountData.capture(positions.get(index)).equals(accounts.get(index))) {
+                return year -> List.of();
+            }
+        }
+        var references = positions.stream().map(IncomeSourceAttribution.AccountReference::capture).toList();
+        var events = new LinkedHashMap<IncomeSourceAttribution.AccountReference, Spousal401kRollover>();
+        if (spousal401kRollovers != null) {
+            for (var event : spousal401kRollovers) {
+                var source = event.source().restore(positions);
+                events.put(source, new Spousal401kRollover(source, event.survivor(), event.effectiveDate(),
+                        event.eligibleTransferredBalance()));
+            }
+        }
+        var engine = new ProjectionEngine();
+        var resolver = federalIra ? engine.retainedFederalTraditionalIraOwnership(frozen) : rothTraditional
+                ? engine.retainedRothTraditionalOwnership(frozen, rothSuccession.traditionalPolicy(), Map.copyOf(events))
+                : ordinary ? engine.retainedOrdinarySpousalOwnership(frozen, Map.copyOf(events))
+                : engine.retainedOriginalIraOwnership(frozen, combined, Map.copyOf(events));
+        return year -> {
+            var dispositions = resolver.apply(year).accounts();
+            return references.stream().map(dispositions::get).toList();
+        };
+    }
+
     public Projection restoreProjection() {
         var identities = accounts.stream().map(AccountData::restore).toList();
         if (schemaVersion == SPOUSAL_IRA_RMD_SCHEMA || schemaVersion == SPOUSAL_401K_ROLLOVER_SCHEMA
                 || schemaVersion == SPOUSAL_BENEFICIARY_IRA_SCHEMA || schemaVersion == SPOUSAL_BENEFICIARY_401K_SCHEMA
                 || schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA || schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
-                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
+                || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA
+                || schemaVersion == ROTH_SUCCESSION_SCHEMA || schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA) {
             throw new IllegalArgumentException("Applied spousal IRA history requires its complete snapshot.");
         }
         return restoreProjection(identities, null, List.of());
@@ -437,7 +554,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         private record Wire(int schemaVersion, List<AccountData> accounts, List<Annual> years,
                 ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
                 List<String> warnings, Arkansas arkansas, List<Rollover> spousal401kRollovers,
-                List<BeneficiaryIraRmd> beneficiaryIraObligations, List<EmployerBeneficiaryObligation> beneficiary401kObligations) { }
+                List<BeneficiaryIraRmd> beneficiaryIraObligations, List<EmployerBeneficiaryObligation> beneficiary401kObligations,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        RothSuccession rothSuccession) { }
 
         @Override
         public RetainedProjectionSnapshot deserialize(com.fasterxml.jackson.core.JsonParser parser,
@@ -447,18 +566,20 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     || (object.has("arkansas") && object.get("arkansas").isNull())
                     || (object.has("spousal401kRollovers") && !object.get("spousal401kRollovers").isArray())
                     || (object.has("beneficiaryIraObligations") && !object.get("beneficiaryIraObligations").isArray())
-                    || (object.has("beneficiary401kObligations") && !object.get("beneficiary401kObligations").isArray())) {
+                    || (object.has("beneficiary401kObligations") && !object.get("beneficiary401kObligations").isArray())
+                    || (object.has("rothSuccession") && !object.get("rothSuccession").isObject())) {
                 throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, "Invalid retained projection document.");
             }
             if (!object.has("arkansas")) object.putNull("arkansas");
             if (!object.has("spousal401kRollovers")) object.putNull("spousal401kRollovers");
             if (!object.has("beneficiaryIraObligations")) object.putNull("beneficiaryIraObligations");
             if (!object.has("beneficiary401kObligations")) object.putNull("beneficiary401kObligations");
+            if (!object.has("rothSuccession")) object.putNull("rothSuccession");
             var wire = context.readTreeAsValue(object, Wire.class);
             try {
                 return new RetainedProjectionSnapshot(wire.schemaVersion(), wire.accounts(), wire.years(), wire.metrics(),
                         wire.strategy(), wire.advancedSocialSecurityPathUsed(), wire.warnings(), wire.arkansas(), wire.spousal401kRollovers(),
-                        wire.beneficiaryIraObligations(), wire.beneficiary401kObligations());
+                        wire.beneficiaryIraObligations(), wire.beneficiary401kObligations(), wire.rothSuccession());
             } catch (IllegalArgumentException invalid) {
                 throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, invalid.getMessage(), invalid);
             }

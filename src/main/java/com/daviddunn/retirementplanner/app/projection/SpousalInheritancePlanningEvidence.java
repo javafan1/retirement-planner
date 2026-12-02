@@ -34,7 +34,7 @@ public final class SpousalInheritancePlanningEvidence {
 
     public static String completed(SpousalInheritanceAssumption assumption, String inputs,
                                    RetainedProjectionSnapshot annual, String legacyProvenance) {
-        return assumption == null ? legacyProvenance : prefix(assumption, inputs, annual) + legacyProvenance;
+        return assumption == null ? legacyProvenance : prefix(assumption, inputs, annual, legacyProvenance) + legacyProvenance;
     }
 
     static void validate(String inputs, RetainedProjectionSnapshot annual, String provenance) {
@@ -49,15 +49,16 @@ public final class SpousalInheritancePlanningEvidence {
                         && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                         && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
                         && annual.schemaVersion() != RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA
+                        && annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA
                         && assumption.treatment() != expected)
-                    || !provenance.startsWith(prefix(assumption, inputs, annual)) || provenance.contains(KEY)
+                    || !provenance.startsWith(prefix(assumption, inputs, annual, provenance)) || provenance.contains(KEY)
                     || provenance.indexOf(APPLIED_KEY) != provenance.lastIndexOf(APPLIED_KEY)) {
                 throw new IllegalArgumentException("Missing or mismatched applied spousal IRA RMD policy.");
             }
             return;
         }
         if (provenance.contains(APPLIED_KEY) || (assumption == null && provenance.contains(KEY))
-                || (assumption != null && !provenance.startsWith(prefix(assumption, inputs, annual)))
+                || (assumption != null && !provenance.startsWith(prefix(assumption, inputs, annual, provenance)))
                 || provenance.indexOf(KEY) != provenance.lastIndexOf(KEY)) {
             throw new IllegalArgumentException("Missing or mismatched spousal inheritance planning evidence.");
         }
@@ -71,6 +72,10 @@ public final class SpousalInheritancePlanningEvidence {
 
     static String disclosure(String inputs, RetainedProjectionSnapshot annual) {
         var assumption = read(inputs);
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
+            return "Federal Traditional IRA succession: " + assumption.treatment().label()
+                    + ". Applied policy FEDERAL-SPOUSAL-RETIREMENT-V1. Florida Basic deterministic integration.";
+        }
         if (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA) {
             return "Spousal retirement account inheritance: SPOUSE AS OWNER applied in Florida Basic. "
                     + "After the modeled January 1 post-RBD death, each original 401(k) pays its death-year minimum to the spouse. "
@@ -134,7 +139,8 @@ public final class SpousalInheritancePlanningEvidence {
     }
 
     static boolean applied(RetainedProjectionSnapshot annual) {
-        return annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_IRA_RMD_SCHEMA
+        return annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA
+                || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_IRA_RMD_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_401K_ROLLOVER_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_BENEFICIARY_IRA_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_BENEFICIARY_401K_SCHEMA
@@ -156,9 +162,14 @@ public final class SpousalInheritancePlanningEvidence {
         }
     }
 
-    private static String prefix(SpousalInheritanceAssumption assumption, String inputs, RetainedProjectionSnapshot annual) {
+    private static String prefix(SpousalInheritanceAssumption assumption, String inputs,
+                                 RetainedProjectionSnapshot annual, String provenance) {
+        String funding = CompleteProjectionSnapshot.usesAuthorizedSurvivorFunding(annual, provenance)
+                ? CompleteProjectionSnapshot.authorizedSurvivorFundingStamp(annual) : "";
         if (applied(annual)) {
             var policy = switch (annual.schemaVersion()) {
+                case RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA ->
+                        com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_SCHEMA -> POST_RBD_401K_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA -> POST_RBD_401K_OWNER_POLICY;
                 case RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA -> DEATH_YEAR_IRA_POLICY;
@@ -170,10 +181,16 @@ public final class SpousalInheritancePlanningEvidence {
                 case RetainedProjectionSnapshot.SPOUSAL_BENEFICIARY_401K_SCHEMA -> EMPLOYER_BENEFICIARY_POLICY;
                 default -> APPLIED_POLICY;
             };
-            var binding = CODEC.executionDigest(List.of(policy, CompleteProjectionSnapshot.digest(inputs), annual));
+            int federalMarker = provenance.lastIndexOf(CompleteProjectionSnapshot.FEDERAL_EXECUTION_KEY);
+            if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA && federalMarker < 0) {
+                throw new IllegalArgumentException("Federal retirement history requires applied execution evidence.");
+            }
+            var revision = federalMarker < 0 ? funding : provenance.substring(federalMarker);
+            var binding = CODEC.executionDigest(List.of(policy + revision, CompleteProjectionSnapshot.digest(inputs), annual));
             return APPLIED_KEY + policy + "; binding=" + binding + "; ";
         }
-        var binding = CODEC.executionDigest(List.of(CompleteProjectionSnapshot.digest(inputs), annual));
+        var digest = CompleteProjectionSnapshot.digest(inputs);
+        var binding = CODEC.executionDigest(List.of(digest + funding, annual));
         return KEY + "v" + assumption.version() + "/" + assumption.treatment().name() + "; binding=" + binding + "; ";
     }
 }

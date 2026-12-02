@@ -29,6 +29,7 @@ public final class RetirementOwnershipDisposition {
         MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1,
         MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1,
         MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1,
+        MODELED_SPOUSAL_ROTH_IRA_OWNER_V1,
         NONE
     }
 
@@ -82,6 +83,16 @@ public final class RetirementOwnershipDisposition {
                 Optional.of(survivor), Optional.of(effectiveDate), Optional.empty());
     }
 
+    public static RetirementOwnershipDisposition rothIraSuccessor(Year year, AccountReference account,
+            AccountOwnership survivor, LocalDate effectiveDate) {
+        if (account.type() != AccountType.ROTH_IRA || survivor == null || survivor == AccountOwnership.JOINT
+                || account.owner() == survivor || account.owner() == AccountOwnership.JOINT
+                || effectiveDate.getDayOfYear() != 1 || year.getValue() < effectiveDate.getYear()) {
+            throw new IllegalArgumentException("The original Roth IRA lacks effective survivor ownership.");
+        }
+        return successor(year, account, survivor, effectiveDate);
+    }
+
     static RetirementOwnershipDisposition refused(Year year, AccountReference account, RefusalReason reason) {
         return new RetirementOwnershipDisposition(year, account, Status.UNSUPPORTED_OR_UNRESOLVED,
                 Optional.empty(), Optional.empty(), Optional.of(reason));
@@ -125,7 +136,9 @@ public final class RetirementOwnershipDisposition {
             case ELIGIBLE_SUCCESSOR_OWNERSHIP ->
                     originalAccount.type() == AccountType.TRADITIONAL_401K
                             ? Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1
-                            : Treatment.MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1;
+                            : originalAccount.type() == AccountType.ROTH_IRA
+                                    ? Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1
+                                    : Treatment.MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1;
             case UNSUPPORTED_OR_UNRESOLVED, NOT_APPLICABLE -> Treatment.NONE;
         };
     }

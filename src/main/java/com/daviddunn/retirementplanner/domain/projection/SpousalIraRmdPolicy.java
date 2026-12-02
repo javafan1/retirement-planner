@@ -50,10 +50,19 @@ final class SpousalIraRmdPolicy {
     private final boolean beneficiary401k;
     final boolean ordinaryEnabled;
     private final boolean deathYearPolicy;
+    private final boolean appliedRothSuccession;
+    private final Treatment treatment;
     private final boolean originalRolloverFamily;
     private final boolean combinedFamilies;
     private final boolean postRbd;
     private final boolean postRbdRollover;
+
+    String rothCompositionPolicy() {
+        String family = combinedFamilies ? "COMBINED_IRA_401K" : originalRolloverFamily ? "ORIGINAL_ROLLOVER_IRA"
+                : "SINGLE_FAMILY";
+        return "FL-BASIC-TRADITIONAL-" + family + "-" + treatment.name().replace('_', '-')
+                + (deathYearPolicy ? "-DEATH-YEAR" : "-ORDINARY") + "-V1";
+    }
 
     static boolean requested(RetirementPlan plan) {
         return requested(plan, AccountType.TRADITIONAL_IRA, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
@@ -78,13 +87,18 @@ final class SpousalIraRmdPolicy {
 
     static SpousalInheritanceAdmission.Prerequisite requestFailure(RetirementPlan plan, AccountType sourceType,
             SpousalInheritanceAssumption.Treatment selected) {
+        return requestFailure(plan, sourceType, selected, false);
+    }
+
+    private static SpousalInheritanceAdmission.Prerequisite requestFailure(RetirementPlan plan, AccountType sourceType,
+            SpousalInheritanceAssumption.Treatment selected, boolean federal) {
         var assumptions = plan.getPlanningAssumptions();
         var choice = assumptions.getEconomicAssumptions().getSpousalInheritance();
         if (choice == null) return SpousalInheritanceAdmission.Prerequisite.MISSING_ELECTION;
         if (choice.treatment() != selected) return SpousalInheritanceAdmission.Prerequisite.DIFFERENT_ELECTION;
-        if (assumptions.getStateTaxAssumptions().jurisdiction() != StateTaxJurisdiction.FL)
+        if (!federal && assumptions.getStateTaxAssumptions().jurisdiction() != StateTaxJurisdiction.FL)
             return SpousalInheritanceAdmission.Prerequisite.JURISDICTION;
-        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)
+        if (!federal && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)
             return SpousalInheritanceAdmission.Prerequisite.FINANCIAL_MODE;
         if (!plan.getHousehold().hasSpouse()) return SpousalInheritanceAdmission.Prerequisite.SPOUSE_ABSENT;
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
@@ -155,7 +169,29 @@ final class SpousalIraRmdPolicy {
 
     SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
             boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies) {
+        this(plan, rules, treatment, ordinaryEnabled, deathYearPolicy, originalRolloverFamily, combinedFamilies, false);
+    }
+
+    SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
+            boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies, boolean appliedRothSuccession) {
+        this(plan, rules, treatment, ordinaryEnabled, deathYearPolicy, originalRolloverFamily, combinedFamilies,
+                appliedRothSuccession, false);
+    }
+
+    static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
+            SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy) {
+        return new SpousalIraRmdPolicy(plan, rules,
+                election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+                        ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA,
+                true, deathYearPolicy, false, false, false, true);
+    }
+
+    private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
+            boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
+            boolean appliedRothSuccession, boolean federal) {
         this.combinedFamilies = combinedFamilies;
+        this.appliedRothSuccession = appliedRothSuccession;
+        this.treatment = treatment;
         this.originalRolloverFamily = originalRolloverFamily;
         this.deathYearPolicy = deathYearPolicy;
         this.rules = rules;
@@ -166,7 +202,10 @@ final class SpousalIraRmdPolicy {
         beneficiaryTreatment = treatment == Treatment.BENEFICIARY_IRA || beneficiary401k;
         var assumptions = plan.getPlanningAssumptions();
         opening = assumptions.getProjectionStartDate();
-        boolean requested = switch (treatment) {
+        boolean requested = federal ? requestFailure(plan, AccountType.TRADITIONAL_IRA,
+                treatment == Treatment.OWNER_IRA ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+                        : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY, true)
+                        == SpousalInheritanceAdmission.Prerequisite.NONE : switch (treatment) {
             case OWNER_IRA -> requested(plan) || originalRolloverFamily && requested(plan, AccountType.ROLLOVER_IRA, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
             case OWNER_ROLLOVER -> rolloverRequested(plan);
             case BENEFICIARY_IRA -> beneficiaryRequested(plan) || originalRolloverFamily && requested(plan, AccountType.ROLLOVER_IRA, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
@@ -174,7 +213,8 @@ final class SpousalIraRmdPolicy {
         };
         if (!requested)
             throw new SpousalIraRmdUnavailable(opening.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
-                "Applied spousal retirement treatment requires an eligible Florida Basic deterministic request.");
+                federal ? "The original Traditional IRA succession prerequisites are not satisfied."
+                        : "Applied spousal retirement treatment requires an eligible Florida Basic deterministic request.");
         selection = assumptions.getEconomicAssumptions().getSpousalInheritance();
         deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
                 Optional.empty());
@@ -227,6 +267,7 @@ final class SpousalIraRmdPolicy {
                         "The applied projection has an existing inherited-account obligation.");
             }
             if (account.getOwnership() != deceased) continue;
+            if (appliedRothSuccession && (account.getType() == AccountType.ROTH_IRA || account.getType() == AccountType.ROTH_401K)) continue;
             boolean ira = includesOriginalIra(account.getType());
             boolean employer = (employerRollovers || beneficiary401k) && account.getType() == AccountType.TRADITIONAL_401K;
             if (originalRolloverFamily && !ira && !(combinedFamilies && employer) && account.getType().requiresIndividualOwnership()
@@ -406,6 +447,8 @@ final class SpousalIraRmdPolicy {
             var account = position.getAccount();
             var type = account.getType();
             if (position.getBalance().signum() == 0 || !type.requiresIndividualOwnership()) continue;
+            if (appliedRothSuccession && account.getOwnership() == deceased
+                    && (type == AccountType.ROTH_IRA || type == AccountType.ROTH_401K)) continue;
             if (type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA
                     || !originalRolloverFamily && account.getOwnership() == survivor && type == AccountType.ROLLOVER_IRA
                     || account.getOwnership() == deceased && !includesOriginalIra(type)
@@ -439,27 +482,48 @@ final class SpousalIraRmdPolicy {
 
     com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership ownership(int year,
             Map<AccountReference, Spousal401kRollover> rollovers) {
+        var result = reportingOwnership(year, rollovers);
         if (deathYearPolicy) {
-            var result = RetirementOwnershipResolver.resolveForPlanning(Year.of(year), opening, deaths, births, rules,
-                    accounts, selection, cleared, postRbdRollover && year <= death.getYear() ? Map.of() : rollovers,
-                    true, originalRolloverFamily);
             var requiredBindings = postRbdRollover && year > death.getYear() ? rollovers.keySet() : cleared;
             if ((year > death.getYear() || postRbd && year == death.getYear())
                     && requiredBindings.stream().anyMatch(ref -> result.accounts().get(ref).effectiveRmdRecipient().orElse(null) != survivor)) {
                 throw refusal(year, UNRESOLVED_MANDATORY_DISTRIBUTION, "Unable to bind the original retirement source to the surviving spouse.");
             }
-            return result;
+        } else if (java.util.stream.Stream.concat(cleared.stream(), rollovers.keySet().stream())
+                .anyMatch(ref -> result.accounts().get(ref).effectiveRmdRecipient().orElse(null) != survivor)) {
+            throw refusal(year, UNRESOLVED_MANDATORY_DISTRIBUTION, "The selected spousal retirement treatment could not be established.");
         }
-        var ownership = beneficiaryTreatment
+        return result;
+    }
+
+    /** Resolves authority alone, including restricted years without an executable withdrawal. */
+    com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership reportingOwnership(int year,
+            Map<AccountReference, Spousal401kRollover> rollovers) {
+        if (deathYearPolicy) {
+            return RetirementOwnershipResolver.resolveForPlanning(Year.of(year), opening, deaths, births, rules,
+                    accounts, selection, cleared, postRbdRollover && year <= death.getYear() ? Map.of() : rollovers,
+                    true, originalRolloverFamily);
+        }
+        return beneficiaryTreatment
                 ? RetirementOwnershipResolver.resolveForBeneficiaryPlanning(Year.of(year), opening, deaths, births, rules,
                         accounts, selection, cleared, originalRolloverFamily)
                 : RetirementOwnershipResolver.resolveForPlanning(Year.of(year), opening, deaths, births, rules,
                         accounts, selection, cleared, rollovers, false, originalRolloverFamily);
-        if (java.util.stream.Stream.concat(cleared.stream(), rollovers.keySet().stream())
-                .anyMatch(ref -> ownership.accounts().get(ref).effectiveRmdRecipient().orElse(null) != survivor)) {
-            throw refusal(year, UNRESOLVED_MANDATORY_DISTRIBUTION, "The selected spousal retirement treatment could not be established.");
-        }
-        return ownership;
+    }
+
+    com.daviddunn.retirementplanner.domain.withdrawal.WithdrawalStrategy restrictOrdinaryFunding(
+            com.daviddunn.retirementplanner.domain.withdrawal.WithdrawalStrategy strategy, int year,
+            SpousalIraRmdMembership membership, boolean rothRestrictedSeparately) {
+        if (!inSurvivorPeriod(year)) return strategy;
+        var firstPossibleDate = LocalDate.of(year, 1, 1);
+        return portfolio -> strategy.orderAccounts(portfolio).stream().filter(position -> {
+            var account = position.getAccount();
+            var type = account.getType();
+            if (account.getOwnership() != deceased || !type.requiresIndividualOwnership()) return true;
+            if (rothRestrictedSeparately && type == AccountType.ROTH_IRA) return true;
+            return ordinaryEnabled && membership != null
+                    && membership.permitsOrdinaryDebit(AccountReference.capture(account), firstPossibleDate);
+        }).toList();
     }
 
     IncomeSourceAttribution attributeDiscretionarySource(int year, IncomeSourceAttribution source,

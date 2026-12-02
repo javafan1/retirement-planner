@@ -188,7 +188,7 @@ public record IncomeSourceAttribution(
                     || !owner.equals(Optional.of(authorization.recipient))
                     || !taxYear.equals(OptionalInt.of(authorization.year))
                     || !grossAmount.equals(authorization.debit)
-                    || !modeledTaxableAmount.equals(Optional.of(authorization.debit))
+                    || !modeledTaxableAmount.equals(Optional.of(authorization.taxableDebit()))
                     || !account.orElseThrow().participantFacts().equals(authorization.account.participantFacts())) {
                 throw new IllegalArgumentException("Ordinary successor evidence differs from the authorized distribution.");
             }
@@ -240,6 +240,7 @@ public record IncomeSourceAttribution(
     public IncomeSourceAttribution forSuccessorOrdinary(RetirementOwnershipDisposition disposition) {
         var reference = account.orElseThrow();
         var recipient = disposition.effectiveRmdRecipient().orElseThrow();
+        boolean roth = disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1;
         if (successorOrdinary.isPresent() || successorRmd.isPresent()
                 || kind != Kind.ORDINARY_RETIREMENT_WITHDRAWAL
                 || (purpose != Purpose.CASH_FLOW && purpose != Purpose.TAX_FUNDING)
@@ -247,10 +248,10 @@ public record IncomeSourceAttribution(
                 || recipient == reference.owner() || recipient == AccountOwnership.JOINT
                 || !reference.equals(disposition.originalAccount())
                 || !reference.participantFacts().equals(disposition.originalAccount().participantFacts())
-                || !successorRmdSource(reference, disposition.treatment())
+                || !(roth && reference.type() == AccountType.ROTH_IRA || successorRmdSource(reference, disposition.treatment()))
                 || !taxYear.equals(OptionalInt.of(disposition.year().getValue()))
-                || grossAmount.signum() <= 0 || !modeledTaxableAmount.equals(Optional.of(grossAmount))) {
-            throw new IllegalArgumentException("Ordinary successor distributions require a qualifying, fully taxable source debit.");
+                || grossAmount.signum() <= 0 || !modeledTaxableAmount.equals(Optional.of(roth ? BigDecimal.ZERO : grossAmount))) {
+            throw new IllegalArgumentException("Ordinary successor distributions require a qualifying source debit and tax treatment.");
         }
         return new IncomeSourceAttribution(kind, purpose, Optional.of(recipient), account, destination,
                 description, grossAmount, modeledTaxableAmount, taxYear, pension, conditionalBenefit, niit,
@@ -274,6 +275,11 @@ public record IncomeSourceAttribution(
             this.debit = debit;
             this.purpose = purpose;
             this.treatment = treatment;
+        }
+
+        private BigDecimal taxableDebit() {
+            return treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1
+                    ? BigDecimal.ZERO : debit;
         }
 
         public RetirementOwnershipDisposition.Treatment treatment() {

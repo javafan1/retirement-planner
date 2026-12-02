@@ -2,7 +2,11 @@ package com.daviddunn.retirementplanner.ui.views;
 
 import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
+import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission;
 import com.daviddunn.retirementplanner.ui.dialogs.AccountDialog;
 
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -14,6 +18,7 @@ import javafx.scene.layout.HBox;
 
 import java.math.BigDecimal;
 import java.text.NumberFormat;
+import java.time.LocalDate;
 import java.util.Optional;
 
 public class AccountsView extends BorderPane {
@@ -68,6 +73,12 @@ public class AccountsView extends BorderPane {
         addButton = new Button("Add");
         editButton = new Button("Edit");
         removeButton = new Button("Remove");
+        Button confirmRothRollover = new Button("Confirm Roth 401(k) rollover");
+        var selection = table.getSelectionModel().selectedItemProperty();
+        confirmRothRollover.visibleProperty().bind(selection.map(account -> account instanceof Roth401K)
+                .orElse(false));
+        confirmRothRollover.managedProperty().bind(confirmRothRollover.visibleProperty());
+        confirmRothRollover.setOnAction(event -> onConfirmRothRollover());
 
         editButton.disableProperty().bind(
                 table.getSelectionModel()
@@ -97,7 +108,8 @@ public class AccountsView extends BorderPane {
         buttonBar.getChildren().addAll(
                 addButton,
                 editButton,
-                removeButton);
+                removeButton,
+                confirmRothRollover);
 
         setCenter(table);
         setBottom(buttonBar);
@@ -255,6 +267,67 @@ public class AccountsView extends BorderPane {
 
             notifyPlanChanged();
         });
+    }
+
+    private void onConfirmRothRollover() {
+        if (!(getSelectedAccount() instanceof Roth401K source) || currentPlan == null) {
+            return;
+        }
+        var admission = SpousalInheritanceAdmission.inspect(currentPlan);
+        AccountOwnership deceased = switch (admission.deathScenario()) {
+            case PRIMARY_DIES -> AccountOwnership.PRIMARY;
+            case SPOUSE_DIES -> AccountOwnership.SPOUSE;
+            default -> null;
+        };
+        if (!admission.spousePresent() || deceased != source.getOwnership() || admission.effectiveDeathYear() == null) {
+            showRothRolloverError("Set a modeled death for this Roth 401(k)'s original owner first.");
+            return;
+        }
+        var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        if (admission.effectiveDeathYear() >= admission.finalProjectionYear()) {
+            showRothRolloverError("The projection must include the January following the modeled death.");
+            return;
+        }
+        var death = LocalDate.of(admission.effectiveDeathYear(), 1, 1);
+        var portfolio = getPortfolio();
+        try {
+            var destination = SpousalRothRolloverLinkage.firstDestination(portfolio, survivor);
+            var confirm = new ButtonType("Confirm direct rollover", ButtonBar.ButtonData.OK_DONE);
+            var dialog = new Alert(Alert.AlertType.CONFIRMATION, """
+                    Source: %s (%s)
+                    Receiving Roth IRA: %s (%s, modeled survivor)
+                    Modeled transfer date: %s
+
+                    By confirming, you attest that the surviving spouse is the qualifying beneficiary,
+                    the plan permits a direct rollover on the modeled date, and the entire remaining
+                    balance is available and eligible. Required beneficiary distributions cannot be
+                    rolled over. Confirm only if no unresolved mandatory amount affects the balance.
+
+                    This is a planning attestation. Aledrix cannot verify plan-administrator rules.
+                    """.formatted(source.getName(), deceased, destination.getName(), survivor,
+                    death.plusYears(1)), confirm, ButtonType.CANCEL);
+            dialog.setTitle("Confirm Roth 401(k) direct rollover");
+            dialog.setHeaderText("Confirm the source and receiving Roth IRA");
+            if (getScene() != null) {
+                dialog.initOwner(getScene().getWindow());
+            }
+            if (dialog.showAndWait().filter(confirm::equals).isPresent()) {
+                SpousalRothRolloverLinkage.confirm(portfolio, source, death, survivor, destination);
+                notifyPlanChanged();
+            }
+        } catch (IllegalArgumentException refusal) {
+            showRothRolloverError(refusal.getMessage());
+        }
+    }
+
+    private void showRothRolloverError(String message) {
+        var alert = new Alert(Alert.AlertType.WARNING, message, ButtonType.OK);
+        alert.setTitle("Roth 401(k) direct rollover");
+        alert.setHeaderText("Rollover confirmation unavailable");
+        if (getScene() != null) {
+            alert.initOwner(getScene().getWindow());
+        }
+        alert.showAndWait();
     }
 
     private void onRemove() {

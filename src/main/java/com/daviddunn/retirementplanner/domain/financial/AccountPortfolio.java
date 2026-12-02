@@ -79,6 +79,19 @@ public class AccountPortfolio {
         int index = accounts.indexOf(oldAccount);
 
         if (index >= 0) {
+            if (oldAccount.getOwnership() == newAccount.getOwnership()) {
+                if (oldAccount instanceof RothIRA oldRoth && newAccount instanceof RothIRA newRoth
+                        && oldRoth.getRothRolloverLinkageId() != null) {
+                    newRoth.bindRothRolloverLinkage(oldRoth.getRothRolloverLinkageId());
+                }
+                if (oldAccount instanceof Roth401K oldRoth && newAccount instanceof Roth401K newRoth
+                        && oldRoth.getRothRolloverLinkageId() != null) {
+                    newRoth.bindRothRolloverLinkage(oldRoth.getRothRolloverLinkageId());
+                    if (Objects.equals(oldRoth.getOpeningRmdAccountData(), newRoth.getOpeningRmdAccountData())) {
+                        newRoth.authorizeSpousalRothRollover(oldRoth.getSpousalRothRolloverAuthorization());
+                    }
+                }
+            }
             accounts.set(index, newAccount);
         }
     }

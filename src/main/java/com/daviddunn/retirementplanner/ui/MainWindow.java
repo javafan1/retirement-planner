@@ -85,6 +85,7 @@ public class MainWindow {
     private final PortfolioChartView portfolioChartView;
     private final RothConversionView rothConversionView;
     private final ResultsSummaryView resultsSummaryView;
+    private AccountProjectionLedgerView accountProjectionLedgerView;
     private final NonInvestableAssetsView nonInvestableAssetsView;
 
     private Stage stage;
@@ -491,6 +492,8 @@ public class MainWindow {
         host.setAccessibleRoleDescription("Main application workspace");
 
         workspaceViews.put("results-summary", resultsSummaryView);
+        accountProjectionLedgerView = new AccountProjectionLedgerView(controller);
+        workspaceViews.put("account-projection-ledger", accountProjectionLedgerView);
         workspaceViews.put("household", householdView);
         workspaceViews.put("accounts", accountsView);
         workspaceViews.put("income", incomeSourcesView);
@@ -500,6 +503,7 @@ public class MainWindow {
         workspaceViews.put("roth-conversions", rothConversionView);
 
         Map<String, String> inputTitles = Map.of(
+                "account-projection-ledger", "Account Projection Ledger",
                 "household", "Household",
                 "accounts", "Accounts",
                 "income", "Income",
@@ -527,6 +531,7 @@ public class MainWindow {
         ToggleGroup selection = new ToggleGroup();
 
         addWorkspaceMenuItem(menu, selection, "results-summary", "Results Summary");
+        addWorkspaceMenuItem(menu, selection, "account-projection-ledger", "Account Projection Ledger");
         menu.getItems().add(new SeparatorMenuItem());
         addWorkspaceMenuItem(menu, selection, "household", "Household");
         addWorkspaceMenuItem(menu, selection, "accounts", "Accounts");
@@ -559,6 +564,7 @@ public class MainWindow {
         }
 
         selectedWorkspaceId = viewId;
+        if (viewId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
         projectionPensionNotice.setWorkspaceVisible(!viewId.equals("assumptions"));
         workspaceScreens.forEach((id, view) -> {
             boolean selected = id.equals(viewId);
@@ -1403,6 +1409,7 @@ public class MainWindow {
                                     : "Complete the required plan information to run a projection."
                             : "Projection updated.");
             if (restored) statusLabel.setText(controller.getProjectionSnapshotNotice());
+            if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
         }
         catch (Exception ex) {
             assumptionsView.refresh(controller.getCurrentPlan());
@@ -1655,6 +1662,7 @@ public class MainWindow {
         if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());
+            if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
             return;
         }
         if (exception instanceof java.util.concurrent.CancellationException) {

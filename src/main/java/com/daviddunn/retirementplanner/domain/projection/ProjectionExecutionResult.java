@@ -18,7 +18,12 @@ public sealed interface ProjectionExecutionResult {
 
     List<ProjectionYear> completedYears();
 
-    record Completed(List<ProjectionYear> completedYears) implements ProjectionExecutionResult {
+    record Completed(List<ProjectionYear> completedYears, RothSuccessionExecutionEvidence rothSuccession)
+            implements ProjectionExecutionResult {
+
+        public Completed(List<ProjectionYear> completedYears) {
+            this(completedYears, null);
+        }
 
         public Completed {
             completedYears = List.copyOf(completedYears);

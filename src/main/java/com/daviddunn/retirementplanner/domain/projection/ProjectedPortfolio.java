@@ -393,4 +393,63 @@ public final class ProjectedPortfolio {
 
 
 
+
+    /**
+     * Allocates growth for the versioned Roth succession policy. The last positive opening
+     * occurrence receives the residual from rounding proportional shares.
+     */
+    ProjectedPortfolio withExactGrowth(
+            BigDecimal accountGrowth,
+            BigDecimal retainedNonQualifiedAssetGrowth) {
+
+        Objects.requireNonNull(accountGrowth, "Account growth is required.");
+        Objects.requireNonNull(retainedNonQualifiedAssetGrowth, "Retained asset growth is required.");
+
+        BigDecimal openingTotal = getAccountBalanceTotal();
+        if (openingTotal.signum() == 0) {
+            return withGrowth(accountGrowth, retainedNonQualifiedAssetGrowth);
+        }
+        if (openingTotal.add(accountGrowth).signum() < 0) {
+            throw new IllegalArgumentException("Account growth cannot reduce principal below zero.");
+        }
+
+        int residualIndex = accountBalances.size() - 1;
+        while (accountBalances.get(residualIndex).getBalance().signum() == 0) {
+            residualIndex--;
+        }
+
+        BigDecimal allocatedGrowth = BigDecimal.ZERO;
+        int roundedShares = 0;
+        List<ProjectedAccountBalance> updatedBalances = new ArrayList<>(accountBalances.size());
+        for (int index = 0; index < accountBalances.size(); index++) {
+            ProjectedAccountBalance projected = accountBalances.get(index);
+            BigDecimal openingBalance = projected.getBalance();
+            if (openingBalance.signum() == 0) {
+                updatedBalances.add(projected);
+                continue;
+            }
+
+            BigDecimal growth;
+            if (index == residualIndex) {
+                growth = accountGrowth.subtract(allocatedGrowth);
+                BigDecimal difference = growth.multiply(openingTotal)
+                        .subtract(accountGrowth.multiply(openingBalance)).abs();
+                BigDecimal roundingBound = accountGrowth.abs().multiply(openingTotal)
+                        .multiply(BigDecimal.valueOf(5L * roundedShares, 13));
+                if (difference.compareTo(roundingBound) > 0) {
+                    throw new IllegalStateException("Account growth residual exceeds proportional rounding.");
+                }
+            } else {
+                BigDecimal share = openingBalance.divide(openingTotal, 12, RoundingMode.HALF_UP);
+                growth = accountGrowth.multiply(share);
+                roundedShares++;
+            }
+            allocatedGrowth = allocatedGrowth.add(growth);
+            updatedBalances.add(new ProjectedAccountBalance(
+                    projected.getAccount(), openingBalance.add(growth)));
+        }
+
+        return new ProjectedPortfolio(updatedBalances,
+                retainedNonQualifiedAssets.add(retainedNonQualifiedAssetGrowth));
+    }
 }

@@ -218,18 +218,36 @@ public final class SpousalIraRmdMembership {
         return debit.inYear(year()).forSuccessorRmd(disposition);
     }
 
+    public boolean permitsOrdinaryDebit(AccountReference account, LocalDate firstPossibleDate) {
+        var disposition = ownership.accounts().get(account);
+        return hasSuccessorAuthority(account, disposition)
+                && switch (disposition.status()) {
+                    case ELIGIBLE_SUCCESSOR_OWNERSHIP -> !firstPossibleDate.isBefore(ordinaryOwnerAgeThreshold());
+                    case ELIGIBLE_SPOUSAL_BENEFICIARY -> true;
+                    default -> false;
+                };
+    }
+
+    private boolean hasSuccessorAuthority(AccountReference account, RetirementOwnershipDisposition disposition) {
+        return disposition != null && disposition.effectiveRmdRecipient().orElse(null) == survivor
+                && (priorBalances.containsKey(account) || beneficiaryAccounts.contains(account)
+                    || employerObligationsBySource.containsKey(account));
+    }
+
+    private LocalDate ordinaryOwnerAgeThreshold() {
+        return ownership.birthDates().get(survivor).plusYears(59).plusMonths(6);
+    }
+
     public IncomeSourceAttribution attributeOrdinaryDebit(IncomeSourceAttribution debit, LocalDate firstPossibleDate) {
         var account = debit.account().orElseThrow(this::invalidSource);
         var disposition = ownership.accounts().get(account);
         if (disposition == null) throw invalidSource();
-        if (disposition.effectiveRmdRecipient().orElse(null) != survivor
-                || (!priorBalances.containsKey(account) && !beneficiaryAccounts.contains(account)
-                    && !employerObligationsBySource.containsKey(account))) {
+        if (!hasSuccessorAuthority(account, disposition)) {
             throw new SpousalIraRmdUnavailable(year(), SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                     "The selected retirement position lacks effective successor treatment.");
         }
         if (disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SUCCESSOR_OWNERSHIP) {
-            var threshold = ownership.birthDates().get(survivor).plusYears(59).plusMonths(6);
+            var threshold = ordinaryOwnerAgeThreshold();
             if (firstPossibleDate.isBefore(threshold)) {
                 var detail = threshold.getYear() == year()
                         ? "The annual withdrawal date cannot establish that the survivor has reached age 59½."

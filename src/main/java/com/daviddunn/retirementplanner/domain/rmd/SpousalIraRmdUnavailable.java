@@ -12,18 +12,23 @@ public final class SpousalIraRmdUnavailable extends IllegalArgumentException {
         UNSUPPORTED_EARLY_DISTRIBUTION,
         TAX_FUNDING_NONCONVERGENCE,
         MEDICARE_FUNDING_NONCONVERGENCE,
-        INCONSISTENT_WITHDRAWAL_DEBIT
+        INCONSISTENT_WITHDRAWAL_DEBIT,
+        FEDERAL_EVIDENCE_REQUIRED, STATE_INTEGRATION_UNAVAILABLE, MODE_INTEGRATION_UNAVAILABLE,
+        TAX_SOURCE_ATTRIBUTION_UNSUPPORTED
     }
 
     private final int year;
     private final Reason reason;
+    private final String detail;
 
     public SpousalIraRmdUnavailable(int year, Reason reason, String detail) {
         super("Spousal IRA RMD treatment unavailable (" + year + "). " + detail);
         this.year = year;
         this.reason = java.util.Objects.requireNonNull(reason);
+        this.detail = detail;
     }
 
     public int year() { return year; }
     public Reason reason() { return reason; }
+    public String detail() { return detail; }
 }

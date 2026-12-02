@@ -52,6 +52,17 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator(ProductionStateTaxService stateTaxService) {
+        this(stateTaxService, false);
+    }
+
+    private final boolean canonicalTrialReceipts;
+
+    public TaxFundingCalculator withCanonicalTrialReceipts() {
+        return new TaxFundingCalculator(stateTaxService, true);
+    }
+
+    private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts) {
+        this.canonicalTrialReceipts = canonicalTrialReceipts;
 
         this.taxIncomeCalculator =
                 new TaxIncomeCalculator();
@@ -461,6 +472,10 @@ public final class TaxFundingCalculator {
                                     additionalWithdrawal,
                                     withdrawalStrategy);
 
+            if (canonicalTrialReceipts && attributeWithdrawal != null) {
+                taxFundingBreakdown = taxFundingBreakdown.withIncomeSources(
+                        taxFundingBreakdown.getIncomeSources().stream().map(attributeWithdrawal).toList());
+            }
             WithdrawalBreakdown totalWithdrawals =
                     existingWithdrawals.plus(
                             taxFundingBreakdown);
@@ -568,6 +583,14 @@ public final class TaxFundingCalculator {
                 StateTaxUnavailableException.requireCalculated(
                         finalStateTaxCalculation, projectionDate.getYear());
 
+                if (canonicalTrialReceipts) {
+                    var settledFunding = finalFederalTaxCalculation.getFederalIncomeTax().add(finalStateTaxCalculation.incomeTax())
+                            .subtract(availableHouseholdCash).max(BigDecimal.ZERO);
+                    if (settledFunding.subtract(requiredWithdrawal).abs().compareTo(TOLERANCE) > 0) {
+                        additionalWithdrawal = settledFunding;
+                        continue;
+                    }
+                }
                 var completedSources = new ArrayList<>(finalTaxIncome.getIncomeSources());
                 finalFederalTaxCalculation.niit().ifPresent(value -> completedSources.add(
                         IncomeSourceAttribution.niit(value, projectionDate.getYear())));
