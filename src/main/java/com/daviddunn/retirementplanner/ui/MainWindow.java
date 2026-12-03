@@ -144,6 +144,8 @@ public class MainWindow {
         portfolioChartView = new PortfolioChartView();
         rothConversionView =
                 new RothConversionView();
+        rothConversionView.setFederalOnly(() -> !controller.stateLocalIncomeTaxesEnabled());
+        resultsSummaryView.setFederalOnly(() -> !controller.stateLocalIncomeTaxesEnabled());
         nonInvestableAssetsView =
                 new NonInvestableAssetsView();
 

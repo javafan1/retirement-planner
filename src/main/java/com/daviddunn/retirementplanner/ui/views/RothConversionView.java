@@ -632,6 +632,10 @@ public class RothConversionView extends VBox {
         return true;
     }
 
+    public void setFederalOnly(java.util.function.BooleanSupplier federalOnly) {
+        pendingSchedule.setFederalOnly(federalOnly);
+    }
+
     public void refresh(RetirementPlan plan) {
         if (plan != currentPlan || !isDirty()) {
             load(plan);

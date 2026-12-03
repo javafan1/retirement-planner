@@ -130,6 +130,8 @@ class FederalOnlyExecutionTest {
     @Test
     void unsupportedFederalFactsAndEnabledStateAdmissionRemainDistinct() {
         var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "202000", "246000");
+        plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+                "Synthetic employer Roth", AccountOwnership.PRIMARY, new BigDecimal("50000")));
         for (var state : STATES) {
             select(plan, state);
             assertEquals(SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
@@ -289,15 +291,268 @@ class FederalOnlyExecutionTest {
         assertEquals(expectedClosing, row.getEndingInvestableAssets());
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void mixedOriginalIrasKeepMandatoryObligationsAndRothAuthority(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", "246000");
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA)
+                .toList().forEach(accounts::removeAccount);
+        var decedent = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        accounts.addAccount(new RothIRA("Synthetic deceased Roth", decedent, new BigDecimal("100000")));
+        accounts.addAccount(new RothIRA("Synthetic survivor Roth", survivor, new BigDecimal("20000")));
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY);
+        money("50000", rows.getFirst().getRequiredMinimumDistribution());
+        money("50000", rows.getFirst().getAdjustedGrossIncome());
+        money("1780", rows.getFirst().getFederalIncomeTax());
+        money("2434.80", rows.getFirst().getAnnualMedicarePremium());
+        money("100000", rows.getFirst().getEndingAccountSnapshots().get(2).getEndingBalance());
+        if (beneficiary) money("54468.09", rows.get(1).beneficiaryIraRmd().requiredAmount());
+        else assertNull(rows.get(1).beneficiaryIraRmd());
+        var result = assertInstanceOf(ProjectionExecutionResult.Completed.class, engine.projectFederalOnly(plan));
+        var event = result.rothSuccession().ownAccounts().getFirst();
+        assertEquals(decedent, event.source().owner());
+        assertEquals(survivor, event.survivor());
+        assertEquals(LocalDate.of(2041, 1, 1), event.effectiveDate());
+        money("100000", event.openingPrincipal());
+        assertTrue(result.rothSuccession().transfers().isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,2040", "true,2041", "false,2040", "false,2041"})
+    void mixedFundingCannotAccessDeceasedRothUntilFollowingJanuary(boolean primaryDies, int spendingYear,
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, true, 2040, "0", "1000", 1977, 1978);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA
+                        || account instanceof com.daviddunn.retirementplanner.domain.financial.CheckingAccount)
+                .toList().forEach(accounts::removeAccount);
+        var decedent = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        accounts.addAccount(new RothIRA("Synthetic deceased Roth", decedent, new BigDecimal("100000")));
+        var date = LocalDate.of(spendingYear, 1, 1);
+        plan.getHousehold().addExpense(new Expense("Synthetic one-time expense", new BigDecimal("2000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        if (spendingYear == 2040) {
+            var refused = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, engine.projectFederalOnly(plan));
+            assertTrue(refused.completedYears().isEmpty());
+            money("1000", refused.fundingFailure().availableAmount());
+            return;
+        }
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY);
+        var year = rows.getLast();
+        money("0", year.getRequiredMinimumDistribution());
+        money("2000", year.getPortfolioWithdrawal());
+        money("1000", year.getAdjustedGrossIncome());
+        money("0", year.getFederalIncomeTax());
+        money("99000", year.getEndingAccountSnapshots().getLast().getEndingBalance());
+        var receipt = year.getIncomeSources().stream().filter(source ->
+                source.account().filter(account -> account.type() == AccountType.ROTH_IRA).isPresent()).findFirst().orElseThrow();
+        assertEquals(decedent, receipt.account().orElseThrow().owner());
+        assertEquals(survivor, receipt.owner().orElseThrow());
+        money("1000", receipt.grossAmount());
+        money("0", receipt.modeledTaxableAmount().orElseThrow());
+
+        var controller = new com.daviddunn.retirementplanner.ui.controller.ApplicationController(
+                new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository(),
+                new com.daviddunn.retirementplanner.persistence.JsonApplicationSettingsRepository(directory.resolve("settings.json")));
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        controller.newPlan(plan);
+        assertNotNull(controller.getCurrentProjection());
+        var frozen = controller.getAcceptedProjectionSnapshot();
+        var replayed = frozen.restoreProjection().getYears().getLast();
+        var direct = assertInstanceOf(ProjectionExecutionResult.Completed.class, engine.projectFederalOnly(plan));
+        assertEquals(RetainedProjectionSnapshot.captureFederalOnly(direct), frozen.annual());
+        var replayedRoth = replayed.getIncomeSources().stream().filter(source -> source.successorOrdinary().isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(decedent, replayedRoth.account().orElseThrow().owner());
+        assertEquals(survivor, replayedRoth.owner().orElseThrow());
+        money("0", replayedRoth.modeledTaxableAmount().orElseThrow());
+    }
+
+    @Test
+    void mixedRothSuccessorPrincipalGrowsOnceInEachYear() {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "0", "0", 1977, 1978);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA
+                        || account instanceof com.daviddunn.retirementplanner.domain.financial.CheckingAccount)
+                .toList().forEach(accounts::removeAccount);
+        accounts.addAccount(new RothIRA("Synthetic Roth growth", AccountOwnership.PRIMARY, new BigDecimal("100000")));
+        var assumptions = plan.getPlanningAssumptions();
+        var growth = new EconomicAssumptions(new BigDecimal("0.05"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
+                .withSpousalInheritance(assumptions.getEconomicAssumptions().getSpousalInheritance());
+        plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(growth));
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY);
+        money("105000", rows.getFirst().getEndingAccountSnapshots().getLast().getEndingBalance());
+        money("110250", rows.getLast().getEndingAccountSnapshots().getLast().getEndingBalance());
+        for (var row : rows) {
+            money("0", row.getRequiredMinimumDistribution());
+            money("0", row.getAdjustedGrossIncome());
+            money("0", row.getFederalIncomeTax());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void decedentAndBeneficiaryMinimumsDoNotBlockSurvivorConversion(boolean primaryDies, boolean beneficiary) {
+        var plan = survivorConversionPlan(primaryDies, beneficiary, 1970, "100000");
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
+                RothConversionStrategy.FIXED_AMOUNT, false);
+        var years = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        var death = years.getFirst();
+        money("40000", death.getRequiredMinimumDistribution());
+        money("20000", death.getRothConversion());
+        money("60000", death.getAdjustedGrossIncome());
+        money("2840", death.getFederalIncomeTax());
+        money("2434.80", death.getAnnualMedicarePremium());
+        money("768000", death.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("80000", death.getEndingAccountSnapshots().get(1).getEndingBalance());
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        for (var row : years) {
+            money("20000", row.getRothConversion());
+            var conversion = row.getIncomeSources().stream()
+                    .filter(source -> source.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION).findFirst().orElseThrow();
+            assertEquals(survivor, conversion.account().orElseThrow().owner());
+            assertEquals(survivor, conversion.destination().orElseThrow().owner());
+            money("20000", conversion.modeledTaxableAmount().orElseThrow());
+        }
+        if (beneficiary) assertTrue(years.getLast().beneficiaryIraRmd().requiredAmount().signum() > 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,SKIP_POSITIVE_RMD_YEARS", "false,PERMANENTLY_STOP_AT_FIRST_RMD"})
+    void survivorOwnMinimumStillTriggersCutoff(boolean primaryDies, RothRmdSchedulingPolicy policy) {
+        var plan = survivorConversionPlan(primaryDies, true, 1965, "246000");
+        configureSurvivorSchedule(plan, 2040, policy, RothConversionStrategy.FIXED_AMOUNT, false);
+        var row = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY).getFirst();
+        money("50000", row.getRequiredMinimumDistribution());
+        money("0", row.getRothConversion());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void permanentStopRemembersTheSurvivorButCanResumeAfterDecedentOnlyEvent(boolean survivorAlreadyHadRmd) {
+        var plan = survivorConversionPlan(true, false, survivorAlreadyHadRmd ? 1964 : 1970, "246000");
+        var old = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(old.getEconomicAssumptions(), old.getTaxAssumptions(),
+                old.getWithdrawalAssumptions(), old.getDeathScenarioAssumptions(), 3, LocalDate.of(2039, 1, 1),
+                old.getStateTaxAssumptions()));
+        var positions = plan.getAccountPortfolio().getAccounts();
+        for (int index = 0; index < 2; index++) {
+            var account = positions.get(index);
+            account.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                    2039, account.getCurrentBalance(), BigDecimal.ZERO, true));
+        }
+        configureSurvivorSchedule(plan, 2039, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
+                RothConversionStrategy.FIXED_AMOUNT, false);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        assertTrue(rows.getFirst().getRequiredMinimumDistribution().signum() > 0);
+        money("0", rows.getFirst().getRothConversion());
+        for (var row : rows.subList(1, 3)) money(survivorAlreadyHadRmd ? "0" : "20000", row.getRothConversion());
+    }
+
+    @Test
+    void ownerSuccessorConversionAndBracketTargetUseTheActualAuthorizedPrincipal() {
+        var plan = survivorConversionPlan(true, false, 1970, "0");
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, true);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        money("0", rows.getFirst().getRothConversion());
+        var next = rows.getLast();
+        // No ordinary taxable income or applicable owner minimum. A 16,100 single deduction
+        // and 20,000 custom taxable-income target produce 36,100 of room.
+        money("36100", next.getRothConversion());
+        money("20000", next.getFederalTaxableIncome());
+        var source = next.getIncomeSources().stream().filter(receipt -> receipt.successorConversion().isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(AccountOwnership.PRIMARY, source.account().orElseThrow().owner());
+        assertEquals(AccountOwnership.SPOUSE, source.destination().orElseThrow().owner());
+        money("731900", next.getEndingAccountSnapshots().getFirst().getEndingBalance());
+    }
+
+    @Test
+    void effectiveOwnerSuccessorMinimumTriggersSkipInTheFollowingYear() {
+        var plan = survivorConversionPlan(true, false, 1965, "0");
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.SKIP_POSITIVE_RMD_YEARS,
+                RothConversionStrategy.FIXED_AMOUNT, true);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        money("40000", rows.getFirst().getRequiredMinimumDistribution());
+        money("0", rows.getFirst().getRothConversion());
+        // Sole effective-owner IRA starts 2041 with 768,000, age 76 uses divisor 23.7.
+        money("32405.06", rows.getLast().getRequiredMinimumDistribution());
+        money("0", rows.getLast().getRothConversion());
+    }
+
+    @Test
+    void hypotheticalDecedentMinimumDoesNotEndTheSurvivorsSchedule() {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2033, "100000", "100000", 1960, 1970);
+        var assumptions = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(), assumptions.getTaxAssumptions(),
+                assumptions.getWithdrawalAssumptions(), assumptions.getDeathScenarioAssumptions(), 4,
+                assumptions.getProjectionStartDate(), assumptions.getStateTaxAssumptions()));
+        configureSurvivorSchedule(plan, 2033, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
+                RothConversionStrategy.FIXED_AMOUNT, false);
+        var year = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY).get(2);
+        assertEquals(2035, year.getCalendarYear());
+        money("0", year.getRequiredMinimumDistribution());
+        money("20000", year.getRothConversion());
+    }
+
+    @Test
+    void conversionTaxFundingFeedsBackIntoFederallyTaxableIncome() {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2030, "100000", "100000", 1968, 1970);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(account -> account instanceof com.daviddunn.retirementplanner.domain.financial.CheckingAccount)
+                .toList().forEach(accounts::removeAccount);
+        plan.setRothConversionRequest(new RothConversionRequest(true, 2031, new BigDecimal("41200"), null,
+                RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
+                new RothConversionRequest.Scheduling(1, 2031, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
+        var next = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY).getLast();
+        // Single deduction 16,100. Tax T = 1,240 + .12 × (41,200 + T − 16,100 − 12,400).
+        money("41200", next.getRothConversion());
+        money("3140.91", next.getFederalIncomeTax());
+        money("3140.91", next.getTaxFundingWithdrawal());
+        money("44340.91", next.getAdjustedGrossIncome());
+        money("196859.09", next.getEndingInvestableAssets());
+    }
+
+    private static RetirementPlan survivorConversionPlan(boolean primaryDies, boolean beneficiary, int survivorBirth,
+            String survivorBalance) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", survivorBalance,
+                1960, survivorBirth);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA)
+                .toList().forEach(accounts::removeAccount);
+        accounts.addAccount(new RothIRA("Synthetic primary Roth", AccountOwnership.PRIMARY, new BigDecimal("10000")));
+        accounts.addAccount(new RothIRA("Synthetic spouse Roth", AccountOwnership.SPOUSE, new BigDecimal("10000")));
+        return plan;
+    }
+
+    private static void configureSurvivorSchedule(RetirementPlan plan, int start, RothRmdSchedulingPolicy cutoff,
+            RothConversionStrategy strategy, boolean ownSuccessor) {
+        plan.setRothConversionRequest(new RothConversionRequest(true, start, new BigDecimal("20000"), null,
+                strategy, RothConversionFrequency.ANNUAL,
+                strategy == RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET ? new BigDecimal("20000") : null,
+                new RothConversionRequest.Scheduling(1, 2041, cutoff),
+                ownSuccessor ? RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA : null));
+    }
+
     private List<ProjectionYear> compareAcrossStates(RetirementPlan plan) {
+        return compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_POLICY);
+    }
+
+    private List<ProjectionYear> compareAcrossStates(RetirementPlan plan, String expectedPolicy) {
         List<ProjectionYear> reference = null;
         List<?> referenceGraph = null;
-        var decision = engine.federalRetirementDecision(plan);
+        var decision = engine.federalOnlyRetirementDecision(plan);
         for (var state : STATES) {
             select(plan, state);
-            assertEquals(decision, engine.federalRetirementDecision(plan));
+            assertEquals(decision, engine.federalOnlyRetirementDecision(plan));
             var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, engine.projectFederalOnly(plan));
-            assertEquals(ProjectionEngine.FEDERAL_ONLY_POLICY, completed.federalOnly().executionPolicy());
+            assertEquals(expectedPolicy, completed.federalOnly().executionPolicy());
             assertEquals(decision, completed.federalOnly().retirementDecision());
             var rows = completed.completedYears();
             assertFalse(rows.isEmpty());

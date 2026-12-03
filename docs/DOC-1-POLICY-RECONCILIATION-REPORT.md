@@ -112,3 +112,14 @@ All 37 relative Markdown links resolved, including the cross-document section an
 | `FederalOnlyExecutionTest`, `FederalOnlyDesktopHistoryTest`, `ArkansasControlledWorkflowTest` | Automated evidence covers state bypass, federal settlement, frozen replay, mixed-policy Swap, export and stale publication. FED-B3 extends cross-state certification. Native B3 and fresh analysis-surface certification remain separate. |
 
 [FED-B2 implementation and verification](../PHASE-FED-B2-FEDERAL-ONLY-SETTINGS-DESKTOP-AND-HISTORY.md)
+
+### FED-D1 and FED-D2 native acceptance reconciliation
+
+| Policy | Accepted scope and evidence |
+| --- | --- |
+| FED-D1 mixed original IRAs | Native Windows passed. Basic/OFF, both modeled death directions and both Traditional elections, subject to the existing deceased-owned original Traditional IRA occurrence, chronology and opening-evidence gates. Original Roth receives spouse-as-owner authority the following January under either Traditional election. Qualified Roth receipts remain tax-free and Traditional RMDs remain mandatory. Schema 16 uses `FEDERAL-ONLY-STATE-LOCAL-OFF-MIXED-IRAS-V1`. Roth-only and employer succession remain outside the profile. |
+| FED-D2 conversion authority | Native Windows passed. Fixed and federal bracket-target conversions use an explicit version-1 window, both death directions and both Traditional elections. Eligible original Traditional IRA sources remain available. Effective Owner successor sources require explicit authorization and the following-January transition. Beneficiary-retained assets remain ineligible for conversion. Federal tax, funding and Medicare settle through the existing engine after statutory RMDs. |
+| FED-D2 strategy cutoff | Both-alive years retain the household trigger. From the death year, actual survivor original and effective successor own-IRA RMDs count. Decedent death-year and beneficiary-retained mandatory distributions remain payable and taxable as applicable and do not trigger the survivor strategy. A decedent-only Permanent Stop can resume within the original window. The survivor's own prior RMD event keeps Permanent Stop binding. |
+| Frozen provenance and boundaries | Schema 16 uses `FEDERAL-ONLY-SURVIVOR-CONVERSION-ATTRIBUTABLE-RMD-V1`. Independent replay reconstructs the original source, Roth destination, authority, RMD events, schedule decisions, receipts, taxes, funding, Medicare and balances. Accepted reporting follows the frozen graph. Prior OFF and enabled schemas retain their policies. Basic continues to omit NIIT. Advanced survivor, employer, opening inherited and unsupported conditional-benefit profiles remain outside scope. |
+
+[FED-D1 evidence](../PHASE-FED-D1-MIXED-TRADITIONAL-ROTH-SPOUSAL-INHERITANCE.md) · [FED-D2 implementation](../PHASE-FED-D2-SURVIVOR-ROTH-CONVERSION-INTEGRATION.md) · [Closeout evidence](../PHASE-FED-D2-CLOSEOUT-AND-GIT-CHECKPOINT-REVIEW.md)

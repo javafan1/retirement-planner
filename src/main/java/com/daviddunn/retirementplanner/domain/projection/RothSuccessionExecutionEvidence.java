@@ -12,13 +12,15 @@ import java.util.List;
 public record RothSuccessionExecutionEvidence(String traditionalPolicy, List<OwnAccount> ownAccounts, List<Transfer> transfers) {
     public static final String POLICY = "FL-BASIC-SPOUSAL-ROTH-SUCCESSION-EXACT-GROWTH-V1";
 
+    public static final String FEDERAL_IRA_POLICY = "FEDERAL-SPOUSAL-ROTH-IRA-SUCCESSION-EXACT-GROWTH-V1";
+
     public RothSuccessionExecutionEvidence {
         ownAccounts = List.copyOf(ownAccounts);
         transfers = List.copyOf(transfers);
     }
 
     public String policy() {
-        return POLICY;
+        return FederalRetirementIntegration.POLICY.equals(traditionalPolicy) ? FEDERAL_IRA_POLICY : POLICY;
     }
 
     public record OwnAccount(AccountReference source, AccountOwnership survivor, LocalDate effectiveDate,

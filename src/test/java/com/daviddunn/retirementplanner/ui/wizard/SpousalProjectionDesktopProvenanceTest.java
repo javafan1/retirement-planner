@@ -177,7 +177,7 @@ class SpousalProjectionDesktopProvenanceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"opening,SPOUSE_AS_OWNER,2028", "roth,SPOUSE_AS_BENEFICIARY,2028",
+    @CsvSource({"opening,SPOUSE_AS_OWNER,2028", "employer,SPOUSE_AS_BENEFICIARY,2028",
             "FIXED_AMOUNT,SPOUSE_AS_OWNER,2028", "FIXED_AMOUNT,SPOUSE_AS_BENEFICIARY,2031",
             "CUSTOM_TAXABLE_INCOME_TARGET,SPOUSE_AS_BENEFICIARY,2028",
             "CUSTOM_TAXABLE_INCOME_TARGET,SPOUSE_AS_OWNER,2031"})
@@ -210,10 +210,10 @@ class SpousalProjectionDesktopProvenanceTest {
                         new com.daviddunn.retirementplanner.domain.financial.InheritedAccountInformation(
                                 LocalDate.of(1940, 1, 1), LocalDate.of(2025, 1, 1), BeneficiaryRelationship.CHILD)));
                 detail = "An inherited opening account requires separate federal distribution treatment.";
-            } else if (input.equals("roth")) {
-                plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.RothIRA(
-                        "Synthetic original Roth", AccountOwnership.SPOUSE, new java.math.BigDecimal("10000")));
-                detail = "The original Traditional IRA foundation does not cover Roth IRA.";
+            } else if (input.equals("employer")) {
+                plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+                        "Synthetic employer Roth", AccountOwnership.SPOUSE, new java.math.BigDecimal("10000")));
+                detail = "The original Traditional IRA foundation does not cover Roth 401(k).";
             } else {
                 var strategy = com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.valueOf(input);
                 plan.setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
@@ -223,7 +223,7 @@ class SpousalProjectionDesktopProvenanceTest {
                         strategy,
                         com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ANNUAL,
                         input.equals("CUSTOM_TAXABLE_INCOME_TARGET") ? java.math.BigDecimal.valueOf(40000) : null));
-                detail = "without a Roth conversion or conditional benefit.";
+                detail = "Apply an explicit version-1 Roth conversion schedule";
             }
             controller.markModified();
             var direct = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -268,6 +268,216 @@ class SpousalProjectionDesktopProvenanceTest {
         });
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @SuppressWarnings("unchecked")
+    void federalOnlyMixedIrasFollowSeparateElectionsThroughDesktop(boolean primaryDies, @TempDir Path directory) throws Exception {
+        var controller = controller(directory);
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        var captured = new AtomicReference<CompleteProjectionSnapshot>();
+        fx(() -> {
+            var window = new MainWindow(controller);
+            var root = window.createScene().getRoot();
+            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, true);
+            var summary = field(window, "resultsSummaryView");
+            setDeathDraft(summary, primaryDies, 2030);
+            ((Button) field(summary, "applyDeathButton")).fire();
+            var owner = controller.getAcceptedProjectionSnapshot();
+            assertEquals(16, owner.annual().schemaVersion());
+            assertTrue(owner.provenance().contains("/SPOUSE_AS_OWNER/"));
+            assertEquals(java.time.LocalDate.of(2031, 1, 1), owner.annual().rothSuccession().ownAccounts().getFirst().effectiveDate());
+            controller.saveCurrentAsBaseline("Synthetic mixed IRA owner");
+            chooseElection(window, root, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
+            ((Button) root.lookup("#recalculate-projection")).fire();
+            var beneficiary = controller.getAcceptedProjectionSnapshot();
+            assertTrue(beneficiary.provenance().contains("/SPOUSE_AS_BENEFICIARY/"));
+            assertEquals(owner.annual().rothSuccession().ownAccounts(), beneficiary.annual().rothSuccession().ownAccounts());
+            view(root, "view-assumptions").fire();
+            var assumptions = field(window, "assumptionsView");
+            ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox")).setValue(StateTaxJurisdiction.FL);
+            ((Button) field(assumptions, "applyButton")).fire();
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertTrue(current.provenance().contains("/FL/"));
+            assertEquals(beneficiary.annual(), current.annual());
+            view(root, "view-account-projection-ledger").fire();
+            assertEquals(current.id(), ledgerSnapshot(root).id());
+            var year = (ComboBox<Integer>) root.lookup("#ledger-year");
+            var table = (TableView<?>) root.lookup("#ledger-accounts");
+            var status = table.getColumns().stream().filter(column -> column.getText().equals("Account status"))
+                    .findFirst().orElseThrow();
+            int deceasedRoth = primaryDies ? 2 : 3;
+            year.setValue(2030);
+            assertEquals("Restricted", status.getCellData(deceasedRoth));
+            year.setValue(2031);
+            assertEquals("Spouse as Owner", status.getCellData(deceasedRoth));
+            controller.saveAs(directory.resolve("synthetic-mixed.json"));
+            captured.set(current);
+        });
+        var accepted = captured.get();
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(20, TimeUnit.SECONDS);
+        var reopened = controller(directory);
+        reopened.open(directory.resolve("synthetic-mixed.json"));
+        reopened.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+        assertEquals(accepted.id(), reopened.getAcceptedProjectionSnapshot().id());
+        assertEquals(accepted.annual(), reopened.getAcceptedProjectionSnapshot().annual());
+
+        var pdf = directory.resolve("synthetic-mixed.pdf");
+        new com.daviddunn.retirementplanner.app.export.ProjectionPdfExporter().export(accepted.restoreExecutionPlan(),
+                accepted.restoreProjection(), accepted.restoreNonInvestable(),
+                new com.daviddunn.retirementplanner.app.export.ProjectionPdfReport("Synthetic mixed projection",
+                        accepted.chart(), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, null,
+                        accepted.inheritancePlanningDisclosure()), pdf);
+        try (var pdfDocument = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            String pdfText = new org.apache.pdfbox.text.PDFTextStripper().getText(pdfDocument);
+            assertTrue(pdfText.contains("State and local income taxes"));
+            assertTrue(pdfText.contains("2031-01-01"));
+        }
+        var csv = directory.resolve("synthetic-mixed.csv");
+        new com.daviddunn.retirementplanner.app.export.ProjectionCsvExporter().export(
+                accepted.restoreProjection(), accepted.restoreNonInvestable(), csv);
+        assertTrue(java.nio.file.Files.readString(csv).contains("FL,DISABLED"));
+        for (boolean beneficiary : new boolean[]{false, true}) {
+            reopened.save();
+            var swap = reopened.prepareProjectionSwap().toCompletableFuture().get(20, TimeUnit.SECONDS);
+            assertTrue(reopened.commitProjectionSwap(swap));
+            var current = reopened.getAcceptedProjectionSnapshot();
+            assertEquals(accepted.annual().rothSuccession().ownAccounts(), current.annual().rothSuccession().ownAccounts());
+            assertEquals(beneficiary, current.id().equals(accepted.id()));
+        }
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var json = mapper.writeValueAsString(accepted);
+        assertEquals(accepted.annual(), mapper.readValue(json, CompleteProjectionSnapshot.class).annual());
+        var mutated = json.replaceFirst("\"openingPrincipal\":[0-9.]+", "\"openingPrincipal\":1");
+        assertNotEquals(json, mutated);
+        assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                () -> mapper.readValue(mutated, CompleteProjectionSnapshot.class));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @SuppressWarnings("unchecked")
+    void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, @TempDir Path directory) throws Exception {
+        var controller = controller(directory);
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        var saved = new AtomicReference<CompleteProjectionSnapshot>();
+        fx(() -> {
+            var window = new MainWindow(controller);
+            var root = window.createScene().getRoot();
+            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, true);
+            var summary = field(window, "resultsSummaryView");
+            setDeathDraft(summary, primaryDies, 2030);
+            ((Button) field(summary, "applyDeathButton")).fire();
+            view(root, "view-roth-conversions").fire();
+            var editor = field(window, "rothConversionView");
+            var scheduling = field(editor, "pendingSchedule");
+            var versioned = (CheckBox) field(scheduling, "versioned");
+            assertFalse(versioned.isDisabled());
+            versioned.setSelected(true);
+            ((CheckBox) field(editor, "enabledCheckBox")).setSelected(true);
+            ((TextField) field(editor, "conversionYearField")).setText("2030");
+            ((TextField) field(scheduling, "endYear")).setText("2032");
+            ((TextField) field(editor, "conversionAmountField")).setText("5000");
+            ((ComboBox<com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency>) field(editor, "frequencyComboBox"))
+                    .setValue(com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ANNUAL);
+            ((Button) field(editor, "applyButton")).fire();
+            view(root, "view-results-summary").fire();
+            ((Button) root.lookup("#recalculate-projection")).fire();
+            var owner = controller.getAcceptedProjectionSnapshot();
+            assertTrue(owner.provenance().contains(ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY));
+            assertEquals(0, java.math.BigDecimal.valueOf(5000).compareTo(owner.annual().years().get(3).roth()));
+            controller.saveCurrentAsBaseline("Synthetic survivor conversion owner");
+            chooseElection(window, root, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
+            var fixedBeneficiary = controller.getAcceptedProjectionSnapshot();
+            assertTrue(fixedBeneficiary.provenance().contains("/SPOUSE_AS_BENEFICIARY/"));
+            assertEquals(0, java.math.BigDecimal.valueOf(5000).compareTo(fixedBeneficiary.annual().years().getLast().roth()));
+            view(root, "view-roth-conversions").fire();
+            ((ComboBox<com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy>) field(editor, "strategyComboBox"))
+                    .setValue(com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET);
+            ((TextField) field(editor, "targetTaxableIncomeField")).setText("20000");
+            ((Button) field(editor, "applyButton")).fire();
+            var beneficiary = controller.getAcceptedProjectionSnapshot();
+            assertNotEquals(fixedBeneficiary.id(), beneficiary.id());
+            assertTrue(java.math.BigDecimal.valueOf(20000).subtract(beneficiary.annual().years().getLast().federalTaxable())
+                    .abs().compareTo(new java.math.BigDecimal("0.01")) <= 0);
+            view(root, "view-assumptions").fire();
+            var assumptions = field(window, "assumptionsView");
+            for (var state : java.util.List.of(StateTaxJurisdiction.FL, StateTaxJurisdiction.AR)) {
+                ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox")).setValue(state);
+                ((Button) field(assumptions, "applyButton")).fire();
+                var switched = controller.getAcceptedProjectionSnapshot();
+                assertTrue(switched.provenance().contains("/" + state.name() + "/"));
+                assertEquals(beneficiary.annual(), switched.annual());
+            }
+            var arkansas = controller.getAcceptedProjectionSnapshot();
+            assertEquals(beneficiary.annual(), arkansas.annual());
+            assertFalse(controller.isArkansasProjectionRunning());
+            view(root, "view-account-projection-ledger").fire();
+            assertEquals(arkansas.id(), ledgerSnapshot(root).id());
+            controller.saveAs(directory.resolve("synthetic-conversion.json"));
+            saved.set(arkansas);
+        });
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(20, TimeUnit.SECONDS);
+        var reopened = controller(directory);
+        reopened.open(directory.resolve("synthetic-conversion.json"));
+        reopened.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+        assertEquals(saved.get().annual(), reopened.getAcceptedProjectionSnapshot().annual());
+        for (boolean originalCurrent : new boolean[]{false, true}) {
+            reopened.save();
+            assertTrue(reopened.commitProjectionSwap(reopened.prepareProjectionSwap().toCompletableFuture().get(20, TimeUnit.SECONDS)));
+            assertEquals(originalCurrent, saved.get().id().equals(reopened.getAcceptedProjectionSnapshot().id()));
+        }
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        var accepted = saved.get();
+        var pdf = directory.resolve("synthetic-conversion.pdf");
+        new com.daviddunn.retirementplanner.app.export.ProjectionPdfExporter().export(accepted.restoreExecutionPlan(),
+                accepted.restoreProjection(), accepted.restoreNonInvestable(),
+                new com.daviddunn.retirementplanner.app.export.ProjectionPdfReport("Synthetic survivor conversion",
+                        accepted.chart(), java.math.BigDecimal.ZERO, java.math.BigDecimal.ZERO, null,
+                        accepted.inheritancePlanningDisclosure()), pdf);
+        try (var doc = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            assertTrue(new org.apache.pdfbox.text.PDFTextStripper().getText(doc).contains("Roth"));
+        }
+        var csv = directory.resolve("synthetic-conversion.csv");
+        new com.daviddunn.retirementplanner.app.export.ProjectionCsvExporter().export(accepted.restoreProjection(),
+                accepted.restoreNonInvestable(), csv);
+        assertTrue(java.nio.file.Files.readString(csv).contains("AR,DISABLED"));
+        String json = mapper.writeValueAsString(accepted);
+        mapper.enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
+        mapper.setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        var pristine = mapper.readTree(json);
+        assertEquals(accepted.annual(), mapper.treeToValue(pristine, CompleteProjectionSnapshot.class).annual());
+        for (String path : java.util.List.of("account", "destination", "owner", "taxable", "taxYear")) {
+            var tampered = pristine.deepCopy();
+            var receipts = tampered.at("/annual/years/3/sources");
+            var conversion = (com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+                    .stream(receipts.spliterator(), false).filter(row -> row.path("kind").asText().equals("ROTH_CONVERSION"))
+                    .findFirst().orElseThrow();
+            switch (path) {
+                case "account", "destination" -> ((com.fasterxml.jackson.databind.node.ObjectNode) conversion.path(path))
+                        .put("account", 999);
+                case "owner" -> conversion.put("owner", primaryDies ? "PRIMARY" : "SPOUSE");
+                default -> conversion.put(path, 1);
+            }
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class), path);
+        }
+        for (String changed : java.util.List.of(
+                json.replace(ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY, "UNKNOWN-SURVIVOR-POLICY"),
+                json.replaceFirst("\\\"roth\\\":[1-9][0-9.]*", "\\\"roth\\\":1"),
+                json.replace("CONTINUE_THROUGH_END_YEAR/", "PERMANENTLY_STOP_AT_FIRST_RMD/"))) {
+            assertNotEquals(json, changed);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.readValue(changed, CompleteProjectionSnapshot.class));
+        }
+    }
+
     private static ApplicationController controller(Path path) {
         return new ApplicationController(new JsonRetirementPlanRepository(),
                 new JsonApplicationSettingsRepository(path.resolve("synthetic-settings.json")));
@@ -279,6 +489,11 @@ class SpousalProjectionDesktopProvenanceTest {
 
     private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state,
             LocalDate start, int length) {
+        createMarriedPlan(root, controller, state, start, length, false);
+    }
+
+    private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state,
+            LocalDate start, int length, boolean mixedIras) {
         var before = controller.getCurrentPlan();
         var failure = new AtomicReference<Throwable>();
         Platform.runLater(() -> {
@@ -290,6 +505,10 @@ class SpousalProjectionDesktopProvenanceTest {
                 button(pane, "Next").fire();
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", AccountType.TRADITIONAL_IRA, AccountOwnership.PRIMARY, "100000");
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", AccountType.TRADITIONAL_IRA, AccountOwnership.SPOUSE, "100000");
+                if (mixedIras) {
+                    CompleteWizardFixtures.account(pane, "Synthetic Roth", AccountType.ROTH_IRA, AccountOwnership.PRIMARY, "100000");
+                    CompleteWizardFixtures.account(pane, "Synthetic Roth", AccountType.ROTH_IRA, AccountOwnership.SPOUSE, "100000");
+                }
                 assertSame(before, controller.getCurrentPlan());
                 assertNull(controller.getAcceptedProjectionSnapshot());
                 for (int i = 0; i < 4; i++) button(pane, "Next").fire();

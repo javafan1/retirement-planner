@@ -18,7 +18,7 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
         FEDERAL_COMPOSITION_UNSUPPORTED, FEDERAL_EVIDENCE_REQUIRED
     }
 
-    static FederalRetirementDecision assess(RetirementPlan plan, RmdRules rules) {
+    static FederalRetirementDecision assess(RetirementPlan plan, RmdRules rules, boolean mixedIrasAllowed) {
         var assumptions = plan.getPlanningAssumptions();
         int opening = assumptions.getProjectionStartDate().getYear();
         try {
@@ -51,14 +51,15 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
                     "Review the spousal inheritance election.");
         }
         var otherFamily = inventory.stream().filter(account -> account.getType().requiresIndividualOwnership()
-                && account.getType() != AccountType.TRADITIONAL_IRA).findFirst();
+                && account.getType() != AccountType.TRADITIONAL_IRA
+                && !(mixedIrasAllowed && account.getType() == AccountType.ROTH_IRA)).findFirst();
         if (otherFamily.isPresent()) {
             return refused(year, Status.FEDERAL_COMPOSITION_UNSUPPORTED, Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                     "The original Traditional IRA foundation does not cover " + otherFamily.get().getType() + ".");
         }
         boolean deathYear = ProjectionEngine.modeledIraDeathYear(plan);
         try {
-            SpousalIraRmdPolicy.federalTraditionalIra(plan, rules, selection.treatment(), deathYear);
+            SpousalIraRmdPolicy.federalTraditionalIra(plan, rules, selection.treatment(), deathYear, mixedIrasAllowed);
         } catch (SpousalIraRmdUnavailable invalid) {
             var status = switch (invalid.reason()) {
                 case UNRESOLVED_MANDATORY_DISTRIBUTION, INCOMPATIBLE_ACCOUNT_HISTORY, MISSING_OR_DUPLICATE_SOURCE ->

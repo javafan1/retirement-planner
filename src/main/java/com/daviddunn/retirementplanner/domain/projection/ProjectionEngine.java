@@ -389,18 +389,37 @@ public class ProjectionEngine {
     }
 
     public FederalRetirementDecision federalRetirementDecision(RetirementPlan plan) {
-        return FederalRetirementDecision.assess(plan, governmentRules.getRmdRules());
+        return FederalRetirementDecision.assess(plan, governmentRules.getRmdRules(), false);
     }
 
     private boolean stateLocalTaxesDisabled() {
         return taxFundingCalculator.stateLocalTaxPolicy() == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED;
     }
 
-    /** Internal execution only. Retained snapshots intentionally reject these annual results in B1. */
+    public static final String FEDERAL_ONLY_MIXED_IRAS_POLICY = "FEDERAL-ONLY-STATE-LOCAL-OFF-MIXED-IRAS-V1";
+
+    public static final String FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY =
+            "FEDERAL-ONLY-SURVIVOR-CONVERSION-ATTRIBUTABLE-RMD-V1";
+
+    public FederalRetirementDecision federalOnlyRetirementDecision(RetirementPlan plan) {
+        return FederalRetirementDecision.assess(plan, governmentRules.getRmdRules(), true);
+    }
+
+    public static boolean supportsFederalOnlySurvivorScheduling(RetirementPlan plan) {
+        return plan != null && com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
+                == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                && plan.getConditionalBenefits().isEmpty()
+                && new ProjectionEngine().federalOnlyRetirementDecision(plan).status()
+                        == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+    }
+
+    /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
-        var decision = federalRetirementDecision(plan);
+        var decision = federalOnlyRetirementDecision(plan);
         var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true);
         SpousalIraRmdPolicy retirement = null;
+        RothEmployerSuccession roth = null;
+        boolean mixedIras = false;
         if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
             SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
             if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
@@ -409,14 +428,27 @@ public class ProjectionEngine {
             }
         } else {
             FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+            mixedIras = hasOriginalRothIra(plan);
+            if (mixedIras) {
+                try {
+                    roth = RothEmployerSuccession.federalOriginalRothIra(plan);
+                } catch (IllegalArgumentException invalid) {
+                    throw new SpousalIraRmdUnavailable(decision.year(),
+                            SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, invalid.getMessage());
+                }
+            }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
-                    decision.election(), decision.deathYearMinimumPolicy());
+                    decision.election(), decision.deathYearMinimumPolicy(), mixedIras);
         }
+        boolean survivorConversion = retirement != null && RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest());
+        String policy = survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
+                : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
-                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement);
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
-            return new ProjectionExecutionResult.Completed(completed.completedYears(), null,
-                    new ProjectionExecutionResult.FederalOnlyEvidence(FEDERAL_ONLY_POLICY, plan.getFinancialCalculationMode(),
+            return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
+                    new ProjectionExecutionResult.FederalOnlyEvidence(policy,
+                            plan.getFinancialCalculationMode(),
                             com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan), decision));
         }
         return outcome;
@@ -441,11 +473,15 @@ public class ProjectionEngine {
 
     public java.util.function.IntFunction<com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership>
             federalOnlyOwnership(RetirementPlan plan) {
-        var decision = federalRetirementDecision(plan);
+        var decision = federalOnlyRetirementDecision(plan);
         FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
         var retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, governmentRules.getRmdRules(),
-                decision.election(), decision.deathYearMinimumPolicy());
+                decision.election(), decision.deathYearMinimumPolicy(), hasOriginalRothIra(plan));
         return year -> retirement.reportingOwnership(year, Map.of());
+    }
+
+    private static boolean hasOriginalRothIra(RetirementPlan plan) {
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA);
     }
 
     private static boolean isEmptySpousalRetirementSuccession(RetirementPlan plan) {
@@ -1019,6 +1055,7 @@ public class ProjectionEngine {
         var benefitOpening = plan.getPlanningAssumptions().getProjectionStartDate();
         boolean householdRmdHasOccurred = false;
         boolean versionedRmdHasOccurred = false;
+        var priorOwnerIraRmdEvents = java.util.EnumSet.noneOf(AccountOwnership.class);
         BigDecimal generalExpenseMultiplier = BigDecimal.ONE;
         var rothOwners = new java.util.ArrayList<RothSuccessionExecutionEvidence.OwnAccount>();
         var rothTransfers = new java.util.ArrayList<RothSuccessionExecutionEvidence.Transfer>();
@@ -1088,6 +1125,7 @@ public class ProjectionEngine {
                             deathView,
                             lifetimeRun,
                             versionedRoth ? versionedRmdHasOccurred : householdRmdHasOccurred,
+                            priorOwnerIraRmdEvents,
                             annualReturn,
                             evaluationContext.inflationPath().isPresent() ? generalExpenseMultiplier : null,
                             evaluationContext.expensePath().orElse(null), conditionalBenefits, financialMode,
@@ -1115,6 +1153,7 @@ public class ProjectionEngine {
 
             householdRmdHasOccurred |= projectionYear.getRequiredMinimumDistribution().signum() > 0;
             versionedRmdHasOccurred |= calculation.positiveMandatoryRmd();
+            priorOwnerIraRmdEvents.addAll(calculation.ownerIraRmdEvents());
             ProjectedPortfolio endingPortfolio =
                     calculation.getEndingPortfolio();
 
@@ -1148,7 +1187,8 @@ public class ProjectionEngine {
         }
 
         return new ProjectionExecutionResult.Completed(projection.getYears(), rothSuccession == null ? null
-                : new RothSuccessionExecutionEvidence(spousalIra == null ? "NONE" : spousalIra.rothCompositionPolicy(),
+                : new RothSuccessionExecutionEvidence(stateLocalTaxesDisabled() ? FederalRetirementIntegration.POLICY
+                        : spousalIra == null ? "NONE" : spousalIra.rothCompositionPolicy(),
                         rothOwners, rothTransfers));
     }
 
@@ -1205,6 +1245,7 @@ public class ProjectionEngine {
             EffectiveHouseholdDeathView deathView,
             boolean lifetimeRun,
             boolean householdRmdHasOccurred,
+            java.util.Set<AccountOwnership> priorOwnerIraRmdEvents,
             BigDecimal annualInvestmentReturn,
             BigDecimal generalExpenseMultiplier,
             ProjectionExpensePath expensePath,
@@ -1452,6 +1493,17 @@ public class ProjectionEngine {
         BigDecimal arkansasTarget = null;
 
         boolean versionedRoth = RothConversionRequest.usesVersionedExecution(rothConversionRequest);
+        boolean attributableCutoff = versionedRoth && stateLocalTaxesDisabled() && spousalIra != null;
+        var ownerIraRmdEvents = attributableCutoff
+                ? annualHouseholdRmdResult.ownerResults().entrySet().stream()
+                        .filter(entry -> entry.getValue().getIraRmd().signum() > 0)
+                        .map(java.util.Map.Entry::getKey).collect(java.util.stream.Collectors.toUnmodifiableSet())
+                : java.util.Set.<AccountOwnership>of();
+        boolean useSurvivorEvents = attributableCutoff && spousalIra.inSurvivorPeriod(calendarYear);
+        boolean currentStrategyEvent = useSurvivorEvents
+                ? ownerIraRmdEvents.contains(spousalIra.survivorOwner()) : householdSubjectToRmd;
+        boolean priorStrategyEvent = useSurvivorEvents
+                ? priorOwnerIraRmdEvents.contains(spousalIra.survivorOwner()) : householdRmdHasOccurred;
         var conversionOwners = versionedRoth ? eligibleOwners.stream()
                 .filter(owner -> deathView.isAlive(owner, calendarYear)).collect(java.util.stream.Collectors.toUnmodifiableSet())
                 : eligibleOwners;
@@ -1459,7 +1511,7 @@ public class ProjectionEngine {
                 ? membership.survivorConversionSources() : SurvivorIraConversionSources.NONE;
         if (rothConversionRequest != null && (versionedRoth
                 ? scheduledRothConversionPolicy.shouldExecuteVersioned(rothConversionRequest, calendarYear,
-                        householdSubjectToRmd, householdRmdHasOccurred)
+                        currentStrategyEvent, priorStrategyEvent)
                 : scheduledRothConversionPolicy
                         .shouldExecuteConvert(
                                 rothConversionRequest,
@@ -1689,6 +1741,7 @@ public class ProjectionEngine {
                     deathView,
                     lifetimeRun,
                     householdRmdHasOccurred,
+                    priorOwnerIraRmdEvents,
                     annualInvestmentReturn,
                     generalExpenseMultiplier,
                     expensePath,
@@ -1837,7 +1890,7 @@ public class ProjectionEngine {
 
         return new ProjectionYearCalculation(
                 projectionYear,
-                endingPortfolio, householdSubjectToRmd);
+                endingPortfolio, householdSubjectToRmd, ownerIraRmdEvents);
     }
 
     private static com.daviddunn.retirementplanner.domain.rules.FilingStatus getFilingStatus(PlanningAssumptions assumptions) {

@@ -180,10 +180,15 @@ final class SpousalIraRmdPolicy {
 
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy) {
+        return federalTraditionalIra(plan, rules, election, deathYearPolicy, false);
+    }
+
+    static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
+            SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession) {
         return new SpousalIraRmdPolicy(plan, rules,
                 election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                         ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA,
-                true, deathYearPolicy, false, false, false, true);
+                true, deathYearPolicy, false, false, appliedRothSuccession, true);
     }
 
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
@@ -355,6 +360,8 @@ final class SpousalIraRmdPolicy {
     private boolean survivorIsMoreThanTenYearsYounger() {
         return births.get(survivor).isAfter(births.get(deceased).plusYears(10));
     }
+
+    AccountOwnership survivorOwner() { return survivor; }
 
     boolean inSurvivorPeriod(int year) { return year >= death.getYear(); }
 

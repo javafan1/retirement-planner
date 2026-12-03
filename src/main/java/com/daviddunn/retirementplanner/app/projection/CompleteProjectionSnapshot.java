@@ -67,7 +67,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Federal-only policy requires its retained schema.");
         }
         boolean authorizedFunding = !federalOnly && usesAuthorizedSurvivorFunding(annual, provenance);
-        boolean versionedRoth = validateRothScheduling(inputsDocument, annual, provenance);
+        boolean versionedRoth = !federalOnly && validateRothScheduling(inputsDocument, annual, provenance);
         boolean federalIra = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA;
         validateFederalExecution(inputsDocument, provenance, federalIra);
         if (!federalOnly) SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, provenance);
@@ -97,7 +97,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 throw new IllegalArgumentException("Projection year mismatch.");
         }
         int rothMarker = provenance.indexOf(ROTH_INHERITANCE_KEY);
-        if (annual.rothSuccession() != null) {
+        if (!federalOnly && annual.rothSuccession() != null) {
             var expected = rothSuccessionStamp(annual);
             int end = rothMarker + expected.length();
             if (rothMarker < 0 || !provenance.startsWith(expected, rothMarker)
@@ -110,7 +110,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Roth succession provenance requires its retained schema.");
         } else if (federalIra) {
             replayFederalTraditionalIra(inputsDocument, annual);
-        } else if (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual)) {
+        } else if (!federalOnly && (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual))) {
             validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding);
         }
     }
@@ -121,9 +121,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed result) {
         var evidence = Objects.requireNonNull(result.federalOnly());
         var decision = evidence.retirementDecision();
+        String scheduleStamp = "";
+        if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())) {
+            var request = plan.getRothConversionRequest();
+            scheduleStamp = "/" + request.getScheduling().rmdSchedulingPolicy() + "/" + request.getSourcePolicy();
+        }
         return OFF_KEY + evidence.executionPolicy() + "/" + plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().name()
                 + "/" + evidence.configuredMode() + "/" + evidence.modelsNiit() + "/" + decision.status()
-                + "/" + decision.election() + "/" + decision.deathYearMinimumPolicy();
+                + "/" + decision.election() + "/" + decision.deathYearMinimumPolicy() + scheduleStamp;
     }
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalOnly(
@@ -526,7 +531,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public boolean matches(RetirementPlan plan) { return inputDigest.equals(digest(freeze(plan))); }
 
     public String rothSchedulingDisclosure() {
-        if (!provenance.contains(ROTH_POLICY)) return "";
+        boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/");
+        if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
         var schedule = request.getScheduling();
         String target = switch (request.getStrategy()) {
@@ -537,7 +543,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return "Applied Roth schedule " + request.getStartYear() + "–" + schedule.conversionEndYear()
                 + ". " + schedule.rmdSchedulingPolicy().label() + ". " + request.getFrequency()
                 + " " + request.getStrategy().name().replace('_', ' ') + target + "."
-                + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "");
+                + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "")
+                + (survivorSchedule ? " From the death year, the cutoff uses the survivor's own IRA RMDs." : "");
     }
 
     public String inheritancePlanningDisclosure() {

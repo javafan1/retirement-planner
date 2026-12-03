@@ -14,6 +14,7 @@ import java.util.Arrays;
 import java.util.stream.Collectors;
 
 public final class PendingRothSchedulingView extends GridPane {
+    private java.util.function.BooleanSupplier federalOnly = () -> false;
     private final Label pending = new Label();
     private final CheckBox versioned = new CheckBox("Use start and end year scheduling");
     private final CheckBox survivorIra = new CheckBox("Include eligible survivor-owned inherited traditional IRAs");
@@ -60,10 +61,20 @@ public final class PendingRothSchedulingView extends GridPane {
                 : scheduling.rmdSchedulingPolicy().label());
     }
 
+    public void setFederalOnly(java.util.function.BooleanSupplier federalOnly) {
+        this.federalOnly = java.util.Objects.requireNonNull(federalOnly);
+    }
+
     public void refreshAdmission(RetirementPlan plan) {
-        versioned.setDisable(!ProjectionEngine.supportsVersionedRothScheduling(plan));
-        survivorRoute.set(ProjectionEngine.supportsSurvivorIraConversionSources(plan));
-        pending.setText(versioned.isDisabled() ? "Versioned scheduling requires a supported Florida Basic normal projection." : "");
+        boolean off = federalOnly.getAsBoolean();
+        boolean supported = off ? ProjectionEngine.supportsFederalOnlySurvivorScheduling(plan)
+                : ProjectionEngine.supportsVersionedRothScheduling(plan);
+        versioned.setDisable(!supported);
+        survivorRoute.set(off ? supported && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance().treatment()
+                == com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+                : ProjectionEngine.supportsSurvivorIraConversionSources(plan));
+        pending.setText(supported ? "" : off ? "Apply a supported Basic federal-only spousal death to enable versioned scheduling."
+                : "Versioned scheduling requires a supported Florida Basic normal projection.");
         pending.setManaged(versioned.isDisabled());
     }
 

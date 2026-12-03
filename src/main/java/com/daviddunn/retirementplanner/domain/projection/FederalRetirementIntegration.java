@@ -29,17 +29,36 @@ public final class FederalRetirementIntegration {
 
     static void requireFederalOnlySuccession(RetirementPlan plan, FederalRetirementDecision decision) {
         decision.requireSupported();
-        requireBasicSuccessionSources(plan, decision);
+        requireBasicMode(plan, decision);
+        var request = plan.getRothConversionRequest();
+        if (!plan.getConditionalBenefits().isEmpty()) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
+                    "Federal-only survivor succession does not support conditional benefits.");
+        }
+        if (request != null && request.isEnabled()
+                && !com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
+                    "Apply an explicit version-1 Roth conversion schedule for federal-only survivor execution.");
+        }
+        if (request != null && request.isEnabled() && request.getSourcePolicy() != null
+                && decision.election() != com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    "Choose original conversion sources for Spouse as Beneficiary. Beneficiary-retained assets cannot be converted.");
+        }
     }
 
     private static void requireBasicSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
-        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC) {
-            throw new SpousalIraRmdUnavailable(decision.year(), Reason.MODE_INTEGRATION_UNAVAILABLE,
-                    "Federal Traditional IRA succession is supported, but the selected calculation mode is unavailable.");
-        }
+        requireBasicMode(plan, decision);
         if (!supportsTaxSources(plan)) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
                     "This integration profile requires the ordinary tax source path without a Roth conversion or conditional benefit.");
+        }
+    }
+
+    private static void requireBasicMode(RetirementPlan plan, FederalRetirementDecision decision) {
+        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.MODE_INTEGRATION_UNAVAILABLE,
+                    "Federal Traditional IRA succession is supported, but the selected calculation mode is unavailable.");
         }
     }
 

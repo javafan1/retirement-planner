@@ -23,17 +23,26 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
         AccountOwnership deceased, AccountOwnership survivor, LocalDate death) {
 
     static RothEmployerSuccession requireSupported(RetirementPlan plan, boolean floridaBasic) {
+        return requireSupported(plan, floridaBasic, false);
+    }
+
+    static RothEmployerSuccession federalOriginalRothIra(RetirementPlan plan) {
+        return requireSupported(plan, true, true);
+    }
+
+    private static RothEmployerSuccession requireSupported(RetirementPlan plan, boolean integrated, boolean iraOnly) {
         var assumptions = plan.getPlanningAssumptions();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 assumptions.getDeathScenarioAssumptions(), Optional.empty());
         var death = deaths.firstDeathYear().map(year -> year.atDay(1)).orElse(null);
-        if (!floridaBasic || !plan.getHousehold().hasSpouse() || death == null
+        if (!integrated || !plan.getHousehold().hasSpouse() || death == null
                 || death.getYear() < assumptions.getProjectionStartDate().getYear()
                 || death.getYear() >= SpousalIraRmdPolicy.finalRequestYear(plan)
                 || deaths.deathDate(AccountOwnership.PRIMARY).isPresent()
                         == deaths.deathDate(AccountOwnership.SPOUSE).isPresent()) {
             throw new IllegalArgumentException(
-                    "Roth employer succession requires one modeled Florida Basic spousal death and a following projection year.");
+                    iraOnly ? "Original Roth IRA succession requires one modeled spousal death and a following projection year."
+                            : "Roth employer succession requires one modeled Florida Basic spousal death and a following projection year.");
         }
         SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
         var deceased = deaths.deathDate(AccountOwnership.PRIMARY).isPresent()
@@ -51,6 +60,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
             }
             switch (account.getType()) {
                 case ROTH_401K -> {
+                    if (iraOnly) throw new IllegalArgumentException("Federal-only succession excludes employer Roth accounts.");
                     var source = (Roth401K) account;
                     SpousalRothRolloverLinkage.requireAuthorizedDestination(accounts, source, death, survivor);
                     sources.add(source);
@@ -69,6 +79,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
                                 + account.getOwnership() + "). This account family is outside the supported route.");
             }
         }
+        if (iraOnly && inheritedIras.isEmpty()) return null;
         if (sources.isEmpty() && inheritedIras.isEmpty()) {
             throw new IllegalArgumentException("No eligible original Roth account requires succession.");
         }

@@ -8,8 +8,8 @@ Use the identifiers below for new phase reports. The earlier notes remain as pro
 | FED-002 / P0 | B1 adds a shared federal settlement path. B3 instrumented all-state deterministic tests and enabled Arkansas regression passed | B2 dispatches OFF before state-specific admission, including Arkansas. B3 native Windows acceptance pending |
 | FED-003 / P0 | F6 accepted Florida Basic original IRA. B1 internal ordinary and bounded Basic original IRA succession have focused controls; uncertified succession and versioned Roth profiles refuse | B2 uses those federal gates for desktop execution. B3 automated all-state financial certification passed for its declared deterministic profiles. B3A desktop controls passed for original Traditional IRAs. Native B3 acceptance pending |
 | FED-004 / P0 | B2 adds Schema 16 for OFF with independent replay before publication. Existing ON schemas remain supported | B3 replay, tamper and representative lifecycle tests passed |
-| FED-005 / P1 | F3 survivor funding and C5 Roth succession automated in their bounded scopes. Standalone native acceptance remains open | Finish applicable native tests and separately certify neutral rollovers and mixed succession |
-| FED-006 / P1 | B1 ordinary fixed and target conversion controls; versioned R3/R4 and survivor source authorization remain separate | FED-D federal audit and neutral scheduling, eligibility, funding and replay certification |
+| FED-005 / P1 | F3 survivor funding and C5 Roth succession automated in their bounded scopes. Standalone native acceptance remains open | FED-D1 native Windows acceptance passed for bounded Basic/OFF original Traditional and Roth IRA succession. Neutral employer rollovers remain separate. [FED-D1 evidence](../PHASE-FED-D1-MIXED-TRADITIONAL-ROTH-SPOUSAL-INHERITANCE.md) |
+| FED-006 / P1 | B1 ordinary fixed and target conversion controls; versioned R3/R4 and survivor source authorization remain separate | FED-D2 native Windows acceptance passed for the bounded Basic/OFF survivor-attributable RMD cutoff and conversion replay. [FED-D2 report](../PHASE-FED-D2-SURVIVOR-ROTH-CONVERSION-INTEGRATION.md) |
 | FED-007 / P1 | Bounded IRA/employer owner RMD and Florida succession evidence retained | FED-D resolves 403(b), inherited opening IRA schedules and other federal account scope. SEP/SIMPLE are deferred |
 | FED-008 / P1 | Ordinary federal taxes, Medicare and source attribution implemented within current bounds. B1 covers federal-only settlement | FED-D verifies federal tax-year assumptions, source qualification, filing, IRMAA and funding. Preserve genuine unsupported refusals |
 | FED-009 / P1 | Contextual, analyzer, Monte Carlo and longevity routes have separate existing contracts. B2 defers fresh OFF execution on these surfaces | B4 per-surface versioned certification or explicit refusal |
@@ -164,3 +164,16 @@ Backlog
 □ Long-term care strategies
 
 □ Insurance planning
+
+## Federal integration sequence
+
+| Phase | Remaining scope |
+| --- | --- |
+| FED-D3 | Audit prior functionality and certification first. Certify original Rollover IRA, Traditional 401(k), Traditional 403(b) and Roth 401(k) while preserving each family's RMD and distribution rules |
+| FED-D4 | Opening inherited Traditional IRA |
+| FED-D5 | Brokerage, checking and savings individual and joint ownership and taxation |
+| FED-D6 | SEP and SIMPLE IRA |
+| FED-D7 | Comprehensive cross-account federal integration |
+| FED-B4 | Analyzer, longevity and Monte Carlo execution surfaces |
+
+After federal execution-surface certification, the sequence remains generic Basic effective-rate state tax, Advanced NIIT expansion, and detailed Advanced state-tax reintegration. Generic Other Account architecture and additional account families remain deferred.

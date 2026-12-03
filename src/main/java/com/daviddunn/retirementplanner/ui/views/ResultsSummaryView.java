@@ -3391,6 +3391,10 @@ public class ResultsSummaryView extends BorderPane {
         yearlyDetailsHandler = handler;
     }
 
+    public void setFederalOnly(java.util.function.BooleanSupplier federalOnly) {
+        pendingRothSchedule.setFederalOnly(federalOnly);
+    }
+
     public void markProjectionRetained() {
         String label = projectionRangeLabel.getText();
         if (currentProjection != null && !label.startsWith("Retained projection")) {
