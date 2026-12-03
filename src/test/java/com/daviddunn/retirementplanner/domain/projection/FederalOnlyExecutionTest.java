@@ -436,9 +436,10 @@ class FederalOnlyExecutionTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true,false", "false,false", "true,true", "false,true"})
+    @CsvSource({"true,TRADITIONAL_IRA", "false,TRADITIONAL_IRA", "true,ROLLOVER_IRA", "false,ROLLOVER_IRA",
+            "true,TRADITIONAL_401K", "false,TRADITIONAL_401K"})
     void permanentStopRemembersTheSurvivorButCanResumeAfterDecedentOnlyEvent(
-            boolean survivorAlreadyHadRmd, boolean rollover) {
+            boolean survivorAlreadyHadRmd, AccountType family) {
         var plan = survivorConversionPlan(true, false, survivorAlreadyHadRmd ? 1964 : 1970, "246000");
         var old = plan.getPlanningAssumptions();
         plan.setPlanningAssumptions(new PlanningAssumptions(old.getEconomicAssumptions(), old.getTaxAssumptions(),
@@ -450,11 +451,22 @@ class FederalOnlyExecutionTest {
             account.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
                     2039, account.getCurrentBalance(), BigDecimal.ZERO, true));
         }
-        if (rollover) replaceOriginalIraWithRollover(plan, 0);
+        if (family == AccountType.ROLLOVER_IRA) replaceOriginalIraWithRollover(plan, 0);
+        if (family == AccountType.TRADITIONAL_401K) {
+            var original = positions.getFirst();
+            var employer = new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
+                    "Synthetic decedent employer", original.getOwnership(), original.getCurrentBalance());
+            employer.setOpeningRmdAccountData(original.getOpeningRmdAccountData());
+            plan.getAccountPortfolio().replaceAccount(original, employer);
+        }
         configureSurvivorSchedule(plan, 2039, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
                 RothConversionStrategy.FIXED_AMOUNT, false);
-        var rows = compareAcrossStates(plan, rollover ? ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY
-                : ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        var executionPolicy = switch (family) {
+            case TRADITIONAL_401K -> ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY;
+            case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY;
+            default -> ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
+        };
+        var rows = compareAcrossStates(plan, executionPolicy);
         assertTrue(rows.getFirst().getRequiredMinimumDistribution().signum() > 0);
         money("0", rows.getFirst().getRothConversion());
         for (var row : rows.subList(1, 3)) money(survivorAlreadyHadRmd ? "0" : "20000", row.getRothConversion());
@@ -508,18 +520,24 @@ class FederalOnlyExecutionTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void conversionTaxFundingFeedsBackIntoFederallyTaxableIncome(boolean rollover) {
-        var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2030, "100000", "100000", 1968, 1970);
-        if (rollover) replaceOriginalIraWithRollover(plan, 1);
+    @CsvSource({"TRADITIONAL_IRA", "ROLLOVER_IRA", "TRADITIONAL_401K"})
+    void conversionTaxFundingFeedsBackIntoFederallyTaxableIncome(AccountType family) {
+        var plan = family == AccountType.TRADITIONAL_401K
+                ? SpousalPostRbd401kExecutionTest.fixture(true, 2030, 1968, 1970, "100000", "100000")
+                : SpousalIraDeathYearExecutionTest.opening(true, true, 2030, "100000", "100000", 1968, 1970);
+        if (family == AccountType.ROLLOVER_IRA) replaceOriginalIraWithRollover(plan, 1);
         var accounts = plan.getAccountPortfolio();
         accounts.getAccounts().stream().filter(account -> account instanceof com.daviddunn.retirementplanner.domain.financial.CheckingAccount)
                 .toList().forEach(accounts::removeAccount);
         plan.setRothConversionRequest(new RothConversionRequest(true, 2031, new BigDecimal("41200"), null,
                 RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
                 new RothConversionRequest.Scheduling(1, 2031, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
-        var next = compareAcrossStates(plan, rollover ? ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY
-                : ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY).getLast();
+        var policy = switch (family) {
+            case TRADITIONAL_401K -> ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY;
+            case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY;
+            default -> ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
+        };
+        var next = compareAcrossStates(plan, policy).getLast();
         // Single deduction 16,100. Tax T = 1,240 + .12 × (41,200 + T − 16,100 − 12,400).
         money("41200", next.getRothConversion());
         money("3140.91", next.getFederalIncomeTax());
@@ -608,10 +626,144 @@ class FederalOnlyExecutionTest {
                         && snapshot.getAccount().getType() == AccountType.TRADITIONAL_IRA).findFirst().orElseThrow();
         money("226000", survivorIra.getEndingBalance());
         money("246000", row.getEndingAccountSnapshots().getLast().getEndingBalance());
-        portfolio.addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
+        portfolio.addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional403B(
                 "Synthetic excluded employer plan", AccountOwnership.SPOUSE, BigDecimal.ONE));
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
                 () -> engine.projectFederalOnly(plan));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void employerPostRbdSettlesAcrossAllStates(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalPostRbd401kExecutionTest.fixture(primaryDies, 2040, 1960, 1965, "808000", "0");
+        plan.getAccountPortfolio().getAccounts().getFirst().setRetirementParticipantFacts(
+                com.daviddunn.retirementplanner.domain.model.RetirementParticipantFacts.UNKNOWN);
+        if (!beneficiary) {
+            var assumptions = plan.getPlanningAssumptions();
+            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
+                    .withSpousalInheritance(new com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption(
+                            com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER))));
+        }
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY);
+        money("40000", rows.getFirst().getRequiredMinimumDistribution());
+        money("40000", rows.getFirst().getAdjustedGrossIncome());
+        money("768000", rows.getFirst().getEndingAccountSnapshots().getFirst().getEndingBalance());
+        var next = rows.get(1);
+        if (beneficiary) {
+            assertEquals(1, next.beneficiary401kRmds().size());
+            money("54468.09", next.beneficiary401kRmds().getFirst().requiredAmount());
+            assertTrue(next.spousal401kRollovers().isEmpty());
+        } else {
+            var rollover = next.spousal401kRollovers().getFirst();
+            assertEquals(LocalDate.of(2041, 1, 1), rollover.effectiveDate());
+            money("713531.91", rollover.eligibleTransferredBalance());
+            assertEquals(AccountType.TRADITIONAL_401K, rollover.source().type());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true", "false"})
+    void employerMixedIrasRetainSeparateDeathYearDebits(boolean owner) {
+        var plan = CombinedSpousalExecutionTest.fixture(true, owner, true);
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.addAccount(new RothIRA("Synthetic survivor Roth", AccountOwnership.SPOUSE, new BigDecimal("10000")));
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY);
+        var death = rows.getFirst();
+        money("40000", death.getRequiredMinimumDistribution());
+        money("384000", death.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("40000", death.getAdjustedGrossIncome());
+    }
+
+    @Test
+    void employerRolloverYearBracketPricesMandatoryCashAndOnlyConvertsAnIra() {
+        var plan = CombinedSpousalExecutionTest.fixture(true, true, false);
+        plan.setRothConversionRequest(new RothConversionRequest(true, 2041, BigDecimal.ZERO, null,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, RothConversionFrequency.ONE_TIME,
+                new BigDecimal("50000"),
+                new RothConversionRequest.Scheduling(1, 2041, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR),
+                RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA));
+        var year = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY).getLast();
+        // The mandatory cash is $45,293.11. The $50,000 target plus the $16,100 deduction
+        // allows $20,806.89 of conversion. The required payment and transfer stay separate.
+        money("45293.11", year.getRequiredMinimumDistribution());
+        money("20806.89", year.getRothConversion());
+        money("66100", year.getAdjustedGrossIncome());
+        money("50000", year.getFederalTaxableIncome());
+        assertTrue(year.getIncomeSources().stream().filter(receipt -> receipt.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION)
+                .allMatch(receipt -> receipt.account().orElseThrow().type() == AccountType.TRADITIONAL_IRA));
+    }
+
+    @Test
+    void decedentAndBeneficiaryEmployerMinimumsDoNotTriggerSurvivorCutoff() {
+        var plan = SpousalPostRbd401kExecutionTest.fixture(true, 2040, 1960, 1970, "808000", "100000");
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
+                RothConversionStrategy.FIXED_AMOUNT, false);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY);
+        money("40000", rows.getFirst().getRequiredMinimumDistribution());
+        assertTrue(rows.getLast().beneficiary401kRmds().getFirst().requiredAmount().signum() > 0);
+        for (var year : rows) money("20000", year.getRothConversion());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SKIP_POSITIVE_RMD_YEARS,0", "PERMANENTLY_STOP_AT_FIRST_RMD,0", "CONTINUE_THROUGH_END_YEAR,20000"})
+    void originalSurvivorEmployerMinimumTriggersStrategy(RothRmdSchedulingPolicy policy, String conversionAmount) {
+        var plan = survivorConversionPlan(true, false, 1965, "100000");
+        var portfolio = plan.getAccountPortfolio();
+        var ira = portfolio.getAccounts().get(1);
+        ira.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2040, BigDecimal.ZERO, BigDecimal.ZERO, false));
+        var employer = new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
+                "Synthetic survivor employer", AccountOwnership.SPOUSE, new BigDecimal("246000"));
+        employer.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2040, new BigDecimal("246000"), BigDecimal.ZERO, false));
+        portfolio.addAccount(employer);
+        configureSurvivorSchedule(plan, 2040, policy, RothConversionStrategy.FIXED_AMOUNT, false);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY);
+        var death = rows.getFirst();
+        money("50000", death.getRequiredMinimumDistribution());
+        money(conversionAmount, death.getRothConversion());
+        money("236000", death.getEndingAccountSnapshots().getLast().getEndingBalance());
+        if (policy == RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD) {
+            money("0", rows.getLast().getRothConversion());
+        }
+    }
+
+    @Test
+    void employerExplicitIncompatibleRbdRefuses() {
+        var plan = SpousalPostRbd401kExecutionTest.fixture(true, 2040, 1960, 1965, "808000", "0");
+        var employer = plan.getAccountPortfolio().getAccounts().getFirst();
+        var facts = employer.getRetirementParticipantFacts();
+        employer.setRetirementParticipantFacts(new com.daviddunn.retirementplanner.domain.model.RetirementParticipantFacts(
+                facts.separationStatus(), facts.separationDate(), facts.retirementConditionsStatus(),
+                facts.retirementConditionsMetDate(), LocalDate.of(2041, 4, 1)));
+        var refused = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                () -> engine.projectFederalOnly(plan));
+        assertEquals(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.INCOMPATIBLE_ACCOUNT_HISTORY,
+                refused.reason());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void employerOnlyPreRbdNeedsNoIraPlaceholder(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalPostRbd401kExecutionTest.fixture(primaryDies, 2030, 1960, 1965, "808000", "0");
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().getFirst().setRetirementParticipantFacts(
+                com.daviddunn.retirementplanner.domain.model.RetirementParticipantFacts.UNKNOWN);
+        portfolio.getAccounts().stream().filter(account -> account.getType() == AccountType.TRADITIONAL_IRA
+                        || account.getType() == AccountType.ROTH_IRA)
+                .toList().forEach(portfolio::removeAccount);
+        if (!beneficiary) {
+            var assumptions = plan.getPlanningAssumptions();
+            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
+                    .withSpousalInheritance(new com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption(
+                            com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER))));
+        }
+        var next = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY).getLast();
+        money("0", next.getRequiredMinimumDistribution());
+        money("0", next.getAdjustedGrossIncome());
+        money("808000", next.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        if (beneficiary) assertTrue(next.spousal401kRollovers().isEmpty());
+        else money("808000", next.spousal401kRollovers().getFirst().eligibleTransferredBalance());
     }
 
     private static void replaceOriginalIraWithRollover(RetirementPlan plan, int index) {

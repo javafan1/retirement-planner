@@ -180,21 +180,32 @@ final class SpousalIraRmdPolicy {
 
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy) {
-        return federalTraditionalIra(plan, rules, election, deathYearPolicy, false, false);
+        return federalTraditionalIra(plan, rules, election, deathYearPolicy, false, false, false);
     }
 
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession,
-            boolean originalRolloverFamily) {
-        return new SpousalIraRmdPolicy(plan, rules,
-                election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
-                        ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA,
-                true, deathYearPolicy, originalRolloverFamily, false, appliedRothSuccession, true);
+            boolean originalRolloverFamily, boolean employerProfile) {
+        boolean owner = election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
+        boolean employerSuccession = employerProfile && requestFailure(plan, AccountType.TRADITIONAL_401K, election, true)
+                == SpousalInheritanceAdmission.Prerequisite.NONE;
+        Treatment treatment = employerSuccession
+                ? (owner ? Treatment.OWNER_ROLLOVER : Treatment.BENEFICIARY_401K)
+                : (owner ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA);
+        return new SpousalIraRmdPolicy(plan, rules, treatment, true, deathYearPolicy, originalRolloverFamily,
+                employerSuccession, appliedRothSuccession, true, employerProfile);
     }
 
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
             boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
             boolean appliedRothSuccession, boolean federal) {
+        this(plan, rules, treatment, ordinaryEnabled, deathYearPolicy, originalRolloverFamily,
+                combinedFamilies, appliedRothSuccession, federal, false);
+    }
+
+    private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
+            boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
+            boolean appliedRothSuccession, boolean federal, boolean simplifiedEmployer) {
         this.combinedFamilies = combinedFamilies;
         this.appliedRothSuccession = appliedRothSuccession;
         this.treatment = treatment;
@@ -210,7 +221,8 @@ final class SpousalIraRmdPolicy {
         opening = assumptions.getProjectionStartDate();
         var election = beneficiaryTreatment ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
                 : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
-        boolean requested = federal ? requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
+        boolean requested = federal ? simplifiedEmployer && (employerRollovers || beneficiary401k)
+                || requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
                         == SpousalInheritanceAdmission.Prerequisite.NONE
                 || originalRolloverFamily && requestFailure(plan, AccountType.ROLLOVER_IRA, election, true)
                         == SpousalInheritanceAdmission.Prerequisite.NONE
@@ -271,6 +283,9 @@ final class SpousalIraRmdPolicy {
                 MISSING_OR_DUPLICATE_SOURCE, "The original portfolio contains a duplicate position.");
         var clearedAccounts = new HashSet<AccountReference>();
         for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (simplifiedEmployer && account.getType() == AccountType.TRADITIONAL_401K) {
+                verifySimplifiedEmployerFacts(account, births.get(account.getOwnership()));
+            }
             if ((account.getType() == AccountType.INHERITED_TRADITIONAL_IRA || account.getType() == AccountType.INHERITED_ROTH_IRA)
                     && account.getCurrentBalance().signum() > 0) {
                 throw refusal(opening.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
@@ -311,8 +326,9 @@ final class SpousalIraRmdPolicy {
             if (deathYearPolicy) {
                 if (employer) {
                     var facts = account.getRetirementParticipantFacts();
-                    verifyEmployerRequiredBeginningDate(account.getName(), facts);
-                    if (postRbdRollover && !Boolean.TRUE.equals(facts.confirmedPostRbdDirectRollover())) {
+                    if (!simplifiedEmployer) verifyEmployerRequiredBeginningDate(account.getName(), facts);
+                    if (postRbdRollover && !simplifiedEmployer
+                            && !Boolean.TRUE.equals(facts.confirmedPostRbdDirectRollover())) {
                         throw refusal(death.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
                                 "Confirm the direct rollover terms for " + account.getName() + ".");
                     }
@@ -345,6 +361,27 @@ final class SpousalIraRmdPolicy {
             if (ira || (beneficiary401k || postRbdRollover) && employer) clearedAccounts.add(AccountReference.capture(account));
         }
         cleared = Set.copyOf(clearedAccounts);
+    }
+
+    private void verifySimplifiedEmployerFacts(com.daviddunn.retirementplanner.domain.financial.Account account,
+            LocalDate birth) {
+        var facts = account.getRetirementParticipantFacts();
+        var firstYearEnd = LocalDate.of(birth.getYear() + startingAge(birth), 12, 31);
+        var rbd = LocalDate.of(firstYearEnd.getYear() + 1, 4, 1);
+        if (facts.separationStatusOn(firstYearEnd) == RetirementParticipantFacts.SeparationStatus.NOT_SEPARATED
+                || facts.retirementConditionsStatusOn(firstYearEnd) == RetirementParticipantFacts.RetirementConditionsStatus.NOT_MET
+                || facts.confirmedPostRbdBeneficiaryRequiredBeginningDate() != null
+                    && !rbd.equals(facts.confirmedPostRbdBeneficiaryRequiredBeginningDate())
+                || account.getOwnership() == deceased && employerRollovers
+                    && Boolean.FALSE.equals(facts.confirmedPostRbdDirectRollover())
+                || account.getOwnership() == deceased
+                    && (facts.separationDate() != null && facts.separationDate().isAfter(death)
+                        || facts.retirementConditionsMetDate() != null && facts.retirementConditionsMetDate().isAfter(death))
+                || facts.separationDate() != null && facts.separationDate().isBefore(birth)
+                || facts.retirementConditionsMetDate() != null && facts.retirementConditionsMetDate().isBefore(birth)) {
+            throw refusal(death.getYear(), INCOMPATIBLE_ACCOUNT_HISTORY,
+                    "Explicit 401(k) participant or rollover facts conflict with the modeled employer profile.");
+        }
     }
 
     private void verifyEmployerRequiredBeginningDate(String planName, RetirementParticipantFacts facts) {

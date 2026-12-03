@@ -72,6 +72,11 @@ final class CompleteWizardFixtures {
             ((ComboBox<AccountType>) pane.lookup("#wizard-input-type")).setValue(type);
             ((ComboBox<AccountOwnership>) pane.lookup("#wizard-input-owner")).setValue(owner);
             ((TextField) pane.lookup("#wizard-input-current-balance")).setText(balance);
+            if (type == AccountType.TRADITIONAL_401K) {
+                ((ComboBox<com.daviddunn.retirementplanner.domain.roth.EmployerRothConversionAvailability.Status>)
+                        pane.lookup("#employer-roth-availability")).setValue(
+                                com.daviddunn.retirementplanner.domain.roth.EmployerRothConversionAvailability.Status.NOT_YET_AVAILABLE);
+            }
         });
     }
 

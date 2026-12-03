@@ -52,6 +52,11 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int ROTH_SUCCESSION_SCHEMA = 14;
     public static final int FEDERAL_TRADITIONAL_IRA_SCHEMA = 15;
     public static final int FEDERAL_ONLY_SCHEMA = 16;
+    public static final int FEDERAL_ONLY_EMPLOYER_SCHEMA = 17;
+
+    public static boolean isFederalOnlySchema(int schema) {
+        return schema == FEDERAL_ONLY_SCHEMA || schema == FEDERAL_ONLY_EMPLOYER_SCHEMA;
+    }
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
             ProjectionMetrics metrics, WeightedSnapshots.Strategy strategy, Boolean advancedSocialSecurityPathUsed,
@@ -110,13 +115,14 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
 
     public RetainedProjectionSnapshot {
         boolean roth = schemaVersion == ROTH_SUCCESSION_SCHEMA;
-        boolean federalOnly = schemaVersion == FEDERAL_ONLY_SCHEMA;
+        boolean federalOnly = isFederalOnlySchema(schemaVersion);
+        boolean federalEmployer = schemaVersion == FEDERAL_ONLY_EMPLOYER_SCHEMA;
         boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
         if (federalOnly && (arkansas != null || years.stream().anyMatch(year -> year.state() != null
                 || year.stateTax().signum() != 0 || year.medicare() == null))) {
             throw new IllegalArgumentException("Federal-only history requires complete years without state tax.");
         }
-        if ((federalIra || federalOnly) && (spousal401kRollovers != null || beneficiary401kObligations != null
+        if ((federalIra || schemaVersion == FEDERAL_ONLY_SCHEMA) && (spousal401kRollovers != null || beneficiary401kObligations != null
                 || metrics != null || strategy != null || advancedSocialSecurityPathUsed != null)) {
             throw new IllegalArgumentException("Federal Traditional IRA history cannot contain employer or analyzer evidence.");
         }
@@ -127,8 +133,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                         : RothSuccessionExecutionEvidence.POLICY.equals(rothSuccession.policy()))) {
             throw new IllegalArgumentException("Roth succession evidence requires its applied retained schema and profile.");
         }
-        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA || roth;
-        boolean deathYear = federalOnly || federalIra || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+        boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA || roth || federalEmployer;
+        boolean deathYear = schemaVersion == FEDERAL_ONLY_SCHEMA || federalIra || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
         boolean postRbd401k = schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA;
         boolean postRbdOwner = schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
@@ -310,7 +316,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
 
     public static RetainedProjectionSnapshot captureFederalOnly(ProjectionExecutionResult.Completed result) {
         if (result.federalOnly() == null) throw new IllegalArgumentException("Missing applied federal-only policy.");
-        return capture(result.projection(), null, null, null, List.of(), FEDERAL_ONLY_SCHEMA, result.rothSuccession());
+        int schema = ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
+                ? FEDERAL_ONLY_EMPLOYER_SCHEMA : FEDERAL_ONLY_SCHEMA;
+        return capture(result.projection(), null, null, null, List.of(), schema, result.rothSuccession());
     }
 
     public static RetainedProjectionSnapshot captureFederalTraditionalIra(Projection projection) {
@@ -350,7 +358,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             WeightedSnapshots.Strategy strategy, Boolean advanced, List<String> warnings, int scopedSchema,
             RothSuccessionExecutionEvidence rothEvidence) {
         if (projection.getYears().stream().anyMatch(year ->
-                year.stateLocalTaxesDisabled() != (scopedSchema == FEDERAL_ONLY_SCHEMA))) {
+                year.stateLocalTaxesDisabled() != isFederalOnlySchema(scopedSchema))) {
             throw new IllegalArgumentException("Federal-only results require a dedicated replay contract before retention.");
         }
         boolean gatedArkansas = scopedSchema == ARKANSAS_SCHEMA;
@@ -375,7 +383,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         var rollovers = projection.getYears().stream().flatMap(year -> year.spousal401kRollovers().stream())
                 .map(event -> new Rollover(registry.reference(event.source()), event.survivor(), event.effectiveDate(),
                         event.eligibleTransferredBalance())).toList();
-        boolean ordinary = version == FEDERAL_ONLY_SCHEMA || version == FEDERAL_TRADITIONAL_IRA_SCHEMA
+        boolean ordinary = isFederalOnlySchema(version) || version == FEDERAL_TRADITIONAL_IRA_SCHEMA
                 || version == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA || version == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || version == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || version == SPOUSAL_COMBINED_IRA_401K_SCHEMA
                 || version == SPOUSAL_POST_RBD_401K_SCHEMA || version == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
@@ -420,7 +428,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         boolean ordinary = schemaVersion == SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA;
         boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
         boolean rothTraditional = rothSuccession != null && !"NONE".equals(rothSuccession.traditionalPolicy());
-        boolean federalOnly = schemaVersion == FEDERAL_ONLY_SCHEMA;
+        boolean federalOnly = isFederalOnlySchema(schemaVersion);
         if (verified.annual() != this || !(federalOnly || federalIra || ordinary || originalIras || combined || rothTraditional)) {
             return year -> List.of();
         }
@@ -449,7 +457,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
             return year -> List.of();
         }
-        var resolver = federalOnly ? engine.federalOnlyOwnership(frozen)
+        var resolver = federalOnly ? engine.federalOnlyOwnership(frozen, Map.copyOf(events))
                 : federalIra ? engine.retainedFederalTraditionalIraOwnership(frozen) : rothTraditional
                 ? engine.retainedRothTraditionalOwnership(frozen, rothSuccession.traditionalPolicy(), Map.copyOf(events))
                 : ordinary ? engine.retainedOrdinarySpousalOwnership(frozen, Map.copyOf(events))
@@ -468,7 +476,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 || schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA || schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA
                 || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA || schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA
                 || schemaVersion == ROTH_SUCCESSION_SCHEMA || schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA
-                || schemaVersion == FEDERAL_ONLY_SCHEMA) {
+                || isFederalOnlySchema(schemaVersion)) {
             throw new IllegalArgumentException("Applied spousal IRA history requires its complete snapshot.");
         }
         return restoreProjection(identities, null, List.of());

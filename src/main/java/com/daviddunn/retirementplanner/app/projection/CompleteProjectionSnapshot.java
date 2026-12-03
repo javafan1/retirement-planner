@@ -49,7 +49,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || annual.accounts().size() > 1000 || nonInvestable.size() != annual.years().size())
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
-        boolean federalOnly = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA;
+        boolean federalOnly = RetainedProjectionSnapshot.isFederalOnlySchema(annual.schemaVersion());
         if (federalOnly) {
             var frozen = executionPlan(restoreInputs(inputsDocument));
             var projection = replayFederalOnly(frozen, annual, provenance);
@@ -123,7 +123,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var decision = evidence.retirementDecision();
         String scheduleStamp = "";
         if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())
-                || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())) {
+                || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())
+                || ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
+                    && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
+                            plan.getRothConversionRequest())) {
             var request = plan.getRothConversionRequest();
             scheduleStamp = "/" + request.getScheduling().rmdSchedulingPolicy() + "/" + request.getSourcePolicy();
         }
@@ -144,7 +147,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public boolean federalOnly() {
-        return annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA;
+        return RetainedProjectionSnapshot.isFederalOnlySchema(annual.schemaVersion());
     }
 
     private static final String ROTH_INHERITANCE_KEY = "; roth-inheritance=";
@@ -533,7 +536,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String rothSchedulingDisclosure() {
         boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/")
-                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/");
+                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/")
+                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY + "/")
+                    && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
+                            restoreInputs().getRothConversionRequest());
         if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
         var schedule = request.getScheduling();
@@ -546,10 +552,19 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 + ". " + schedule.rmdSchedulingPolicy().label() + ". " + request.getFrequency()
                 + " " + request.getStrategy().name().replace('_', ' ') + target + "."
                 + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "")
-                + (survivorSchedule ? " From the death year, the cutoff uses the survivor's own IRA RMDs." : "");
+                + (survivorSchedule ? " From the death year, the cutoff uses the survivor's own IRA RMDs"
+                        + (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
+                                ? " and original Traditional 401(k) RMDs." : ".") : "");
     }
 
     public String inheritancePlanningDisclosure() {
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA) {
+            var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            return "Traditional 401(k) federal-only planning assumptions. " + election.treatment().label()
+                    + ". Assumes sole direct spouse beneficiary, eligible direct pretax rollover under Owner, "
+                    + "compatible RMD commencement and permitted ordinary distributions. "
+                    + "An applied rollover retains the original employer occurrence as a virtual successor IRA.";
+        }
         var fundingDisclosure = survivorFundingPolicy().isEmpty() ? ""
                 : " Survivor spending and tax funding use eligible sources in the configured order.";
         if (provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY + "/")

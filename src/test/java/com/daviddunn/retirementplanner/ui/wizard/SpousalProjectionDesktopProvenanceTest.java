@@ -358,22 +358,28 @@ class SpousalProjectionDesktopProvenanceTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.CsvSource({"true,false", "false,false", "true,true", "false,true"})
+    @org.junit.jupiter.params.provider.CsvSource({
+            "true,TRADITIONAL_IRA", "false,TRADITIONAL_IRA", "true,ROLLOVER_IRA", "false,ROLLOVER_IRA",
+            "true,TRADITIONAL_401K", "false,TRADITIONAL_401K"})
     @SuppressWarnings("unchecked")
-    void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, boolean rollover,
+    void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, AccountType primaryType,
             @TempDir Path directory) throws Exception {
         var controller = controller(directory);
         controller.getSettingsService().savePreferences(
                 com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
                 null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
         var saved = new AtomicReference<CompleteProjectionSnapshot>();
-        var policy = rollover ? ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY
-                : ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
+        var employerOwner = new AtomicReference<CompleteProjectionSnapshot>();
+        var policy = switch (primaryType) {
+            case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY;
+            case TRADITIONAL_401K -> ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY;
+            default -> ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
+        };
         fx(() -> {
             var window = new MainWindow(controller);
             var root = window.createScene().getRoot();
             createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, true,
-                    rollover ? AccountType.ROLLOVER_IRA : AccountType.TRADITIONAL_IRA);
+                    primaryType);
             var summary = field(window, "resultsSummaryView");
             setDeathDraft(summary, primaryDies, 2030);
             ((Button) field(summary, "applyDeathButton")).fire();
@@ -394,6 +400,14 @@ class SpousalProjectionDesktopProvenanceTest {
             ((Button) root.lookup("#recalculate-projection")).fire();
             var owner = controller.getAcceptedProjectionSnapshot();
             assertTrue(owner.provenance().contains(policy));
+            if (primaryType == AccountType.TRADITIONAL_401K) {
+                assertEquals(17, owner.annual().schemaVersion());
+                assertTrue(owner.inheritancePlanningDisclosure().contains("virtual successor IRA"));
+                if (primaryDies) {
+                    assertEquals(1, owner.annual().spousal401kRollovers().size());
+                    employerOwner.set(owner);
+                }
+            }
             assertEquals(0, java.math.BigDecimal.valueOf(5000).compareTo(owner.annual().years().get(3).roth()));
             controller.saveCurrentAsBaseline("Synthetic survivor conversion owner");
             chooseElection(window, root, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
@@ -457,7 +471,22 @@ class SpousalProjectionDesktopProvenanceTest {
         mapper.setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
         var pristine = mapper.readTree(json);
         assertEquals(accepted.annual(), mapper.treeToValue(pristine, CompleteProjectionSnapshot.class).annual());
-        if (rollover) {
+        if (employerOwner.get() != null) {
+            var original = mapper.readTree(mapper.writeValueAsString(employerOwner.get()));
+            assertEquals(employerOwner.get().annual(), mapper.treeToValue(original, CompleteProjectionSnapshot.class).annual());
+            for (String field : java.util.List.of("eligibleTransferredBalance", "effectiveDate", "survivor")) {
+                var changed = original.deepCopy();
+                var event = (com.fasterxml.jackson.databind.node.ObjectNode) changed.at("/annual/spousal401kRollovers/0");
+                switch (field) {
+                    case "eligibleTransferredBalance" -> event.put(field, 1);
+                    case "effectiveDate" -> event.put(field, "2032-01-01");
+                    default -> event.put(field, "PRIMARY");
+                }
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                        () -> mapper.treeToValue(changed, CompleteProjectionSnapshot.class), field);
+            }
+        }
+        if (primaryType == AccountType.ROLLOVER_IRA) {
             assertTrue(accepted.inheritancePlanningDisclosure().contains("Original rollover IRAs"));
             for (String field : java.util.List.of("type", "owner")) {
                 var tampered = pristine.deepCopy();
@@ -541,6 +570,10 @@ class SpousalProjectionDesktopProvenanceTest {
                 fill(person(pane, "spouse"), "Synthetic", "Spouse", LocalDate.of(1966, 7, 8), MortalityCategory.MALE);
                 button(pane, "Next").fire();
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", primaryType, AccountOwnership.PRIMARY, "100000");
+                if (primaryType == AccountType.TRADITIONAL_401K) {
+                    CompleteWizardFixtures.account(pane, "Synthetic primary Traditional IRA",
+                            AccountType.TRADITIONAL_IRA, AccountOwnership.PRIMARY, "100000");
+                }
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", AccountType.TRADITIONAL_IRA, AccountOwnership.SPOUSE, "100000");
                 if (mixedIras) {
                     CompleteWizardFixtures.account(pane, "Synthetic Roth", AccountType.ROTH_IRA, AccountOwnership.PRIMARY, "100000");

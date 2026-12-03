@@ -137,7 +137,10 @@ final class AccountProjectionLedger {
         if (annual.spousal401kRollovers() != null) {
             for (var event : annual.spousal401kRollovers()) {
                 if (event.source().account() == index && year.year() >= event.effectiveDate().getYear()) {
-                    return new Authority(event.survivor().toString(), "Spouse as Owner", "Modeled traditional IRA rollover effective " + event.effectiveDate());
+                    String detail = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
+                            ? "Virtual successor IRA in the original 401(k) occurrence effective "
+                            : "Modeled traditional IRA rollover effective ";
+                    return new Authority(event.survivor().toString(), "Spouse as Owner", detail + event.effectiveDate());
                 }
             }
         }
