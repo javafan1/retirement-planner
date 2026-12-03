@@ -180,15 +180,16 @@ final class SpousalIraRmdPolicy {
 
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy) {
-        return federalTraditionalIra(plan, rules, election, deathYearPolicy, false);
+        return federalTraditionalIra(plan, rules, election, deathYearPolicy, false, false);
     }
 
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
-            SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession) {
+            SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession,
+            boolean originalRolloverFamily) {
         return new SpousalIraRmdPolicy(plan, rules,
                 election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                         ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA,
-                true, deathYearPolicy, false, false, appliedRothSuccession, true);
+                true, deathYearPolicy, originalRolloverFamily, false, appliedRothSuccession, true);
     }
 
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
@@ -207,10 +208,13 @@ final class SpousalIraRmdPolicy {
         beneficiaryTreatment = treatment == Treatment.BENEFICIARY_IRA || beneficiary401k;
         var assumptions = plan.getPlanningAssumptions();
         opening = assumptions.getProjectionStartDate();
-        boolean requested = federal ? requestFailure(plan, AccountType.TRADITIONAL_IRA,
-                treatment == Treatment.OWNER_IRA ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
-                        : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY, true)
-                        == SpousalInheritanceAdmission.Prerequisite.NONE : switch (treatment) {
+        var election = beneficiaryTreatment ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
+                : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
+        boolean requested = federal ? requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
+                        == SpousalInheritanceAdmission.Prerequisite.NONE
+                || originalRolloverFamily && requestFailure(plan, AccountType.ROLLOVER_IRA, election, true)
+                        == SpousalInheritanceAdmission.Prerequisite.NONE
+                : switch (treatment) {
             case OWNER_IRA -> requested(plan) || originalRolloverFamily && requested(plan, AccountType.ROLLOVER_IRA, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
             case OWNER_ROLLOVER -> rolloverRequested(plan);
             case BENEFICIARY_IRA -> beneficiaryRequested(plan) || originalRolloverFamily && requested(plan, AccountType.ROLLOVER_IRA, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
@@ -218,7 +222,8 @@ final class SpousalIraRmdPolicy {
         };
         if (!requested)
             throw new SpousalIraRmdUnavailable(opening.getYear(), UNSUPPORTED_POLICY_OR_ACCOUNT,
-                federal ? "The original Traditional IRA succession prerequisites are not satisfied."
+                federal && originalRolloverFamily ? "The original Traditional or Rollover IRA succession prerequisites are not satisfied."
+                        : federal ? "The original Traditional IRA succession prerequisites are not satisfied."
                         : "Applied spousal retirement treatment requires an eligible Florida Basic deterministic request.");
         selection = assumptions.getEconomicAssumptions().getSpousalInheritance();
         deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),

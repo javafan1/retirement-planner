@@ -122,7 +122,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var evidence = Objects.requireNonNull(result.federalOnly());
         var decision = evidence.retirementDecision();
         String scheduleStamp = "";
-        if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())) {
+        if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())
+                || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())) {
             var request = plan.getRothConversionRequest();
             scheduleStamp = "/" + request.getScheduling().rmdSchedulingPolicy() + "/" + request.getSourcePolicy();
         }
@@ -531,7 +532,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public boolean matches(RetirementPlan plan) { return inputDigest.equals(digest(freeze(plan))); }
 
     public String rothSchedulingDisclosure() {
-        boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/");
+        boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/")
+                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/");
         if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
         var schedule = request.getScheduling();
@@ -550,6 +552,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public String inheritancePlanningDisclosure() {
         var fundingDisclosure = survivorFundingPolicy().isEmpty() ? ""
                 : " Survivor spending and tax funding use eligible sources in the configured order.";
+        if (provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY + "/")
+                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/")) {
+            var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            fundingDisclosure += " Original rollover IRAs retain their account identity under the federal-only "
+                    + election.treatment().label() + " election. Successor authority begins the following January.";
+        }
         if (annual.rothSuccession() == null) {
             return SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual) + fundingDisclosure;
         }

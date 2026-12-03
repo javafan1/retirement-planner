@@ -358,18 +358,22 @@ class SpousalProjectionDesktopProvenanceTest {
     }
 
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @org.junit.jupiter.params.provider.CsvSource({"true,false", "false,false", "true,true", "false,true"})
     @SuppressWarnings("unchecked")
-    void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, @TempDir Path directory) throws Exception {
+    void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, boolean rollover,
+            @TempDir Path directory) throws Exception {
         var controller = controller(directory);
         controller.getSettingsService().savePreferences(
                 com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
                 null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
         var saved = new AtomicReference<CompleteProjectionSnapshot>();
+        var policy = rollover ? ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY
+                : ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
         fx(() -> {
             var window = new MainWindow(controller);
             var root = window.createScene().getRoot();
-            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, true);
+            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, true,
+                    rollover ? AccountType.ROLLOVER_IRA : AccountType.TRADITIONAL_IRA);
             var summary = field(window, "resultsSummaryView");
             setDeathDraft(summary, primaryDies, 2030);
             ((Button) field(summary, "applyDeathButton")).fire();
@@ -389,7 +393,7 @@ class SpousalProjectionDesktopProvenanceTest {
             view(root, "view-results-summary").fire();
             ((Button) root.lookup("#recalculate-projection")).fire();
             var owner = controller.getAcceptedProjectionSnapshot();
-            assertTrue(owner.provenance().contains(ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY));
+            assertTrue(owner.provenance().contains(policy));
             assertEquals(0, java.math.BigDecimal.valueOf(5000).compareTo(owner.annual().years().get(3).roth()));
             controller.saveCurrentAsBaseline("Synthetic survivor conversion owner");
             chooseElection(window, root, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY);
@@ -453,6 +457,34 @@ class SpousalProjectionDesktopProvenanceTest {
         mapper.setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
         var pristine = mapper.readTree(json);
         assertEquals(accepted.annual(), mapper.treeToValue(pristine, CompleteProjectionSnapshot.class).annual());
+        if (rollover) {
+            assertTrue(accepted.inheritancePlanningDisclosure().contains("Original rollover IRAs"));
+            for (String field : java.util.List.of("type", "owner")) {
+                var tampered = pristine.deepCopy();
+                var original = (com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+                        .stream(tampered.at("/annual/accounts").spliterator(), false)
+                        .filter(account -> account.path("type").asText().equals("ROLLOVER_IRA"))
+                        .findFirst().orElseThrow();
+                original.put(field, field.equals("type") ? "TRADITIONAL_IRA" : "SPOUSE");
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                        () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class), field);
+            }
+            for (String field : java.util.List.of("rmd", "growth", "ending", "agi")) {
+                var tampered = pristine.deepCopy();
+                ((com.fasterxml.jackson.databind.node.ObjectNode) tampered.at("/annual/years/3")).put(field, 1);
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                        () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class), field);
+            }
+            var changedElection = (com.fasterxml.jackson.databind.node.ObjectNode) pristine.deepCopy();
+            changedElection.put("provenance", accepted.provenance().replace("/SPOUSE_AS_BENEFICIARY/", "/SPOUSE_AS_OWNER/"));
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(changedElection, CompleteProjectionSnapshot.class));
+            var changedDate = pristine.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) changedDate.at("/annual/rothSuccession/ownAccounts/0"))
+                    .put("effectiveDate", "2032-01-01");
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(changedDate, CompleteProjectionSnapshot.class));
+        }
         for (String path : java.util.List.of("account", "destination", "owner", "taxable", "taxYear")) {
             var tampered = pristine.deepCopy();
             var receipts = tampered.at("/annual/years/3/sources");
@@ -469,7 +501,7 @@ class SpousalProjectionDesktopProvenanceTest {
                     () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class), path);
         }
         for (String changed : java.util.List.of(
-                json.replace(ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY, "UNKNOWN-SURVIVOR-POLICY"),
+                json.replace(policy, "UNKNOWN-SURVIVOR-POLICY"),
                 json.replaceFirst("\\\"roth\\\":[1-9][0-9.]*", "\\\"roth\\\":1"),
                 json.replace("CONTINUE_THROUGH_END_YEAR/", "PERMANENTLY_STOP_AT_FIRST_RMD/"))) {
             assertNotEquals(json, changed);
@@ -494,6 +526,11 @@ class SpousalProjectionDesktopProvenanceTest {
 
     private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state,
             LocalDate start, int length, boolean mixedIras) {
+        createMarriedPlan(root, controller, state, start, length, mixedIras, AccountType.TRADITIONAL_IRA);
+    }
+
+    private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state,
+            LocalDate start, int length, boolean mixedIras, AccountType primaryType) {
         var before = controller.getCurrentPlan();
         var failure = new AtomicReference<Throwable>();
         Platform.runLater(() -> {
@@ -503,7 +540,7 @@ class SpousalProjectionDesktopProvenanceTest {
                 ((Button) pane.lookup("#wizard-add-spouse")).fire();
                 fill(person(pane, "spouse"), "Synthetic", "Spouse", LocalDate.of(1966, 7, 8), MortalityCategory.MALE);
                 button(pane, "Next").fire();
-                CompleteWizardFixtures.account(pane, "Synthetic IRA", AccountType.TRADITIONAL_IRA, AccountOwnership.PRIMARY, "100000");
+                CompleteWizardFixtures.account(pane, "Synthetic IRA", primaryType, AccountOwnership.PRIMARY, "100000");
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", AccountType.TRADITIONAL_IRA, AccountOwnership.SPOUSE, "100000");
                 if (mixedIras) {
                     CompleteWizardFixtures.account(pane, "Synthetic Roth", AccountType.ROTH_IRA, AccountOwnership.PRIMARY, "100000");

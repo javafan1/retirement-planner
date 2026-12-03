@@ -170,6 +170,8 @@ Backlog
 | Phase | Remaining scope |
 | --- | --- |
 | FED-D3 | Audit prior functionality and certification first. Certify original Rollover IRA, Traditional 401(k), Traditional 403(b) and Roth 401(k) while preserving each family's RMD and distribution rules |
+| FED-D3B | Original Rollover IRA Basic/OFF survivor integration. Native Windows acceptance pending. See the [phase report](../PHASE-FED-D3B-ROLLOVER-IRA-FEDERAL-ONLY-INTEGRATION.md) |
+| FED-D3C–F | Traditional 401(k), Traditional 403(b), Roth 401(k), then mixed employer/IRA federal certification. Each retains its own authority and replay gate |
 | FED-D4 | Opening inherited Traditional IRA |
 | FED-D5 | Brokerage, checking and savings individual and joint ownership and taxation |
 | FED-D6 | SEP and SIMPLE IRA |
