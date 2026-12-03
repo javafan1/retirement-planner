@@ -9,12 +9,19 @@ import java.util.List;
 public final class NonqualifiedAnnuityAdmission {
     private NonqualifiedAnnuityAdmission() { }
     public static void requireSupported(RetirementPlan plan) {
+        requireSupported(plan, true);
+    }
+
+    public static void requireFederalSupported(RetirementPlan plan) {
+        requireSupported(plan, false);
+    }
+
+    private static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled) {
         boolean annuities = ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits());
         if (annuities) {
         var opening = plan.getPlanningAssumptions().getProjectionStartDate();
         requireOpening(opening);
-        var state = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
-        requireState(state);
+        if (stateTaxEnabled) requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
         for (var definition : plan.getConditionalBenefits()) {
             if (definition.annuityTerms() != null) {
                 if (plan.getFinancialCalculationMode() == null && definition.annuityTerms().qualification()

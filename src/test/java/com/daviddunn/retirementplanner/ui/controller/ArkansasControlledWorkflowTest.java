@@ -71,6 +71,30 @@ class ArkansasControlledWorkflowTest {
         controller.getAnalysisResults().shutdownAfterSuccessfulDrain();
     }
 
+    @Test void changedTaxPreferenceRejectsControlledPublication() throws Exception {
+        var c = controller();
+        c.newPlan(surplusPlan("1000000", 1));
+        var initial = c.beginControlledArkansasProjection(validationEngine(), ignored -> { });
+        awaitWork(initial);
+        assertEquals(ACCEPTED, c.finishControlledArkansasProjection(initial));
+        var accepted = c.getAcceptedProjectionSnapshot();
+        var checkpoint = new Checkpoint();
+        var run = c.beginControlledArkansasProjection(validationEngine(), ignored -> checkpoint.block());
+        try {
+            checkpoint.awaitEntered();
+            for (boolean enabled : new boolean[]{false, true}) {
+                c.getSettingsService().savePreferences(com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                        null, null, false, com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC,
+                        enabled).toCompletableFuture().get();
+            }
+        } finally {
+            checkpoint.release();
+        }
+        awaitWork(run);
+        assertEquals(OBSOLETE, c.finishControlledArkansasProjection(run));
+        assertEquals(accepted.id(), c.getAcceptedProjectionSnapshot().id());
+    }
+
     @Test void ordinaryEngineCannotAcquireTheControlledCapability() throws Exception {
         var c = controller();
         c.newPlan(surplusPlan("1000000", 1));

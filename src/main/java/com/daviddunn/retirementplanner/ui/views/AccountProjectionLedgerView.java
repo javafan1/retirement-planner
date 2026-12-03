@@ -129,6 +129,9 @@ public final class AccountProjectionLedgerView extends VBox {
             if (current != null) {
                 String label = current.matches(plan)
                         ? "Current (accepted)" : "Current (retained — inputs changed)";
+                if (current.matches(plan) && !controller.currentProjectionTaxPolicyMatches()) {
+                    label = "Current (retained, tax preference changed)";
+                }
                 choices.add(new Choice(label, current, true));
             }
             if (plan.getBaseline() != null && plan.getBaseline().getProjectionSnapshotId() != null) {
@@ -235,7 +238,9 @@ public final class AccountProjectionLedgerView extends VBox {
             var selection = assumptions.getEconomicAssumptions().getSpousalInheritance();
             if (selection != null) policySummary += " | Traditional inheritance: " + selection.treatment().label();
         }
+        if (snapshot.federalOnly()) policySummary += " | State and local income taxes: Disabled";
         policyDetails.setText("Projection ID: " + snapshot.id()
+                + (snapshot.federalOnly() ? "\nState and local income taxes: Disabled ($0)" : "")
                 + "\nRetained schema " + snapshot.annual().schemaVersion()
                 + "\nFrozen calculation: " + assumptions.getStateTaxAssumptions().jurisdiction() + " / "
                 + com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen)

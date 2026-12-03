@@ -31,9 +31,20 @@ class StateTaxAssumptionsTest {
     }
 
     @Test
+    void residenceCatalogRoundTripsWithoutAdmittingAdditionalCalculators() throws Exception {
+        assertEquals(50, StateTaxJurisdiction.values().length);
+        assertEquals(21, StateTaxJurisdiction.productionChoices().size());
+        for (var state : StateTaxJurisdiction.values()) {
+            var assumptions = StateTaxAssumptions.simplified(state);
+            assertEquals(assumptions, mapper.readValue(mapper.writeValueAsString(assumptions), StateTaxAssumptions.class));
+        }
+        assertFalse(StateTaxJurisdiction.CA.productionAdmitted());
+    }
+
+    @Test
     void explicitUnknownOrIncompleteConfigurationIsRejected() {
         for (String json : new String[] {
-                "{\"jurisdiction\":\"CA\",\"calculationMethod\":\"SIMPLIFIED_STATE_ESTIMATE\"}",
+                "{\"jurisdiction\":\"DC\",\"calculationMethod\":\"SIMPLIFIED_STATE_ESTIMATE\"}",
                 "{\"calculationMethod\":\"SIMPLIFIED_STATE_ESTIMATE\"}",
                 "{\"jurisdiction\":\"FL\"}",
                 "{\"jurisdiction\":1,\"calculationMethod\":\"SIMPLIFIED_STATE_ESTIMATE\"}",

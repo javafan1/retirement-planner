@@ -495,7 +495,7 @@ public class AssumptionsView extends VBox {
         grid.add(new Label("Filing Status:"), 0, row);
         grid.add(filingStatusComboBox, 1, row++);
         filingStatusComboBox.valueProperty().addListener((observable, oldValue, newValue) -> updateDirty());
-        stateJurisdictionComboBox.getItems().setAll(com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.alphabeticalChoices());
+        refreshResidenceChoices(true);
         stateJurisdictionComboBox.setVisibleRowCount(11);
         stateJurisdictionComboBox.setId("state-of-residence");
         InputHelp.install(stateJurisdictionComboBox, "Full-year residence for every projection year. Michigan uses the modeled retirement rules; Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming have no modeled individual state income tax under validated 2026 rules, projected forward without tax-law forecasting. Illinois subtracts assessed federally taxable qualified retirement income; unassessed pension qualification is conservatively taxable. Pennsylvania supports ordinary IRA retirement receipts, complete IRA-to-Roth IRA transfers, Social Security and ordinary investments; missing plan qualification or basis/history makes the projection unavailable. Illinois and Pennsylvania use the 2026 baseline without future indexing. Arizona uses a bounded full-year domestic Single/MFJ planning estimate. Federally taxable Social Security is subtracted; ordinary retirement income and taxable Roth conversions remain taxable. Brokerage proceeds are not automatically taxable income; Arizona uses modeled taxable investment income. Unmodeled realized gains may cause actual tax to be higher, while omitted qualifying Arizona gain subtractions may overestimate tax. Government/military pension exclusions, special bond adjustments, itemization and dependent/refundable credits are outside the estimate. Arizona holds baseline state parameters nominally fixed for planning, with the temporary senior subtraction ending after 2028. Local taxes, part-year moves and income sourced to other states are not modeled. " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.NorthCarolinaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.KentuckyProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.GeorgiaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.VirginiaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.OklahomaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.MississippiProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.AlabamaProductionTaxCalculator.planningLimitations(2026, 2026)) + " Arkansas uses the reviewed statutory schedule at cents precision. Future years use fixed reviewed parameters. Verify employer pension origin from the plan documents. The estimate is unavailable when retirement source, timing, basis, additional tax, or low-income rules require material evidence.");
@@ -1304,7 +1304,9 @@ public class AssumptionsView extends VBox {
          * Tax assumptions.
          */
         filingStatusComboBox.setValue(taxAssumptions.getFilingStatus());
-        stateJurisdictionComboBox.setValue(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        if (!stateJurisdictionComboBox.getItems().contains(residence)) stateJurisdictionComboBox.getItems().add(residence);
+        stateJurisdictionComboBox.setValue(residence);
         arkansasLowIncomePolicy.setValue(plan.getPlanningAssumptions().getStateTaxAssumptions().arkansasLowIncomePolicy());
         federalBracketGrowthField.setText(
                 toPercent(
@@ -1476,6 +1478,26 @@ public class AssumptionsView extends VBox {
         return true;
     }
 
+    private boolean stateLocalTaxesEnabled = true;
+
+    public void refreshResidenceChoices(boolean taxesEnabled) {
+        stateLocalTaxesEnabled = taxesEnabled;
+        if (!taxesEnabled) alabamaPensionNotice.update(List.of());
+        boolean wasLoading = loading;
+        loading = true;
+        try {
+            var selected = stateJurisdictionComboBox.getValue();
+            var choices = taxesEnabled ? StateTaxJurisdiction.alphabeticalChoices()
+                    : java.util.Arrays.stream(StateTaxJurisdiction.values())
+                            .sorted(java.util.Comparator.comparing(StateTaxJurisdiction::displayName)).toList();
+            stateJurisdictionComboBox.getItems().setAll(choices);
+            if (selected != null && !choices.contains(selected)) stateJurisdictionComboBox.getItems().add(selected);
+            stateJurisdictionComboBox.setValue(selected);
+        } finally {
+            loading = wasLoading;
+        }
+    }
+
     private void updateDirty() {
         if (loading) {
             return;
@@ -1499,7 +1521,7 @@ public class AssumptionsView extends VBox {
     }
 
     private void refreshPensionNotice(PlanningAssumptions draft) {
-        alabamaPensionNotice.update(draft == null ? List.of()
+        alabamaPensionNotice.update(draft == null || !stateLocalTaxesEnabled ? List.of()
                 : AlabamaPensionPreflight.pensionsToReview(currentPlan.getHousehold(), draft));
     }
 

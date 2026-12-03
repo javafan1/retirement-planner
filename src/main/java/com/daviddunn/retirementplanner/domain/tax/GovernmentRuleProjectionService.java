@@ -39,7 +39,12 @@ public final class GovernmentRuleProjectionService {
             GovernmentRules publishedRules,
             PlanningAssumptions planningAssumptions,
             int projectionYear) {
+        return project(publishedRules, planningAssumptions, projectionYear, StateLocalTaxPolicy.ENABLED);
+    }
 
+    public GovernmentRules project(GovernmentRules publishedRules, PlanningAssumptions planningAssumptions,
+            int projectionYear, StateLocalTaxPolicy policy) {
+        Objects.requireNonNull(policy);
         Objects.requireNonNull(
                 publishedRules,
                 "Published government rules are required.");
@@ -62,8 +67,9 @@ public final class GovernmentRuleProjectionService {
                             planningAssumptions));
         }
 
-        MichiganTaxRules projectedMichiganRules =
-                michiganTaxRuleProjectionService.project(
+        // The shared rules container still carries its unused state seed when state tax is off.
+        MichiganTaxRules projectedMichiganRules = policy == StateLocalTaxPolicy.DISABLED
+                ? publishedRules.getMichiganTaxRules() : michiganTaxRuleProjectionService.project(
                         publishedRules.getMichiganTaxRules(),
                         publishedRules.getTaxYear(),
                         projectionYear,

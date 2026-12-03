@@ -141,12 +141,144 @@ class SpousalProjectionDesktopProvenanceTest {
         });
     }
 
+    @ParameterizedTest
+    @CsvSource({"MI,SPOUSE_AS_OWNER,false,2030", "FL,SPOUSE_AS_BENEFICIARY,false,2030",
+            "AR,SPOUSE_AS_OWNER,true,2030", "MI,SPOUSE_AS_BENEFICIARY,true,2030",
+            "FL,SPOUSE_AS_OWNER,false,2043", "AR,SPOUSE_AS_BENEFICIARY,false,2043",
+            "MI,SPOUSE_AS_OWNER,true,2043", "FL,SPOUSE_AS_BENEFICIARY,true,2043"})
+    void federalOnlyWizardApplyAndRecalculateMatchDirectEngine(StateTaxJurisdiction state,
+            SpousalInheritanceAssumption.Treatment election, boolean primaryDies, int deathYear,
+            @TempDir Path directory) throws Exception {
+        var controller = controller(directory);
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        fx(() -> {
+            var window = new MainWindow(controller);
+            var root = window.createScene().getRoot();
+            createMarriedPlan(root, controller, state, LocalDate.of(2027, 1, 1), deathYear + 2 - 2027 + 1);
+            chooseElection(window, root, election);
+            var summary = field(window, "resultsSummaryView");
+            setDeathDraft(summary, primaryDies, deathYear);
+            ((Button) field(summary, "applyDeathButton")).fire();
+            var applied = controller.getAcceptedProjectionSnapshot();
+            assertEquals(deathYear, frozenDeath(applied).getDeathYear(),
+                    ((Label) field(window, "statusLabel")).getText());
+            assertEquals(16, applied.annual().schemaVersion());
+            assertFalse(controller.isArkansasProjectionRunning());
+            var direct = assertInstanceOf(com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed.class,
+                    new ProjectionEngine().projectFederalOnly(applied.restoreExecutionPlan()));
+            assertEquals(applied.annual(), com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot.captureFederalOnly(direct));
+            assertEquals(state, applied.restoreProjection().getFirstYear().getStateTaxJurisdiction());
+            ((Button) root.lookup("#recalculate-projection")).fire();
+            assertNotEquals(applied.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertEquals(applied.annual(), controller.getAcceptedProjectionSnapshot().annual());
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource({"opening,SPOUSE_AS_OWNER,2028", "roth,SPOUSE_AS_BENEFICIARY,2028",
+            "FIXED_AMOUNT,SPOUSE_AS_OWNER,2028", "FIXED_AMOUNT,SPOUSE_AS_BENEFICIARY,2031",
+            "CUSTOM_TAXABLE_INCOME_TARGET,SPOUSE_AS_BENEFICIARY,2028",
+            "CUSTOM_TAXABLE_INCOME_TARGET,SPOUSE_AS_OWNER,2031"})
+    @SuppressWarnings("unchecked")
+    void unsupportedInputsRefuseWhenResidenceChangesAndPreserveTheDisplayedResult(String input,
+            SpousalInheritanceAssumption.Treatment election, int conversionYear, @TempDir Path directory) throws Exception {
+        var controller = controller(directory);
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        fx(() -> {
+            var window = new MainWindow(controller);
+            var scene = window.createScene();
+            var root = scene.getRoot();
+            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6);
+            chooseElection(window, root, election);
+            var summary = field(window, "resultsSummaryView");
+            setDeathDraft(summary, true, 2030);
+            ((Button) field(summary, "applyDeathButton")).fire();
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            assertEquals(2030, frozenDeath(accepted).getDeathYear());
+            assertTrue(accepted.federalOnly());
+            assertTrue(accepted.provenance().contains("/MI/"));
+
+            var plan = controller.getCurrentPlan();
+            String detail;
+            if (input.equals("opening")) {
+                plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.InheritedTraditionalIRA(
+                        "Synthetic inherited IRA", AccountOwnership.SPOUSE, new java.math.BigDecimal("10000"),
+                        new com.daviddunn.retirementplanner.domain.financial.InheritedAccountInformation(
+                                LocalDate.of(1940, 1, 1), LocalDate.of(2025, 1, 1), BeneficiaryRelationship.CHILD)));
+                detail = "An inherited opening account requires separate federal distribution treatment.";
+            } else if (input.equals("roth")) {
+                plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.RothIRA(
+                        "Synthetic original Roth", AccountOwnership.SPOUSE, new java.math.BigDecimal("10000")));
+                detail = "The original Traditional IRA foundation does not cover Roth IRA.";
+            } else {
+                var strategy = com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.valueOf(input);
+                plan.setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
+                        true, conversionYear, java.math.BigDecimal.valueOf(1000),
+                        conversionYear < 2030 ? com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule.NEVER
+                                : com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule.FIRST_HOUSEHOLD_RMD,
+                        strategy,
+                        com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ANNUAL,
+                        input.equals("CUSTOM_TAXABLE_INCOME_TARGET") ? java.math.BigDecimal.valueOf(40000) : null));
+                detail = "without a Roth conversion or conditional benefit.";
+            }
+            controller.markModified();
+            var direct = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                    () -> new ProjectionEngine().projectFederalOnly(plan));
+            assertTrue(direct.getMessage().contains(detail));
+            assertEquals(input.equals("opening") ? 2027 : 2030, direct.year());
+
+            var stage = new javafx.stage.Stage();
+            stage.setScene(scene);
+            window.setStage(stage);
+            stage.show();
+            try {
+                view(root, "view-assumptions").fire();
+                var assumptions = field(window, "assumptionsView");
+                ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox"))
+                        .setValue(StateTaxJurisdiction.FL);
+                ((Button) field(assumptions, "applyButton")).fire();
+                assertEquals(StateTaxJurisdiction.FL,
+                        plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+                var second = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                        () -> new ProjectionEngine().projectFederalOnly(plan));
+                assertEquals(direct.reason(), second.reason());
+                assertEquals(direct.getMessage(), second.getMessage());
+                assertEquals(direct.getMessage(), ((Label) field(window, "statusLabel")).getText());
+                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+                var message = javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                        .map(w -> w.getScene().lookup("#projection-failure-message"))
+                        .filter(Label.class::isInstance).map(Label.class::cast).findFirst().orElseThrow();
+                assertTrue(message.getText().contains(direct.getMessage()));
+                assertTrue(message.getText().contains("previous successful projection is retained"));
+                var dialog = (javafx.stage.Stage) message.getScene().getWindow();
+                assertSame(stage, dialog.getOwner());
+                assertEquals(javafx.stage.Modality.WINDOW_MODAL, dialog.getModality());
+                assertEquals("Projection Could Not Be Calculated", dialog.getTitle());
+                var label = (Label) field(summary, "projectionRangeLabel");
+                assertTrue(label.getText().startsWith("Retained projection"));
+                assertTrue(label.getText().contains("Residence: Michigan"));
+                assertTrue(label.getText().contains("Disabled"));
+            } finally {
+                stage.hide();
+            }
+        });
+    }
+
     private static ApplicationController controller(Path path) {
         return new ApplicationController(new JsonRetirementPlanRepository(),
                 new JsonApplicationSettingsRepository(path.resolve("synthetic-settings.json")));
     }
 
     private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state) {
+        createMarriedPlan(root, controller, state, LocalDate.of(2032, 1, 1), 4);
+    }
+
+    private static void createMarriedPlan(Parent root, ApplicationController controller, StateTaxJurisdiction state,
+            LocalDate start, int length) {
         var before = controller.getCurrentPlan();
         var failure = new AtomicReference<Throwable>();
         Platform.runLater(() -> {
@@ -161,11 +293,11 @@ class SpousalProjectionDesktopProvenanceTest {
                 assertSame(before, controller.getCurrentPlan());
                 assertNull(controller.getAcceptedProjectionSnapshot());
                 for (int i = 0; i < 4; i++) button(pane, "Next").fire();
-                ((DatePicker) pane.lookup("#wizard-assumption-start")).setValue(LocalDate.of(2032, 1, 1));
-                ((TextField) pane.lookup("#wizard-assumption-length")).setText("4");
+                ((DatePicker) pane.lookup("#wizard-assumption-start")).setValue(start);
+                ((TextField) pane.lookup("#wizard-assumption-length")).setText(Integer.toString(length));
                 var jurisdiction = (ComboBox<?>) pane.lookup("#wizard-assumption-state-of-residence");
                 System.out.printf("wizard defaults state=%s; test selects=%s%n", jurisdiction.getValue(), state);
-                jurisdiction.getSelectionModel().select(StateTaxJurisdiction.alphabeticalChoices().indexOf(state));
+                jurisdiction.getSelectionModel().select(jurisdiction.getItems().indexOf(state));
                 button(pane, "Next").fire();
                 button(pane, "Create Plan").fire();
             } catch (Throwable problem) {

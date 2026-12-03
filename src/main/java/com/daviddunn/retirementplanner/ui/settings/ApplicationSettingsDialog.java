@@ -28,6 +28,11 @@ public final class ApplicationSettingsDialog extends Dialog<Void> {
         calculationMode.setAccessibleText("Default Financial Calculation Mode for new plans");
         com.daviddunn.retirementplanner.ui.controls.InputHelp.install(calculationMode,
                 "Default for new plans only. Basic does not model NIIT. Advanced retains bounded NIIT source checks. Both choices and all application features are freely available; saved existing plans keep their own mode.");
+        var stateTaxes = new CheckBox("Enable state and local income taxes");
+        stateTaxes.setId("enable-state-local-income-taxes");
+        stateTaxes.setSelected(initial.isStateLocalIncomeTaxesEnabled());
+        com.daviddunn.retirementplanner.ui.controls.InputHelp.install(stateTaxes,
+                "Applies to new projections. Federal taxes and Medicare still apply. Saved results keep their original tax policy.");
         var calculationHelp = new Label("Default for newly created plans only. Existing plans keep their saved mode.\nBasic: Standard retirement projections with all currently supported financial analysis features. Net Investment Income Tax (NIIT) is not calculated.\nAdvanced: Includes supported NIIT calculations. Certain plans may require additional investment-income details before NIIT-inclusive projections can run.");
         calculationHelp.setWrapText(true);
         theme.getItems().setAll(ApplicationTheme.values()); theme.setValue(initial.getTheme());
@@ -107,7 +112,7 @@ public final class ApplicationSettingsDialog extends Dialog<Void> {
             resetIntroductions = true;
             notice.setText("Introductions will be shown again after Save.");
         });
-        var body = new VBox(10, themeLabel, theme, new Label("Financial Calculation Mode"), calculationMode, calculationHelp,
+        var body = new VBox(10, themeLabel, theme, new Label("Financial Calculation Mode"), calculationMode, calculationHelp, stateTaxes,
                 folderLabel, directory, new HBox(8, browse, clear), help,
                 exportFolderLabel, new HBox(8, exportDirectory, browseExport), exportHelp,
                 new Separator(), introductions, introductionHelp, reset, notice);
@@ -122,7 +127,7 @@ public final class ApplicationSettingsDialog extends Dialog<Void> {
             if (calculationMode.getValue() == null) { notice.setText("Select Basic or Advanced before saving."); return; }
             saving = true; body.setDisable(true); getDialogPane().lookupButton(save).setDisable(true);
             getDialogPane().lookupButton(ButtonType.CANCEL).setDisable(true); notice.setText("Saving application preferences…");
-            service.savePreferences(theme.getValue(), directory.getText().trim(), exportDirectory.getText().trim(), resetIntroductions, calculationMode.getValue()).whenComplete((ignored, failure) -> Platform.runLater(() -> {
+            service.savePreferences(theme.getValue(), directory.getText().trim(), exportDirectory.getText().trim(), resetIntroductions, calculationMode.getValue(), stateTaxes.isSelected()).whenComplete((ignored, failure) -> Platform.runLater(() -> {
                 saving = false; body.setDisable(false); getDialogPane().lookupButton(save).setDisable(false);
                 getDialogPane().lookupButton(ButtonType.CANCEL).setDisable(false);
                 if (failure != null) { notice.setText("Preferences were not saved. Check the directory, permissions or settings recovery notice, then retry or Cancel."); return; }

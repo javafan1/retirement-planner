@@ -344,7 +344,7 @@ public class ArkansasProjectionIntegrationTest {
     void productionInputsPersistArkansasAndRequireItsProjectionScope(@TempDir Path folder) throws Exception {
         assertEquals(21, StateTaxJurisdiction.productionChoices().size());
         assertEquals(StateTaxJurisdiction.AR, StateTaxJurisdiction.fromCode("AR"));
-        assertThrows(IllegalArgumentException.class, () -> StateTaxJurisdiction.valueOf("CO"));
+        assertFalse(StateTaxJurisdiction.fromCode("CO").productionAdmitted());
         var plan = surplusPlan("1000000", 1);
         var inputs = CompleteProjectionSnapshot.freeze(plan);
         var normal = new ProjectionEngine().project(plan);

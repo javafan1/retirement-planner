@@ -13,6 +13,11 @@ public final class AssumptionsWizardStep implements NewPlanWizardStep {
     private final VBox content;
 
     public AssumptionsWizardStep(NewPlanDraft draft) {
+        this(draft, true);
+    }
+
+    AssumptionsWizardStep(NewPlanDraft draft, boolean taxesEnabled) {
+        editor.refreshResidenceChoices(taxesEnabled);
         this.draft = java.util.Objects.requireNonNull(draft);
         Label description = new Label("Set the main plan assumptions. Advanced taxes, death scenarios and Roth settings remain available in the tabs. You can adjust longevity and present-value settings when running an analysis.");
         description.setWrapText(true);

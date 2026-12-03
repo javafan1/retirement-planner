@@ -4,6 +4,18 @@ package com.daviddunn.retirementplanner.application.settings;
 
 
 public class ApplicationSettings {
+    private boolean stateLocalIncomeTaxesEnabled = true;
+
+    public boolean isStateLocalIncomeTaxesEnabled() { return stateLocalIncomeTaxesEnabled; }
+
+    @com.fasterxml.jackson.annotation.JsonSetter
+    public void setStateLocalIncomeTaxesEnabled(com.fasterxml.jackson.databind.JsonNode value) {
+        if (value == null || !value.isBoolean()) throw new IllegalArgumentException("State tax preference must be a boolean.");
+        setStateLocalIncomeTaxesEnabled(value.booleanValue());
+    }
+
+    public void setStateLocalIncomeTaxesEnabled(boolean value) { stateLocalIncomeTaxesEnabled = value; }
+
     private com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode defaultFinancialCalculationMode =
             com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC;
 
@@ -44,6 +56,7 @@ public class ApplicationSettings {
     public ApplicationSettings copy() {
         var result = new ApplicationSettings();
         result.defaultFinancialCalculationMode = defaultFinancialCalculationMode;
+        result.stateLocalIncomeTaxesEnabled = stateLocalIncomeTaxesEnabled;
         result.suppressedAnalyzerIntroductions = suppressedAnalyzerIntroductions;
         result.theme = theme;
         result.defaultPlanDirectory = defaultPlanDirectory;

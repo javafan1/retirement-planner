@@ -63,8 +63,8 @@ class MainWindowViewNavigationTest {
             assertEquals("Settings", settings.getTooltip().getText());
             assertTrue(settings.isFocusTraversable());
             assertNotNull(((org.kordamp.ikonli.javafx.FontIcon) settings.getGraphic()).getIconCode());
-            assertFalse(menuBar.getMenus().getFirst().getItems().stream()
-                    .anyMatch(item -> item.getText() != null && item.getText().contains("Settings")));
+            assertEquals(1, menuBar.getMenus().getFirst().getItems().stream()
+                    .filter(item -> "Application Settings...".equals(item.getText())).count());
             assertEquals(List.of("File", "View", "Analysis", "Help"),
                     menuBar.getMenus().stream().map(Menu::getText).toList());
             Menu viewMenu = menuBar.getMenus().get(1);
@@ -141,8 +141,8 @@ class MainWindowViewNavigationTest {
             MenuBar menuBar = MainWindowTestSupport.menuBar(scene.getRoot());
             assertEquals(List.of("File", "View", "Analysis", "Help"),
                     menuBar.getMenus().stream().map(Menu::getText).toList());
-            assertFalse(menuBar.getMenus().getFirst().getItems().stream()
-                    .anyMatch(item -> item.getText() != null && item.getText().contains("Settings")));
+            assertEquals(1, menuBar.getMenus().getFirst().getItems().stream()
+                    .filter(item -> "Application Settings...".equals(item.getText())).count());
             var settingsBounds = settings.localToScene(settings.getBoundsInLocal());
             assertTrue(settingsBounds.getMaxX() >= scene.getWidth() - 12,
                     "Settings gear remains at the right edge of the menu row.");

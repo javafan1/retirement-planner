@@ -238,7 +238,7 @@ class PennsylvaniaProductionAdmissionAuditTest {
                 StateTaxJurisdiction.alphabeticalChoices().stream().map(Enum::name).toList());
         assertEquals(StateTaxJurisdiction.PA, StateTaxJurisdiction.fromCode("PA"));
         for (var code : List.of("CA", "NY", "CO", "NJ", "WA")) {
-            assertThrows(IllegalArgumentException.class, () -> StateTaxJurisdiction.fromCode(code));
+            assertFalse(StateTaxJurisdiction.fromCode(code).productionAdmitted());
         }
     }
 

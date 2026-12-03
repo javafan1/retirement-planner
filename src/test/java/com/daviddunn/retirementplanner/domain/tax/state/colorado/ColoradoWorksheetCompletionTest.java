@@ -202,7 +202,7 @@ class ColoradoWorksheetCompletionTest {
     @Test
     void noProductionAdmissionOrFutureTaxFallbackAndFrozenNotesAreImmutable() throws Exception {
         assertEquals(21, StateTaxJurisdiction.productionChoices().size());
-        assertThrows(IllegalArgumentException.class, () -> StateTaxJurisdiction.fromCode("CO"));
+        assertFalse(StateTaxJurisdiction.fromCode("CO").productionAdmitted());
         assertFalse(new ColoradoTaxRules().productionAdmitted());
         var result = calculate(context(60, 60, false), false, new TaxIncome(n("0"), n("0"), n("0"), n("0"), n("0")));
         assertThrows(UnsupportedOperationException.class, () -> result.limitations().clear());

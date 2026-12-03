@@ -52,9 +52,23 @@ import java.util.Map;
 
 public class ProjectionEngine {
 
+    public static final String FEDERAL_ONLY_POLICY = "FEDERAL-ONLY-STATE-LOCAL-OFF-V1";
+
     /** Shared admission checks, including runs ending at opening without annual execution. */
     public static void validateSinglePersonProjection(RetirementPlan plan, ProjectionEvaluationContext context) {
-        com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission.requireDeterministicSupported(plan);
+        validateProjectionInputs(plan, context, com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.ENABLED);
+    }
+
+    private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
+            com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy) {
+        if (policy == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED) {
+            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+        } else {
+            if (!plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().productionAdmitted()) {
+                throw new IllegalArgumentException("Unsupported production state tax jurisdiction.");
+            }
+            ConditionalBenefitAdmission.requireDeterministicSupported(plan);
+        }
         if (plan.getHousehold().hasSpouse()) return;
         if (context.survivorClaimingAge().isPresent()
                 || context.socialSecurityStrategy().map(strategy -> strategy.hasSpouse()).orElse(false)
@@ -216,6 +230,9 @@ public class ProjectionEngine {
     /** Supplies the same annual funding boundary for deterministic and structured evaluations. */
     public ProjectionEngine(TaxFundingCalculator taxFundingCalculator) {
         this(taxFundingCalculator, null);
+        if (stateLocalTaxesDisabled()) {
+            throw new IllegalArgumentException("Use the federal-only entry point for state and local tax bypass.");
+        }
     }
 
     ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation) {
@@ -279,7 +296,8 @@ public class ProjectionEngine {
 //                new RothConversionBracketFillStrategy();
 
         this.rothConversionBracketFillCalculator =
-                new RothConversionBracketFillCalculator();
+                stateLocalTaxesDisabled() ? new RothConversionBracketFillCalculator(taxFundingCalculator)
+                        : new RothConversionBracketFillCalculator();
 
 
 
@@ -374,6 +392,36 @@ public class ProjectionEngine {
         return FederalRetirementDecision.assess(plan, governmentRules.getRmdRules());
     }
 
+    private boolean stateLocalTaxesDisabled() {
+        return taxFundingCalculator.stateLocalTaxPolicy() == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED;
+    }
+
+    /** Internal execution only. Retained snapshots intentionally reject these annual results in B1. */
+    public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
+        var decision = federalRetirementDecision(plan);
+        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true);
+        SpousalIraRmdPolicy retirement = null;
+        if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
+            SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
+            if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
+                throw new RothConversionRequest.SchedulingUnavailable(
+                        "Version-1 Roth scheduling is not yet certified for federal-only execution.");
+            }
+        } else {
+            FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+            retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
+                    decision.election(), decision.deathYearMinimumPolicy());
+        }
+        var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement);
+        if (outcome instanceof ProjectionExecutionResult.Completed completed) {
+            return new ProjectionExecutionResult.Completed(completed.completedYears(), null,
+                    new ProjectionExecutionResult.FederalOnlyEvidence(FEDERAL_ONLY_POLICY, plan.getFinancialCalculationMode(),
+                            com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan), decision));
+        }
+        return outcome;
+    }
+
     public ProjectionExecutionResult projectFederalTraditionalIra(RetirementPlan plan) {
         var decision = federalRetirementDecision(plan);
         FederalRetirementIntegration.requireFloridaBasic(plan, decision);
@@ -388,6 +436,13 @@ public class ProjectionEngine {
             retainedFederalTraditionalIraOwnership(RetirementPlan plan) {
         var decision = federalRetirementDecision(plan);
         FederalRetirementIntegration.requireFloridaBasic(plan, decision);
+        return federalOnlyOwnership(plan);
+    }
+
+    public java.util.function.IntFunction<com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership>
+            federalOnlyOwnership(RetirementPlan plan) {
+        var decision = federalRetirementDecision(plan);
+        FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
         var retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, governmentRules.getRmdRules(),
                 decision.election(), decision.deathYearMinimumPolicy());
         return year -> retirement.reportingOwnership(year, Map.of());
@@ -887,7 +942,7 @@ public class ProjectionEngine {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
-        validateSinglePersonProjection(plan, evaluationContext);
+        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy());
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,
@@ -1178,7 +1233,7 @@ public class ProjectionEngine {
                 governmentRuleProjectionService.project(
                         governmentRules,
                         assumptions,
-                        calendarYear);
+                        calendarYear, taxFundingCalculator.stateLocalTaxPolicy());
 
         BigDecimal investmentGrowth =
                 calculateInvestmentGrowth(
@@ -1489,7 +1544,8 @@ public class ProjectionEngine {
                                         socialSecurityResult,
                                         availableHouseholdCashForTaxes,
                                         authoritativePensionIncome, preConversionSources, taxContext, conversionOwners,
-                                        assumptions.getStateTaxAssumptions(), survivorIraPeriod || rothSuccession != null, successorSources);
+                                        assumptions.getStateTaxAssumptions(),
+                                        stateLocalTaxesDisabled() || survivorIraPeriod || rothSuccession != null, successorSources);
                 }
             }
         }
@@ -1776,7 +1832,8 @@ public class ProjectionEngine {
                         arkansas == null ? null : arkansas.disclosure(),
                         membership == null ? List.of() : membership.openingRollovers(),
                         projectedPeriodRmdResult.beneficiaryIraRmd(), openingPayment == null
-                                ? projectedPeriodRmdResult.employerBeneficiaryRmds() : openingPayment.obligations());
+                                ? projectedPeriodRmdResult.employerBeneficiaryRmds() : openingPayment.obligations(),
+                        stateLocalTaxesDisabled() ? assumptions.getStateTaxAssumptions().jurisdiction() : null);
 
         return new ProjectionYearCalculation(
                 projectionYear,

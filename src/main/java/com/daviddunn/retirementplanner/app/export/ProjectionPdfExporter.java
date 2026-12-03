@@ -176,7 +176,14 @@ public class ProjectionPdfExporter {
             writeStateTaxTable(projection);
             finishPage();
             startPage();
-            writeKeyAssumptions(plan, projection.getYears().getFirst().getStateTaxJurisdiction());
+            var firstYear = projection.getYears().getFirst();
+            writeKeyAssumptions(plan, firstYear.stateLocalTaxesDisabled() ? null : firstYear.getStateTaxJurisdiction());
+            if (firstYear.stateLocalTaxesDisabled()) {
+                writeKeyValue("State and local income taxes", "Disabled ($0)", GRAY);
+                writeKeyValue("Selected residence", firstYear.getStateTaxJurisdiction().displayName(), GRAY);
+                writeKeyValue("Federal calculation mode",
+                        com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.completedMode(projection).label(), GRAY);
+            }
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
             }
@@ -596,11 +603,13 @@ public class ProjectionPdfExporter {
                 || resultJurisdiction == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS
                 || resultJurisdiction == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL
                 ? resultJurisdiction : assumptions.getStateTaxAssumptions().jurisdiction();
-        writeKeyValue("State of Residence", jurisdiction.displayName(), GRAY);
+        if (resultJurisdiction != null) {
+            writeKeyValue("State of Residence", jurisdiction.displayName(), GRAY);
         writeKeyValue("State Tax Calculation", "Simplified state estimate; full-year resident", GRAY);
         if (jurisdiction.usesNoGeneralIndividualIncomeTaxModel()) {
             writeKeyValue(jurisdiction.displayName() + " State Income Tax",
                     "$0 (no individual income tax)", GRAY);
+        }
         }
         writeKeyValue("Estimated Heir Tax Rate", percent(tax.getEstimatedHeirTaxRateOnTaxDeferredAssets()), GRAY);
         writeKeyValue("Future Federal Marginal Adjustment", percent(tax.getFutureFederalMarginalRateAdjustment())
@@ -762,6 +771,7 @@ public class ProjectionPdfExporter {
     // ============================================================
 
     private void writeStateTaxTable(Projection projection) throws IOException {
+        if (projection.getYears().getFirst().stateLocalTaxesDisabled()) return;
         currentY -= 12;
         writeSectionHeading("STATE INCOME TAX - FULL-YEAR RESIDENCY", BLUE);
         var iowa = projection.getYears().stream()

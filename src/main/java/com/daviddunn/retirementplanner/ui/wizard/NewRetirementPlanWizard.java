@@ -56,7 +56,12 @@ public final class NewRetirementPlanWizard extends Dialog<RetirementPlan> {
     }
 
     public NewRetirementPlanWizard(Window owner, com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode mode) {
-        this(owner, modeDraft(mode));
+        this(owner, mode, true);
+    }
+
+    public NewRetirementPlanWizard(Window owner,
+            com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode mode, boolean taxesEnabled) {
+        this(owner, modeDraft(mode), taxesEnabled);
     }
 
     private static NewPlanDraft modeDraft(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode mode) {
@@ -66,10 +71,13 @@ public final class NewRetirementPlanWizard extends Dialog<RetirementPlan> {
     }
 
     private NewRetirementPlanWizard(Window owner, NewPlanDraft draft) {
+        this(owner, draft, true);
+    }
 
+    private NewRetirementPlanWizard(Window owner, NewPlanDraft draft, boolean taxesEnabled) {
         this(owner, draft, List.of(new HouseholdWizardStep(draft), new AccountsWizardStep(draft),
                 new SocialSecurityWizardStep(draft), new IncomeWizardStep(draft), new ExpensesWizardStep(draft),
-                new AssumptionsWizardStep(draft), new ReviewWizardStep(draft)));
+                new AssumptionsWizardStep(draft, taxesEnabled), new ReviewWizardStep(draft)));
     }
 
     /** Additional implemented pages can be registered without changing navigation. */

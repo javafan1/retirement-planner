@@ -24,6 +24,7 @@ import java.util.function.Supplier;
 /** One acknowledgment-only projection warning. All lifecycle operations are owned by JavaFX. */
 final class ProjectionFailureWarning implements AutoCloseable {
     private final Stage owner;
+    private final String title;
     private final String message;
     private final BooleanSupplier current;
     private final Supplier<Node> fallbackFocus;
@@ -33,7 +34,13 @@ final class ProjectionFailureWarning implements AutoCloseable {
     private boolean closed;
 
     ProjectionFailureWarning(Stage owner, String message, BooleanSupplier current, Supplier<Node> fallbackFocus) {
+        this(owner, "Unable to Calculate Projection", message, current, fallbackFocus);
+    }
+
+    ProjectionFailureWarning(Stage owner, String title, String message, BooleanSupplier current,
+            Supplier<Node> fallbackFocus) {
         this.owner = owner;
+        this.title = title;
         this.message = message;
         this.current = current;
         this.fallbackFocus = fallbackFocus;
@@ -66,7 +73,7 @@ final class ProjectionFailureWarning implements AutoCloseable {
         alert = new Alert(Alert.AlertType.WARNING, "", ButtonType.OK);
         alert.initOwner(owner);
         alert.initModality(Modality.WINDOW_MODAL);
-        alert.setTitle("Unable to Calculate Projection");
+        alert.setTitle(title);
         alert.setHeaderText(null);
         var pane = alert.getDialogPane();
         pane.setId("projection-failure-warning");

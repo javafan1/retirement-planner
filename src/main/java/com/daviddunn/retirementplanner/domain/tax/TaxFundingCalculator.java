@@ -52,17 +52,29 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator(ProductionStateTaxService stateTaxService) {
-        this(stateTaxService, false);
+        this(stateTaxService, false, StateLocalTaxPolicy.ENABLED);
     }
 
     private final boolean canonicalTrialReceipts;
 
-    public TaxFundingCalculator withCanonicalTrialReceipts() {
-        return new TaxFundingCalculator(stateTaxService, true);
+    private final StateLocalTaxPolicy stateLocalTaxPolicy;
+
+    public StateLocalTaxPolicy stateLocalTaxPolicy() {
+        return stateLocalTaxPolicy;
     }
 
-    private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts) {
+    public TaxFundingCalculator withCanonicalTrialReceipts() {
+        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy);
+    }
+
+    public TaxFundingCalculator withoutStateLocalTax() {
+        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED);
+    }
+
+    private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts,
+            StateLocalTaxPolicy stateLocalTaxPolicy) {
         this.canonicalTrialReceipts = canonicalTrialReceipts;
+        this.stateLocalTaxPolicy = stateLocalTaxPolicy;
 
         this.taxIncomeCalculator =
                 new TaxIncomeCalculator();
@@ -509,18 +521,19 @@ public final class TaxFundingCalculator {
                             filingStatus,
                             projectedGovernmentRules);
 
-            ProductionStateTaxResult stateTaxCalculation = stateTaxService.calculate(new StateTaxCalculationRequest(
+            ProductionStateTaxResult stateTaxCalculation = stateLocalTaxPolicy == StateLocalTaxPolicy.DISABLED
+                    ? null : stateTaxService.calculate(new StateTaxCalculationRequest(
                     projectionDate.getYear(), filingStatus, taxContext, taxIncome,
                     federalTaxCalculation, projectedGovernmentRules, stateTaxAssumptions));
-            StateTaxUnavailableException.requireCalculated(
-                    stateTaxCalculation, projectionDate.getYear());
+            if (stateTaxCalculation != null) {
+                StateTaxUnavailableException.requireCalculated(stateTaxCalculation, projectionDate.getYear());
+            }
 
             BigDecimal requiredWithdrawal =
                     federalTaxCalculation
                             .getFederalIncomeTax()
                             .add(
-                                    stateTaxCalculation
-                                            .incomeTax())
+                                    stateTaxCalculation == null ? BigDecimal.ZERO : stateTaxCalculation.incomeTax())
                             .subtract(availableHouseholdCash)
                             .max(BigDecimal.ZERO);
 
@@ -577,14 +590,16 @@ public final class TaxFundingCalculator {
                                 filingStatus,
                                 projectedGovernmentRules);
 
-                ProductionStateTaxResult finalStateTaxCalculation = stateTaxService.calculate(new StateTaxCalculationRequest(
+                ProductionStateTaxResult finalStateTaxCalculation = stateLocalTaxPolicy == StateLocalTaxPolicy.DISABLED
+                        ? null : stateTaxService.calculate(new StateTaxCalculationRequest(
                         projectionDate.getYear(), filingStatus, taxContext, finalTaxIncome,
                         finalFederalTaxCalculation, projectedGovernmentRules, stateTaxAssumptions));
-                StateTaxUnavailableException.requireCalculated(
-                        finalStateTaxCalculation, projectionDate.getYear());
+                if (finalStateTaxCalculation != null) {
+                    StateTaxUnavailableException.requireCalculated(finalStateTaxCalculation, projectionDate.getYear());
+                }
 
                 if (canonicalTrialReceipts) {
-                    var settledFunding = finalFederalTaxCalculation.getFederalIncomeTax().add(finalStateTaxCalculation.incomeTax())
+                    var settledFunding = finalFederalTaxCalculation.getFederalIncomeTax().add(finalStateTaxCalculation == null ? BigDecimal.ZERO : finalStateTaxCalculation.incomeTax())
                             .subtract(availableHouseholdCash).max(BigDecimal.ZERO);
                     if (settledFunding.subtract(requiredWithdrawal).abs().compareTo(TOLERANCE) > 0) {
                         additionalWithdrawal = settledFunding;
@@ -597,7 +612,7 @@ public final class TaxFundingCalculator {
                 return new TaxFundingResult(
                         requiredWithdrawal,
                         finalFederalTaxCalculation,
-                        finalStateTaxCalculation, completedSources);
+                        finalStateTaxCalculation, completedSources, stateLocalTaxPolicy);
             }
 
             additionalWithdrawal =

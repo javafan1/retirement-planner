@@ -724,6 +724,10 @@ public class ProjectionYearDetailsPane
             }
             if (arkansas != null) return row;
         }
+        if (year.stateLocalTaxesDisabled()) {
+            return addMoneyComparisonRow(grid, row, "State and local income taxes: Disabled", year.getStateIncomeTax(),
+                    getBaselineValue(ProjectionYear::getStateIncomeTax));
+        }
         if (year.getStateTaxJurisdiction() != com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI) {
             row = addSubsectionHeader(grid, row, year.getStateTaxJurisdiction().displayName());
             int taxRow = row;

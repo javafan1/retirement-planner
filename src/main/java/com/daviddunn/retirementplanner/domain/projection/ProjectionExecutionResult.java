@@ -18,11 +18,25 @@ public sealed interface ProjectionExecutionResult {
 
     List<ProjectionYear> completedYears();
 
-    record Completed(List<ProjectionYear> completedYears, RothSuccessionExecutionEvidence rothSuccession)
+    /** Internal B1 provenance. Persisting an OFF graph requires its own replay contract. */
+    record FederalOnlyEvidence(String executionPolicy,
+            com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode configuredMode,
+            boolean modelsNiit, FederalRetirementDecision retirementDecision) {
+        public com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy stateLocalTaxPolicy() {
+            return com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED;
+        }
+    }
+
+    record Completed(List<ProjectionYear> completedYears, RothSuccessionExecutionEvidence rothSuccession,
+            FederalOnlyEvidence federalOnly)
             implements ProjectionExecutionResult {
 
         public Completed(List<ProjectionYear> completedYears) {
-            this(completedYears, null);
+            this(completedYears, null, null);
+        }
+
+        public Completed(List<ProjectionYear> completedYears, RothSuccessionExecutionEvidence rothSuccession) {
+            this(completedYears, rothSuccession, null);
         }
 
         public Completed {

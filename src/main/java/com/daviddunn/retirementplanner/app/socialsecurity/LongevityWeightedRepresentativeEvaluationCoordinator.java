@@ -23,6 +23,7 @@ final class LongevityWeightedRepresentativeEvaluationCoordinator<T> implements A
     private final AnalysisCancellationToken externalCancellation;
     private final AtomicBoolean cancelled = new AtomicBoolean();
     private final ThreadPoolExecutor executor;
+    private final List<Thread> workerThreads = Collections.synchronizedList(new ArrayList<>());
     private final Map<Integer, Future<T>> pending = new LinkedHashMap<>();
     private final int window;
     private int next;
@@ -48,9 +49,13 @@ final class LongevityWeightedRepresentativeEvaluationCoordinator<T> implements A
         window = Math.max(1, workers * 2);
         // Outstanding tasks are limited to 2W. Queue capacity also tolerates the
         // brief gap between Future completion and its worker becoming available.
+        var threadFactory = Thread.ofPlatform().name("longevity-representative-", 0).factory();
         executor = workers <= 1 ? null : new ThreadPoolExecutor(workers, workers, 0L,
-                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(window),
-                Thread.ofPlatform().name("longevity-representative-", 0).factory());
+                TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(window), task -> {
+                    var worker = threadFactory.newThread(task);
+                    workerThreads.add(worker);
+                    return worker;
+                });
     }
 
     static int effectiveWorkers(int configuredLimit, int processors, int representatives) {
@@ -174,6 +179,16 @@ final class LongevityWeightedRepresentativeEvaluationCoordinator<T> implements A
                 executor.awaitTermination(25, TimeUnit.MILLISECONDS);
             } catch (InterruptedException signal) {
                 interrupted = true;
+            }
+        }
+        // Executor termination can be signalled before the final worker thread returns.
+        for (Thread worker : List.copyOf(workerThreads)) {
+            while (worker.isAlive()) {
+                try {
+                    worker.join();
+                } catch (InterruptedException signal) {
+                    interrupted = true;
+                }
             }
         }
         pending.clear();

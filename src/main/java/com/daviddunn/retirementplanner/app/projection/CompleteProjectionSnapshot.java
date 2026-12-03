@@ -49,14 +49,33 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || annual.accounts().size() > 1000 || nonInvestable.size() != annual.years().size())
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
-        boolean authorizedFunding = usesAuthorizedSurvivorFunding(annual, provenance);
+        boolean federalOnly = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA;
+        if (federalOnly) {
+            var frozen = executionPlan(restoreInputs(inputsDocument));
+            var projection = replayFederalOnly(frozen, annual, provenance);
+            var assets = new com.daviddunn.retirementplanner.domain.noninvestable.NonInvestableAssetProjectionService()
+                    .project(frozen.getNonInvestableAssets(), projection.getStartYear(), projection.getEndYear())
+                    .stream().map(NonInvestableYear::capture).toList();
+            var summaries = new com.daviddunn.retirementplanner.domain.projection.summary.ProjectionSummaryService(
+                    new com.daviddunn.retirementplanner.domain.projection.statistics.ProjectionStatisticsService(),
+                    new com.daviddunn.retirementplanner.domain.projection.summary.IncomeSummaryService());
+            if (!assets.equals(nonInvestable) || !Summary.capture(summaries.summarize(frozen, projection)).equals(summary)
+                    || !BreakEvenPlanSummary.from(frozen).equals(people)) {
+                throw new IllegalArgumentException("Federal-only projection reporting differs from independent replay.");
+            }
+        } else if (provenance.startsWith(OFF_KEY)) {
+            throw new IllegalArgumentException("Federal-only policy requires its retained schema.");
+        }
+        boolean authorizedFunding = !federalOnly && usesAuthorizedSurvivorFunding(annual, provenance);
         boolean versionedRoth = validateRothScheduling(inputsDocument, annual, provenance);
         boolean federalIra = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA;
         validateFederalExecution(inputsDocument, provenance, federalIra);
-        SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, provenance);
+        if (!federalOnly) SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, provenance);
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
-        ConditionalBenefitExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
-        ContractualPremiumExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
+        if (!federalOnly) {
+            ConditionalBenefitExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
+            ContractualPremiumExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
+        }
         if (annual.arkansas() != null) {
             var frozen = restoreInputs(inputsDocument);
             validateArkansasInputs(frozen, annual);
@@ -94,6 +113,32 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         } else if (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual)) {
             validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding);
         }
+    }
+
+    private static final String OFF_KEY = "federal-only=";
+
+    public static String federalOnlyStamp(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed result) {
+        var evidence = Objects.requireNonNull(result.federalOnly());
+        var decision = evidence.retirementDecision();
+        return OFF_KEY + evidence.executionPolicy() + "/" + plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().name()
+                + "/" + evidence.configuredMode() + "/" + evidence.modelsNiit() + "/" + decision.status()
+                + "/" + decision.election() + "/" + decision.deathYearMinimumPolicy();
+    }
+
+    private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalOnly(
+            RetirementPlan frozen, RetainedProjectionSnapshot annual, String provenance) {
+        var outcome = new ProjectionEngine().projectFederalOnly(frozen);
+        if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
+                && federalOnlyStamp(frozen, completed).equals(provenance)
+                && RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
+            return completed.projection();
+        }
+        throw new IllegalArgumentException("Federal-only history differs from independent replay.");
+    }
+
+    public boolean federalOnly() {
+        return annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA;
     }
 
     private static final String ROTH_INHERITANCE_KEY = "; roth-inheritance=";
@@ -531,6 +576,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
+        if (federalOnly()) return replayFederalOnly(executionPlan(restoreInputs(inputsDocument)), annual, provenance);
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
             return replayFederalTraditionalIra(inputsDocument, annual);
         }
@@ -548,6 +594,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     /** Separate from exact configured-input identity, which still permits historical swaps. */
     public boolean calculationSemanticsCurrent() {
+        if (federalOnly()) return true;
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
             var original = restoreInputs();

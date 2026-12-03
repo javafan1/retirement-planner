@@ -2657,7 +2657,12 @@ public class ResultsSummaryView extends BorderPane {
                         + years.size()
                         + " years | " + first.getStateTaxJurisdiction() + " State Income Tax"
                         + (first.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL ? ": $0" : ""));
-        if (first.arkansasValidationTax().isPresent()) {
+        if (first.stateLocalTaxesDisabled()) {
+            projectionRangeLabel.setText("State and local income taxes: Disabled ($0) | Residence: "
+                    + first.getStateTaxJurisdiction() + " | Federal mode: "
+                    + com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.completedMode(projection));
+            projectionRangeLabel.setTooltip(null);
+        } else if (first.arkansasValidationTax().isPresent()) {
             var arkansas = first.arkansasValidationTax().orElseThrow();
             var policy = arkansas.lowIncomePolicy();
             arkansasPolicyNotice.setText(policy == ArkansasLowIncomePolicy.STRICT
@@ -3384,6 +3389,13 @@ public class ResultsSummaryView extends BorderPane {
     /** Registers the action that opens the existing detailed projection view. */
     public void setOnYearlyDetailsRequested(Runnable handler) {
         yearlyDetailsHandler = handler;
+    }
+
+    public void markProjectionRetained() {
+        String label = projectionRangeLabel.getText();
+        if (currentProjection != null && !label.startsWith("Retained projection")) {
+            projectionRangeLabel.setText("Retained projection (latest request refused) | " + label);
+        }
     }
 
     public void setYearlyDetailsAvailable(boolean available) {

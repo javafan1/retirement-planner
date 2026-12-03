@@ -24,6 +24,7 @@ public class ProjectionYear {
     private final List<IncomeSourceAttribution> incomeSources;
     private final MichiganTaxCalculation michiganTaxCalculation;
     private final ProductionStateTaxResult stateTaxCalculation;
+    private final StateTaxJurisdiction federalOnlyResidence;
     private final ArkansasValidationTax arkansasValidationTax;
     private final List<com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRollover> spousal401kRollovers;
     private final com.daviddunn.retirementplanner.domain.rmd.BeneficiaryIraRmd beneficiaryIraRmd;
@@ -243,6 +244,7 @@ public class ProjectionYear {
         this.incomeSources = List.of();
         this.michiganTaxCalculation = null;
         this.stateTaxCalculation = null;
+        this.federalOnlyResidence = null;
         this.arkansasValidationTax = null;
         this.spousal401kRollovers = List.of();
         this.beneficiaryIraRmd = null;
@@ -393,6 +395,7 @@ public class ProjectionYear {
         this.incomeSources = List.of();
         this.michiganTaxCalculation = null;
         this.stateTaxCalculation = null;
+        this.federalOnlyResidence = null;
         this.arkansasValidationTax = null;
         this.spousal401kRollovers = List.of();
         this.beneficiaryIraRmd = null;
@@ -613,6 +616,32 @@ public class ProjectionYear {
             List<com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRollover> spousal401kRollovers,
             com.daviddunn.retirementplanner.domain.rmd.BeneficiaryIraRmd beneficiaryIraRmd,
             List<com.daviddunn.retirementplanner.domain.rmd.Beneficiary401kRmd> beneficiary401kRmds) {
+        this(projectionYear, calendarYear, beginningInvestableAssets, investmentGrowth, guaranteedIncome,
+                socialSecurityResult, annualExpenses, cashFlowNeed, portfolioWithdrawal, requiredMinimumDistribution,
+                rmdDistributedBeforeProjection, rmdDistributedInProjection, excessRmd, beginningRetainedNonQualifiedAssets,
+                retainedNonQualifiedAssetGrowth, endingRetainedNonQualifiedAssets, householdCashSettlement,
+                endingInvestableAssets, endingAccountSnapshots, federalTaxCalculation, stateTaxCalculation,
+                medicarePremiumCalculation, taxFundingWithdrawal, requestedRothConversion, rothConversion,
+                primaryRothConversion, spouseRothConversion, estimatedHeirTax, afterTaxEstateValue, primaryPersonAge,
+                incomeSources, arkansasValidationTax, spousal401kRollovers, beneficiaryIraRmd, beneficiary401kRmds, null);
+    }
+
+    ProjectionYear(
+            int projectionYear, int calendarYear, BigDecimal beginningInvestableAssets, BigDecimal investmentGrowth,
+            BigDecimal guaranteedIncome, HouseholdSocialSecurityResult socialSecurityResult, BigDecimal annualExpenses,
+            BigDecimal cashFlowNeed, BigDecimal portfolioWithdrawal, BigDecimal requiredMinimumDistribution,
+            BigDecimal rmdDistributedBeforeProjection, BigDecimal rmdDistributedInProjection, BigDecimal excessRmd,
+            BigDecimal beginningRetainedNonQualifiedAssets, BigDecimal retainedNonQualifiedAssetGrowth,
+            BigDecimal endingRetainedNonQualifiedAssets, HouseholdCashSettlement householdCashSettlement,
+            BigDecimal endingInvestableAssets, List<ProjectedAccountSnapshot> endingAccountSnapshots,
+            FederalTaxCalculation federalTaxCalculation, ProductionStateTaxResult stateTaxCalculation,
+            MedicarePremiumCalculation medicarePremiumCalculation, BigDecimal taxFundingWithdrawal,
+            BigDecimal requestedRothConversion, BigDecimal rothConversion, BigDecimal primaryRothConversion,
+            BigDecimal spouseRothConversion, BigDecimal estimatedHeirTax, BigDecimal afterTaxEstateValue, int primaryPersonAge,
+            List<IncomeSourceAttribution> incomeSources, ArkansasValidationTax arkansasValidationTax,
+            List<com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRollover> spousal401kRollovers,
+            com.daviddunn.retirementplanner.domain.rmd.BeneficiaryIraRmd beneficiaryIraRmd,
+            List<com.daviddunn.retirementplanner.domain.rmd.Beneficiary401kRmd> beneficiary401kRmds, StateTaxJurisdiction federalOnlyResidence) {
         this.incomeSources = List.copyOf(Objects.requireNonNull(incomeSources));
         this.spousal401kRollovers = List.copyOf(spousal401kRollovers);
         this.beneficiaryIraRmd = beneficiaryIraRmd;
@@ -637,7 +666,10 @@ public class ProjectionYear {
         if (this.spousal401kRollovers.stream().anyMatch(event -> event.effectiveDate().getYear() != calendarYear)) {
             throw new IllegalArgumentException("A rollover must belong to its effective projection year.");
         }
-        if ((stateTaxCalculation == null) == (arkansasValidationTax == null)) {
+        this.federalOnlyResidence = federalOnlyResidence;
+        int stateSettlements = (stateTaxCalculation == null ? 0 : 1) + (arkansasValidationTax == null ? 0 : 1)
+                + (federalOnlyResidence == null ? 0 : 1);
+        if (stateSettlements != 1) {
             throw new IllegalArgumentException("A projection year requires exactly one state tax result.");
         }
         this.stateTaxCalculation = stateTaxCalculation;
@@ -753,8 +785,8 @@ public class ProjectionYear {
                 .map(MichiganTaxCalculation::retirementDeduction).orElse(BigDecimal.ZERO);
         this.michiganTaxableIncome = java.util.Optional.ofNullable(this.michiganTaxCalculation)
                 .map(MichiganTaxCalculation::taxableIncome).orElse(BigDecimal.ZERO);
-        this.michiganIncomeTax = arkansasValidationTax == null ? stateTaxCalculation.incomeTax()
-                : arkansasValidationTax.calculation().incomeTax();
+        this.michiganIncomeTax = federalOnlyResidence != null ? BigDecimal.ZERO
+                : arkansasValidationTax == null ? stateTaxCalculation.incomeTax() : arkansasValidationTax.calculation().incomeTax();
         BigDecimal totalIncomeTax =
                 this.federalIncomeTax
                         .add(this.michiganIncomeTax);
@@ -1062,7 +1094,12 @@ public class ProjectionYear {
         return beneficiaryIraRmd;
     }
 
+    public boolean stateLocalTaxesDisabled() {
+        return federalOnlyResidence != null;
+    }
+
     public StateTaxJurisdiction getStateTaxJurisdiction() {
+        if (stateLocalTaxesDisabled()) return federalOnlyResidence;
         if (arkansasValidationTax != null) {
             return StateTaxJurisdiction.AR;
         }

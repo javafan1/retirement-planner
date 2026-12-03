@@ -26,6 +26,11 @@ class RetainedProjectionCodecTest {
     void actualStateProjectionsPreserveEveryFieldNestedValueAndGetter(StateTaxJurisdiction state) throws Exception {
         var plan = state == StateTaxJurisdiction.PA || state == StateTaxJurisdiction.IA
                 ? PennsylvaniaProductionProjectionTest.plan(true, state) : FloridaProductionProjectionTest.plan(true, state);
+        if (!state.productionAdmitted()) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new IntegratedSocialSecurityStrategyEvaluator().evaluateCurrentStrategy(plan));
+            return;
+        }
         if (state == StateTaxJurisdiction.AL) {
             // A declared ordinary DC fixture, rather than silently exempting a legacy UNKNOWN pension.
             plan.getHousehold().peopleByOwner().values().forEach(person -> person.getIncomeSources().stream()
@@ -260,7 +265,7 @@ class RetainedProjectionCodecTest {
     }
 
     @Test void immutableSharedLeafSchemasAndProjectionFieldInventoryAreExplicit() {
-        var fields = "incomeSources,michiganTaxCalculation,stateTaxCalculation,arkansasValidationTax,projectionYear,calendarYear,beginningInvestableAssets,investmentGrowth,"
+        var fields = "incomeSources,michiganTaxCalculation,stateTaxCalculation,arkansasValidationTax,federalOnlyResidence,projectionYear,calendarYear,beginningInvestableAssets,investmentGrowth,"
                 + "guaranteedIncome,socialSecurityResult,annualExpenses,cashFlowNeed,portfolioWithdrawal,requiredMinimumDistribution,rmdDistributedBeforeProjection,"
                 + "rmdDistributedInProjection,excessRmd,taxFundingWithdrawal,endingInvestableAssets,endingAccountSnapshots,adjustedGrossIncome,taxableSocialSecurity,"
                 + "federalTaxableIncome,federalStandardDeduction,federalIncomeTax,michiganIncomeTax,primaryPersonAge,michiganRetirementIncome,michiganRetirementDeduction,"

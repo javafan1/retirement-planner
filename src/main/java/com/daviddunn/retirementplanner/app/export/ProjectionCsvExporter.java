@@ -39,20 +39,21 @@ public class ProjectionCsvExporter {
         try (BufferedWriter writer =
                      Files.newBufferedWriter(file)) {
 
+            boolean stateEnabled = !projection.getYears().getFirst().stateLocalTaxesDisabled();
             boolean individual = !projection.getYears().getFirst().getSocialSecurityResult().hasSpouse();
-            boolean iowa = projection.getYears().getFirst().getStateTaxJurisdiction()
+            boolean iowa = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction()
                     == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.IA;
-            boolean arizona = projection.getYears().getFirst().getStateTaxJurisdiction()
+            boolean arizona = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction()
                     == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AZ;
-            boolean northCarolina = projection.getYears().getFirst().getStateTaxJurisdiction()
+            boolean northCarolina = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction()
                     == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.NC;
-            boolean kentucky = projection.getYears().getFirst().getStateTaxJurisdiction()
+            boolean kentucky = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction()
                     == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.KY;
-            boolean georgia = projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.GA;
-            boolean oklahoma = projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.OK;
-            boolean mississippi = projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS;
-            boolean alabama = projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL;
-            boolean virginia = projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.VA;
+            boolean georgia = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.GA;
+            boolean oklahoma = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.OK;
+            boolean mississippi = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS;
+            boolean alabama = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL;
+            boolean virginia = stateEnabled && projection.getYears().getFirst().getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.VA;
             if (individual) writeIndividualHeader(writer, iowa, arizona, northCarolina, kentucky, georgia, virginia, oklahoma, mississippi, alabama); else writeHeader(writer, iowa, arizona, northCarolina, kentucky, georgia, virginia, oklahoma, mississippi, alabama);
 
             for (ProjectionYear year :
@@ -211,9 +212,9 @@ public class ProjectionCsvExporter {
                 year.getFederalStandardDeduction(),
                 year.getFederalIncomeTax(),
 
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementIncome() : null,
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementDeduction() : null,
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganTaxableIncome() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementIncome() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementDeduction() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganTaxableIncome() : null,
                 year.getStateIncomeTax(),
                 year.getTotalIncomeTax(),
                 year.getCombinedEffectiveTaxRate(),
@@ -224,7 +225,7 @@ public class ProjectionCsvExporter {
                 year.getIrmaaBracketDisplay(),
 
                 year.getEstimatedHeirTax(),
-                year.getAfterTaxEstateValue(), year.getStateTaxJurisdiction().name(), "SIMPLIFIED_STATE_ESTIMATE");
+                year.getAfterTaxEstateValue(), year.getStateTaxJurisdiction().name(), year.stateLocalTaxesDisabled() ? "DISABLED" : "SIMPLIFIED_STATE_ESTIMATE");
     }
 
 
@@ -358,9 +359,9 @@ public class ProjectionCsvExporter {
                 year.getFederalStandardDeduction(),
                 year.getFederalIncomeTax(),
 
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementIncome() : null,
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementDeduction() : null,
-                year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganTaxableIncome() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementIncome() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganRetirementDeduction() : null,
+                !year.stateLocalTaxesDisabled() && year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI ? year.getMichiganTaxableIncome() : null,
                 year.getStateIncomeTax(),
                 year.getTotalIncomeTax(),
                 year.getCombinedEffectiveTaxRate(),
@@ -371,7 +372,7 @@ public class ProjectionCsvExporter {
                 year.getIrmaaBracketDisplay(),
 
                 year.getEstimatedHeirTax(),
-                year.getAfterTaxEstateValue(), year.getStateTaxJurisdiction().name(), "SIMPLIFIED_STATE_ESTIMATE");
+                year.getAfterTaxEstateValue(), year.getStateTaxJurisdiction().name(), year.stateLocalTaxesDisabled() ? "DISABLED" : "SIMPLIFIED_STATE_ESTIMATE");
     }
 
 
@@ -410,7 +411,7 @@ public class ProjectionCsvExporter {
                             values[i]));
         }
 
-        if (year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.IA
+        if (!year.stateLocalTaxesDisabled() && (year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.IA
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AZ
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.NC
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.KY
@@ -418,7 +419,7 @@ public class ProjectionCsvExporter {
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.VA
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.OK
                 || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS
-                || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL) {
+                || year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL)) {
             writer.write(",");
             writer.write(escape(String.join(" ", year.stateTaxCalculation().orElseThrow().limitations())));
         }

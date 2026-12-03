@@ -39,8 +39,11 @@ public final class RothConversionBracketFillCalculator {
 
     public RothConversionBracketFillCalculator() {
 
-        this.taxFundingCalculator =
-                new TaxFundingCalculator();
+        this(new TaxFundingCalculator());
+    }
+
+    public RothConversionBracketFillCalculator(TaxFundingCalculator taxFundingCalculator) {
+        this.taxFundingCalculator = Objects.requireNonNull(taxFundingCalculator);
     }
 
     public BigDecimal calculateConversion(
@@ -478,7 +481,8 @@ public final class RothConversionBracketFillCalculator {
         // KY/GA/OK/AL recipient exclusions and MS source qualification require executable
         // trial attribution. Preserve every other jurisdiction's established path.
         // Phase 6E-L reproduced the unowned residual separately for OK and MS.
-        BigDecimal attributedCapacity = priceExecutableFunding || stateTaxAssumptions.jurisdiction()
+        BigDecimal attributedCapacity = priceExecutableFunding || taxFundingCalculator.stateLocalTaxPolicy() == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
+                || stateTaxAssumptions.jurisdiction()
                 == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.KY
                 || stateTaxAssumptions.jurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.GA
                 || stateTaxAssumptions.jurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.OK

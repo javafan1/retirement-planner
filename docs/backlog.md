@@ -1,3 +1,29 @@
+## Federal-first master backlog
+
+Use the identifiers below for new phase reports. The earlier notes remain as product history. State-specific implementation stays deferred until the federal-only architecture and material federal gaps are certified. The sequence after federal work is generic Basic state taxation, Advanced NIIT expansion, then detailed state integrations. [FED-A reconciliation](../PHASE-FED-A-FEDERAL-ARCHITECTURE-AND-MASTER-BACKLOG-AUDIT.md) · [FED-B1 evidence](../PHASE-FED-B1-STATE-NEUTRAL-FEDERAL-EXECUTION-FOUNDATION.md) · [FED-B2 evidence](../PHASE-FED-B2-FEDERAL-ONLY-SETTINGS-DESKTOP-AND-HISTORY.md) · [FED-B3 evidence](../PHASE-FED-B3-50-STATE-FEDERAL-ONLY-CERTIFICATION.md) · [FED-B3A native admission investigation](../PHASE-FED-B3A-NATIVE-SPOUSAL-IRA-ADMISSION-INVESTIGATION.md)
+
+| ID / priority | Implementation and evidence | Next phase or boundary |
+| --- | --- | --- |
+| FED-001 / P0 | B1 adds the 50-state residence identity catalog and a run-scoped OFF policy. Catalog round trips are automated. B2 adds persistent Application Settings and a 50-state OFF residence picker. Unset preferences default to ON | B2 native Windows acceptance passed. B3 automated catalog verification passed |
+| FED-002 / P0 | B1 adds a shared federal settlement path. B3 instrumented all-state deterministic tests and enabled Arkansas regression passed | B2 dispatches OFF before state-specific admission, including Arkansas. B3 native Windows acceptance pending |
+| FED-003 / P0 | F6 accepted Florida Basic original IRA. B1 internal ordinary and bounded Basic original IRA succession have focused controls; uncertified succession and versioned Roth profiles refuse | B2 uses those federal gates for desktop execution. B3 automated all-state financial certification passed for its declared deterministic profiles. B3A desktop controls passed for original Traditional IRAs. Native B3 acceptance pending |
+| FED-004 / P0 | B2 adds Schema 16 for OFF with independent replay before publication. Existing ON schemas remain supported | B3 replay, tamper and representative lifecycle tests passed |
+| FED-005 / P1 | F3 survivor funding and C5 Roth succession automated in their bounded scopes. Standalone native acceptance remains open | Finish applicable native tests and separately certify neutral rollovers and mixed succession |
+| FED-006 / P1 | B1 ordinary fixed and target conversion controls; versioned R3/R4 and survivor source authorization remain separate | FED-D federal audit and neutral scheduling, eligibility, funding and replay certification |
+| FED-007 / P1 | Bounded IRA/employer owner RMD and Florida succession evidence retained | FED-D resolves 403(b), inherited opening IRA schedules and other federal account scope. SEP/SIMPLE are deferred |
+| FED-008 / P1 | Ordinary federal taxes, Medicare and source attribution implemented within current bounds. B1 covers federal-only settlement | FED-D verifies federal tax-year assumptions, source qualification, filing, IRMAA and funding. Preserve genuine unsupported refusals |
+| FED-009 / P1 | Contextual, analyzer, Monte Carlo and longevity routes have separate existing contracts. B2 defers fresh OFF execution on these surfaces | B4 per-surface versioned certification or explicit refusal |
+| STATE-001 / P2 | Effective rate is unimplemented. Generic Basic direction approved | After federal closure approve base, validation, funding and retention |
+| ADV-001 / P3 | Bounded existing Advanced NIIT retained with source refusal | After generic Basic revisit F9/F10 with separate approval |
+| STATE-002 / P3 | Existing detailed calculators and Arkansas ON preserved. Michigan successor F8B blocked | Defer new state treatment. Extract shared-source and optional state-proof seams later |
+| PROD-001 / P4 | Bounded conditional income, insurance death principal and premiums implemented | Broader term/whole-life, MYGA and rider work separately scoped |
+| PROD-002 / P4 | Bounded nonqualified annuity and basis implemented. Comprehensive taxable-lot classification deferred | Separate source and contract expansion; federal admission issue belongs to FED-008 |
+| PROD-003 / P4 | Bounded Social Security survivor claiming and generated stochastic expenses implemented | Preserve supported analysis and mortality gates. Expand by approval |
+| PROD-004 / P4 | Settings, navigation, PDF View/Save and ledger implemented within reported scope | Follow FED-001/004/009 for OFF UI and freshness; preserve existing workflows |
+| PROD-005 / P4 | Guided wizard, demo fixtures and productization evidence exist. Release-level licensing, entitlements and distribution not established | Separate product and installer acceptance |
+| PROD-006 / P4 | Earlier collectible, vehicle, home-equity and long-term-care ideas remain below | Reassess against existing generic asset and expense modeling before implementation |
+
+## Earlier backlog notes
 
 7.28 
 
@@ -138,4 +164,3 @@ Backlog
 □ Long-term care strategies
 
 □ Insurance planning
-

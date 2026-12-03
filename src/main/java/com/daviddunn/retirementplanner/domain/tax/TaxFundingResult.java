@@ -47,6 +47,12 @@ public final class TaxFundingResult {
             FederalTaxCalculation federalTaxCalculation,
             ProductionStateTaxResult stateTaxCalculation,
             List<IncomeSourceAttribution> incomeSources) {
+        this(additionalWithdrawal, federalTaxCalculation, stateTaxCalculation, incomeSources, StateLocalTaxPolicy.ENABLED);
+    }
+
+    TaxFundingResult(BigDecimal additionalWithdrawal, FederalTaxCalculation federalTaxCalculation,
+            ProductionStateTaxResult stateTaxCalculation, List<IncomeSourceAttribution> incomeSources,
+            StateLocalTaxPolicy policy) {
         this.incomeSources = List.copyOf(Objects.requireNonNull(incomeSources));
 
         this.additionalWithdrawal =
@@ -59,13 +65,10 @@ public final class TaxFundingResult {
                         federalTaxCalculation,
                         "Federal tax calculation is required.");
 
-        this.stateTaxCalculation =
-                Objects.requireNonNull(
-                        stateTaxCalculation,
-                        "State tax calculation is required.");
+        this.stateTaxCalculation = stateTaxCalculation;
 
-        if (stateTaxCalculation.calculationStatus()
-                != StateTaxCalculationStatus.CALCULATED) {
+        if (policy == StateLocalTaxPolicy.DISABLED ? stateTaxCalculation != null
+                : stateTaxCalculation == null || stateTaxCalculation.calculationStatus() != StateTaxCalculationStatus.CALCULATED) {
             throw new IllegalArgumentException("A successful funding result requires calculated state tax.");
         }
 
@@ -84,6 +87,7 @@ public final class TaxFundingResult {
     }
 
     public MichiganTaxCalculation getMichiganTaxCalculation() {
+        if (stateTaxCalculation == null) throw new IllegalStateException("State and local income taxes are disabled.");
         return stateTaxCalculation.michiganDetails().orElseThrow(() ->
                 new IllegalStateException("Michigan details are unavailable for " + stateTaxCalculation.jurisdiction()));
     }
@@ -97,7 +101,6 @@ public final class TaxFundingResult {
         return federalTaxCalculation
                 .getFederalIncomeTax()
                 .add(
-                        stateTaxCalculation
-                                .incomeTax());
+                        stateTaxCalculation == null ? BigDecimal.ZERO : stateTaxCalculation.incomeTax());
     }
 }

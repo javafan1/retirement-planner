@@ -78,7 +78,11 @@ class FloridaProductionProjectionTest {
         var repository = new JsonRetirementPlanRepository();
         repository.save(plan(false, StateTaxJurisdiction.FL), file);
         String json = Files.readString(file);
-        for (String invalid : List.of("CA", "UNKNOWN")) {
+        Files.writeString(file, json.replace("\"FL\"", "\"CA\""));
+        var california = repository.load(file);
+        assertEquals(StateTaxJurisdiction.CA, california.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        assertThrows(IllegalArgumentException.class, () -> new ProjectionEngine().project(california));
+        for (String invalid : List.of("DC", "UNKNOWN")) {
             Files.writeString(file, json.replace("\"FL\"", "\"" + invalid + "\""));
             assertThrows(java.io.IOException.class, () -> repository.load(file));
         }

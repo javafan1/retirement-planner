@@ -101,3 +101,14 @@ The user confirmed that F6 passed native Windows acceptance. That confirmation a
 This was a documentation-only review. No Maven suite or native scenarios were run, and no private plan, local settings or generated financial artifact was opened. Source and named test evidence was inspected directly. The only additions are the [central policy draft](ALEDRIX-MODELING-POLICIES-AND-LIMITATIONS.md) and this reconciliation report. No Java, test, schema, fixture, configuration or prior report changed. No Git history or index changes were made.
 
 All 37 relative Markdown links resolved, including the cross-document section anchor. Tracked and staged `git diff --check` passed. A separate no-index check and trailing-whitespace scan covered both untracked drafts. The drafts contain no personal plan identities, saved balances or private paths. Final status shows just the two new Markdown files.
+
+## FED-B1 and FED-B2 post-acceptance reconciliation
+
+| Evidence | Reconciled boundary |
+| --- | --- |
+| `ApplicationSettingsService`, `ApplicationSettingsDialog`, `AssumptionsView`, `ApplicationController` | FED-B2 native Windows acceptance confirmed by the user. Default ON. OFF overrides the plan tax method for the run, preserves residence and plan inputs, and makes all 50 residence identities available. Accepted history remains frozen when the setting changes. |
+| `ProjectionEngine.projectFederalOnly`, `FederalRetirementDecision`, `FederalRetirementIntegration`, `TaxFundingCalculator` | Shared deterministic settlement bypasses enabled-state admission and tax computation. Ordinary Basic, bounded ordinary Advanced and Basic original Traditional IRA succession remain subject to federal evidence and funding safeguards. Controlled Arkansas ON retains its separately governed execution. |
+| `CompleteProjectionSnapshot` and `RetainedProjectionSnapshot` | Schema 16 binds `FEDERAL-ONLY-STATE-LOCAL-OFF-V1` to frozen mode, residence, election and financial evidence with independent replay. Earlier schemas and their applied identities retain their interpretation. |
+| `FederalOnlyExecutionTest`, `FederalOnlyDesktopHistoryTest`, `ArkansasControlledWorkflowTest` | Automated evidence covers state bypass, federal settlement, frozen replay, mixed-policy Swap, export and stale publication. FED-B3 extends cross-state certification. Native B3 and fresh analysis-surface certification remain separate. |
+
+[FED-B2 implementation and verification](../PHASE-FED-B2-FEDERAL-ONLY-SETTINGS-DESKTOP-AND-HISTORY.md)

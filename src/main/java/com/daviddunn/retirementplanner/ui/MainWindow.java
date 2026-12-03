@@ -136,6 +136,7 @@ public class MainWindow {
         projectionYearView = new ProjectionYearView();
         expensesView = new ExpensesView();
         assumptionsView = new AssumptionsView();
+        assumptionsView.refreshResidenceChoices(controller.stateLocalIncomeTaxesEnabled());
         resultsView = new ResultsView();
         resultsSummaryView =
                 new ResultsSummaryView(controller);
@@ -357,8 +358,14 @@ public class MainWindow {
             themes = com.daviddunn.retirementplanner.ui.settings.ApplicationThemeManager.start(
                     controller.getSettingsService().snapshot().getTheme());
         }
+        boolean previousTaxPolicy = controller.stateLocalIncomeTaxesEnabled();
         new com.daviddunn.retirementplanner.ui.settings.ApplicationSettingsDialog(
                 root.getScene().getWindow(), controller.getSettingsService(), themes).showAndWait();
+        if (previousTaxPolicy != controller.stateLocalIncomeTaxesEnabled()) {
+            assumptionsView.refreshResidenceChoices(controller.stateLocalIncomeTaxesEnabled());
+            if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
+            statusLabel.setText("Tax preference changed. Run a new projection to apply it.");
+        }
     }
 
     private MenuBar createMenuBar() {
@@ -371,6 +378,8 @@ public class MainWindow {
         MenuItem saveAsItem = new MenuItem("Save As...");
         MenuItem saveBaselineItem =
                 new MenuItem("Save Current as Baseline");
+        MenuItem settingsItem = new MenuItem("Application Settings...");
+        settingsItem.setOnAction(event -> openApplicationSettings());
         MenuItem exitItem = new MenuItem("Exit");
         saveItem.setOnAction(e -> onSave());
         saveAsItem.setOnAction(e -> onSaveAs());
@@ -389,6 +398,7 @@ public class MainWindow {
                 new SeparatorMenuItem(),
                 saveBaselineItem,
                 new SeparatorMenuItem(),
+                settingsItem,
                 exitItem);
 
         Menu viewMenu = createViewMenu();
@@ -430,14 +440,19 @@ public class MainWindow {
         analysisMenu.getItems().add(singlePersonNotice);
         Runnable updateComparison = () -> {
             var plan = controller.getCurrentPlan();
-            monteCarloItem.setDisable(plan == null);
+            boolean taxesEnabled = controller.stateLocalIncomeTaxesEnabled();
+            monteCarloItem.setDisable(plan == null || !taxesEnabled);
             boolean available = com.daviddunn.retirementplanner.ui.montecarlo.MonteCarloStrategyComparisonRunService.available(plan);
             boolean sameComposition = available && plan.getHousehold().hasSpouse()
                     == plan.getBaseline().getSnapshot().getHousehold().hasSpouse();
-            comparisonItem.setDisable(!available || !sameComposition);
+            comparisonItem.setDisable(!taxesEnabled || !available || !sameComposition);
+            socialSecurityAnalyzerItem.setDisable(!taxesEnabled);
+            comparisonNotice.setText(taxesEnabled
+                    ? com.daviddunn.retirementplanner.ui.montecarlo.MonteCarloStrategyComparisonRunService.MISSING_BASELINE
+                    : "Fresh federal-only analysis is not available in this release.");
             singlePersonNotice.setText("Monte Carlo comparison requires the same household composition in Current Plan and Saved Baseline.");
             singlePersonNotice.setVisible(available && !sameComposition);
-            comparisonNotice.setVisible(!available);
+            comparisonNotice.setVisible(!taxesEnabled || !available);
         };
         updateComparison.run();
         analysisMenu.setOnShowing(event -> updateComparison.run());
@@ -1345,11 +1360,12 @@ public class MainWindow {
     }
 
     private void refreshProjectionViews(boolean runProjection, boolean restored, boolean preparedStartup) {
+        if (runProjection && !restored && !preparedStartup) dismissProjectionFailureWarning();
         var pensions = pensionsToReview(controller.getCurrentPlan());
         projectionPensionNotice.update(pensions);
 
         if (runProjection && !restored && !preparedStartup
-                && com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.selectsArkansas(controller.getCurrentPlan())
+                && controller.usesControlledArkansasProjection()
                 && controller.isCurrentPlanReadyForProjection()) {
             assumptionsView.refresh(controller.getCurrentPlan());
             resultsSummaryView.refreshProjectionActions();
@@ -1371,7 +1387,8 @@ public class MainWindow {
             evaluatingCurrent = false;
             var retainedFundingFailure = controller.getCurrentFundingFailure();
             if (projection == null && retainedFundingFailure.isPresent() && controller.getAcceptedProjectionSnapshot() != null
-                    && com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.requestsAppliedSpousalIraRmd(controller.getCurrentPlan())) {
+                    && (!controller.stateLocalIncomeTaxesEnabled()
+                    || com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.requestsAppliedSpousalIraRmd(controller.getCurrentPlan()))) {
                 projectionFundingNotice.setText(ProjectionFailureMessages.insufficientFundingMessage(retainedFundingFailure.orElseThrow()));
                 statusLabel.setText("Projection not completed. Previous accepted result retained.");
                 assumptionsView.refresh(controller.getCurrentPlan());
@@ -1417,8 +1434,10 @@ public class MainWindow {
         }
     }
 
-    private static List<Pension> pensionsToReview(RetirementPlan plan) {
-        return AlabamaPensionPreflight.pensionsToReview(plan.getHousehold(), plan.getPlanningAssumptions());
+    private List<Pension> pensionsToReview(RetirementPlan plan) {
+        return controller.stateLocalIncomeTaxesEnabled()
+                ? AlabamaPensionPreflight.pensionsToReview(plan.getHousehold(), plan.getPlanningAssumptions())
+                : List.of();
     }
 
     public void setStage(Stage stage) {
@@ -1518,7 +1537,8 @@ public class MainWindow {
     private void onNew() {
         if (planOperationActive || swappingProjections) return;
 
-        new com.daviddunn.retirementplanner.ui.wizard.NewRetirementPlanWizard(stage,controller.getSettingsService().snapshot().getDefaultFinancialCalculationMode())
+        new com.daviddunn.retirementplanner.ui.wizard.NewRetirementPlanWizard(stage, controller.getSettingsService().snapshot().getDefaultFinancialCalculationMode(),
+                controller.stateLocalIncomeTaxesEnabled())
                 .showAndWait().ifPresent(plan -> {
                     // Opening/canceling the wizard must preserve even unapplied tab edits.
                     if (!confirmPlanDeparture()) {
@@ -1635,6 +1655,24 @@ public class MainWindow {
         handleProjectionFailure(exception, false);
     }
 
+    private void presentFederalRetirementRefusal(String reason) {
+        var retained = controller.getAcceptedProjectionSnapshot();
+        if (retained != null) resultsSummaryView.markProjectionRetained();
+        var owner = stage;
+        if (owner == null || !owner.isShowing() || drainingAnalysisResults) return;
+        var plan = controller.getCurrentPlan();
+        long revision = controller.getSourcePlanRevision();
+        String message = reason + (retained == null ? ""
+                : "\n\nThe previous successful projection is retained under its original inputs and tax policy.");
+        dismissProjectionFailureWarning();
+        projectionFailureWarning = new ProjectionFailureWarning(owner, "Projection Could Not Be Calculated", message,
+                () -> stage == owner && !drainingAnalysisResults && controller.getCurrentPlan() == plan
+                        && controller.getSourcePlanRevision() == revision
+                        && controller.getAcceptedProjectionSnapshot() == retained,
+                () -> firstFocusable(workspaceViews.get(selectedWorkspaceId)));
+        projectionFailureWarning.show();
+    }
+
     private void handleProjectionFailure(Exception exception, boolean detectedPensionFailure) {
         var arkansas = ProjectionFailureMessages.arkansasFailure(exception);
         if (arkansas.isPresent()) {
@@ -1662,6 +1700,9 @@ public class MainWindow {
         if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());
+            if (!controller.stateLocalIncomeTaxesEnabled()) {
+                presentFederalRetirementRefusal(exception.getMessage());
+            }
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
             return;
         }

@@ -119,9 +119,13 @@ class NoIncomeTaxAdmissionTest {
         assertEquals(StateTaxCalculationStatus.UNSUPPORTED, result.calculationStatus());
         assertTrue(result.estimatedIncomeTax().isEmpty());
         assertTrue(result.unavailableReasons().contains(StateTaxUnavailableReason.MISSING_RETIREMENT_QUALIFICATION));
-        for (var code : List.of("WA", "CA", "NY", "CO", "NJ", "UNKNOWN")) {
-            assertThrows(IllegalArgumentException.class, () -> StateTaxJurisdiction.fromCode(code));
+        for (var code : List.of("WA", "CA", "NY", "CO", "NJ")) {
+            var residence = StateTaxJurisdiction.fromCode(code);
+            assertFalse(residence.productionAdmitted());
+            assertThrows(IllegalArgumentException.class, () -> new ProductionStateTaxService()
+                    .calculate(request(residence, 2026, income("Pension"))));
         }
+        assertThrows(IllegalArgumentException.class, () -> StateTaxJurisdiction.fromCode("UNKNOWN"));
         assertEquals(21, StateTaxJurisdiction.productionChoices().size());
     }
 }

@@ -31,11 +31,29 @@ public final class ApplicationSettingsService implements AutoCloseable {
 
     public ApplicationSettings snapshot() { return committed.copy(); }
 
+    public record TaxPreference(boolean enabled, long revision) { }
+
+    private long taxPreferenceRevision;
+
+    public TaxPreference taxPreference() {
+        synchronized (writeLock) {
+            return new TaxPreference(committed.isStateLocalIncomeTaxesEnabled(), taxPreferenceRevision);
+        }
+    }
+
+    /** Publish a completed run atomically against a committed preference change. */
+    public <T> T ifTaxPreferenceMatches(TaxPreference captured, Supplier<T> publish, Supplier<T> obsolete) {
+        synchronized (writeLock) {
+            return captured.equals(taxPreference()) ? publish.get() : obsolete.get();
+        }
+    }
+
     private void update(Consumer<ApplicationSettings> change) {
         synchronized (writeLock) {
             var next = committed.copy();
             change.accept(next);
             repository.save(next);
+            if (next.isStateLocalIncomeTaxesEnabled() != committed.isStateLocalIncomeTaxesEnabled()) taxPreferenceRevision++;
             committed = next;
         }
     }
@@ -68,18 +86,25 @@ public final class ApplicationSettingsService implements AutoCloseable {
 
     public CompletionStage<Void> savePreferences(ApplicationTheme theme, String directory,
             String exportDirectory, boolean resetIntroductions) {
-        return savePreferences(theme, directory, exportDirectory, resetIntroductions, java.util.Optional.empty());
+        return savePreferences(theme, directory, exportDirectory, resetIntroductions, java.util.Optional.empty(), null);
     }
 
     public CompletionStage<Void> savePreferences(ApplicationTheme theme, String directory,
             String exportDirectory, boolean resetIntroductions,
             com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode calculationMode) {
-        return savePreferences(theme,directory,exportDirectory,resetIntroductions,java.util.Optional.of(Objects.requireNonNull(calculationMode)));
+        return savePreferences(theme,directory,exportDirectory,resetIntroductions,java.util.Optional.of(Objects.requireNonNull(calculationMode)), null);
+    }
+
+    public CompletionStage<Void> savePreferences(ApplicationTheme theme, String directory, String exportDirectory,
+            boolean resetIntroductions, com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode calculationMode,
+            boolean stateLocalIncomeTaxesEnabled) {
+        return savePreferences(theme, directory, exportDirectory, resetIntroductions,
+                java.util.Optional.of(Objects.requireNonNull(calculationMode)), stateLocalIncomeTaxesEnabled);
     }
 
     private CompletionStage<Void> savePreferences(ApplicationTheme theme, String directory,
             String exportDirectory, boolean resetIntroductions,
-            java.util.Optional<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode) {
+            java.util.Optional<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode, Boolean stateLocalIncomeTaxesEnabled) {
         Objects.requireNonNull(theme);
         var previous = snapshot();
         return background(() -> {
@@ -97,6 +122,7 @@ public final class ApplicationSettingsService implements AutoCloseable {
             update(next -> {
                 next.setTheme(theme);
                 calculationMode.ifPresent(next::setDefaultFinancialCalculationMode);
+                if (stateLocalIncomeTaxesEnabled != null) next.setStateLocalIncomeTaxesEnabled(stateLocalIncomeTaxesEnabled);
                 next.setDefaultPlanDirectory(paths[0]);
                 next.setDefaultExportDirectory(paths[1]);
                 if (resetIntroductions) next.setSuppressedAnalyzerIntroductions(java.util.Set.of());

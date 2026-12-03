@@ -22,7 +22,13 @@ public enum StateTaxJurisdiction {
     OK("Oklahoma"),
     MS("Mississippi"),
     AL("Alabama"),
-    AR("Arkansas");
+    AR("Arkansas"),
+    CA("California"), CO("Colorado"), CT("Connecticut"), DE("Delaware"),
+    HI("Hawaii"), ID("Idaho"), IN("Indiana"), KS("Kansas"), LA("Louisiana"),
+    ME("Maine"), MD("Maryland"), MA("Massachusetts"), MN("Minnesota"), MO("Missouri"),
+    MT("Montana"), NE("Nebraska"), NJ("New Jersey"), NM("New Mexico"), NY("New York"),
+    ND("North Dakota"), OH("Ohio"), OR("Oregon"), RI("Rhode Island"), SC("South Carolina"),
+    UT("Utah"), VT("Vermont"), WA("Washington"), WV("West Virginia"), WI("Wisconsin");
 
     private static final java.util.List<StateTaxJurisdiction> PRODUCTION_CHOICES = java.util.List.of(
             MI, FL, IL, PA, AK, NV, NH, SD, TN, TX, WY, IA, AZ, NC, KY, GA, VA, OK, MS, AL, AR);

@@ -43,6 +43,11 @@ class ProductionExhaustiveInterningTest {
     void optimizedPayloadPreservesActualStateAccountAndAttributionGraphs(StateTaxJurisdiction state) throws Exception {
         var plan = state == StateTaxJurisdiction.PA || state == StateTaxJurisdiction.IA
                 ? PennsylvaniaProductionProjectionTest.plan(true, state) : FloridaProductionProjectionTest.plan(true, state);
+        if (!state.productionAdmitted()) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> new IntegratedSocialSecurityStrategyEvaluator().evaluateCurrentStrategy(plan));
+            return;
+        }
         if (state == StateTaxJurisdiction.AL) {
             // Supply a supported synthetic pension and keep the receipt in the interning graph.
             plan.getHousehold().members().forEach(person -> person.getIncomeSources().stream()
