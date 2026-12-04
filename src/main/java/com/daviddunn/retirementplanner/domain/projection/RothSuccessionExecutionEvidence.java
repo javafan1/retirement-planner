@@ -20,6 +20,7 @@ public record RothSuccessionExecutionEvidence(String traditionalPolicy, List<Own
     }
 
     public String policy() {
+        if (ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(traditionalPolicy)) return traditionalPolicy;
         return FederalRetirementIntegration.POLICY.equals(traditionalPolicy) ? FEDERAL_IRA_POLICY : POLICY;
     }
 

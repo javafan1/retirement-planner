@@ -211,9 +211,16 @@ class SpousalProjectionDesktopProvenanceTest {
                                 LocalDate.of(1940, 1, 1), LocalDate.of(2025, 1, 1), BeneficiaryRelationship.CHILD)));
                 detail = "An inherited opening account requires separate federal distribution treatment.";
             } else if (input.equals("employer")) {
-                plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
-                        "Synthetic employer Roth", AccountOwnership.SPOUSE, new java.math.BigDecimal("10000")));
-                detail = "The original Traditional IRA foundation does not cover Roth 401(k).";
+                var portfolio = plan.getAccountPortfolio();
+                var source = new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+                        "Synthetic employer Roth", AccountOwnership.PRIMARY, new java.math.BigDecimal("10000"));
+                var destination = new com.daviddunn.retirementplanner.domain.financial.RothIRA(
+                        "Synthetic survivor Roth", AccountOwnership.SPOUSE, java.math.BigDecimal.ZERO);
+                portfolio.addAccount(source);
+                portfolio.addAccount(destination);
+                com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage.confirm(
+                        portfolio, source, LocalDate.of(2031, 1, 1), AccountOwnership.SPOUSE, destination);
+                detail = "Confirm the Roth 401(k) rollover for the current modeled death and receiving Roth IRA.";
             } else {
                 var strategy = com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.valueOf(input);
                 plan.setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
@@ -223,7 +230,7 @@ class SpousalProjectionDesktopProvenanceTest {
                         strategy,
                         com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ANNUAL,
                         input.equals("CUSTOM_TAXABLE_INCOME_TARGET") ? java.math.BigDecimal.valueOf(40000) : null));
-                detail = "Apply an explicit version-1 Roth conversion schedule";
+                detail = "Roth conversions are enabled, but the applied configuration does not contain a supported version-1 schedule.";
             }
             controller.markModified();
             var direct = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -257,7 +264,8 @@ class SpousalProjectionDesktopProvenanceTest {
                 var dialog = (javafx.stage.Stage) message.getScene().getWindow();
                 assertSame(stage, dialog.getOwner());
                 assertEquals(javafx.stage.Modality.WINDOW_MODAL, dialog.getModality());
-                assertEquals("Projection Could Not Be Calculated", dialog.getTitle());
+                assertEquals(input.equals("opening") || input.equals("employer")
+                        ? "Projection Could Not Be Calculated" : "Roth Conversion Schedule Required", dialog.getTitle());
                 var label = (Label) field(summary, "projectionRangeLabel");
                 assertTrue(label.getText().startsWith("Retained projection"));
                 assertTrue(label.getText().contains("Residence: Michigan"));
@@ -358,9 +366,109 @@ class SpousalProjectionDesktopProvenanceTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void federalRothDestinationRequiresConsentAndAppearsInAccounts(
+            boolean primaryDies, boolean beneficiary, @TempDir Path directory) throws Exception {
+        var controller = controller(directory);
+        controller.getSettingsService().savePreferences(
+                com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get();
+        fx(() -> {
+            var window = new MainWindow(controller);
+            var root = window.createScene().getRoot();
+            createMarriedPlan(root, controller, StateTaxJurisdiction.MI, LocalDate.of(2027, 1, 1), 6, false,
+                    AccountType.TRADITIONAL_IRA);
+            chooseElection(window, root, beneficiary ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
+                    : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
+            var decedent = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+            var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+            var portfolio = controller.getCurrentPlan().getAccountPortfolio();
+            portfolio.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA)
+                    .toList().forEach(portfolio::removeAccount);
+            var source = new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+                    "Synthetic Roth employer", decedent, new java.math.BigDecimal("350000"));
+            portfolio.addAccount(source);
+            int originalCount = portfolio.getAccounts().size();
+            var summary = field(window, "resultsSummaryView");
+            setDeathDraft(summary, primaryDies, 2030);
+            respondToRothDestination(javafx.scene.control.ButtonBar.ButtonData.CANCEL_CLOSE);
+            ((Button) field(summary, "applyDeathButton")).fire();
+            assertEquals(originalCount, portfolio.getAccounts().size());
+            assertNull(source.getSpousalRothRolloverAuthorization());
+
+            view(root, "view-results-summary").fire();
+            respondToRothDestination(javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+            ((Button) root.lookup("#recalculate-projection")).fire();
+            assertEquals(originalCount + 1, portfolio.getAccounts().size());
+            var ira = portfolio.getAccounts().getLast();
+            assertEquals(AccountType.ROTH_IRA, ira.getType());
+            assertEquals(survivor, ira.getOwnership());
+            assertEquals(0, ira.getCurrentBalance().signum());
+            var accounts = (com.daviddunn.retirementplanner.ui.views.AccountsView) field(window, "accountsView");
+            assertTrue(accounts.getTable().getItems().contains(ira));
+            var linked = source.getSpousalRothRolloverAuthorization();
+            assertEquals(2, linked.version());
+            ((Button) root.lookup("#recalculate-projection")).fire();
+            assertEquals(originalCount + 1, portfolio.getAccounts().size());
+            assertSame(linked, source.getSpousalRothRolloverAuthorization());
+            assertEquals(19, controller.getAcceptedProjectionSnapshot().annual().schemaVersion());
+
+            var plan = controller.getCurrentPlan();
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            var legacy = new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
+                    true, 2031, new java.math.BigDecimal("5000"),
+                    com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule.NEVER,
+                    com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.FIXED_AMOUNT,
+                    com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ONE_TIME, null);
+            plan.setRothConversionRequest(legacy);
+            controller.markModified();
+            controller.invalidateProjection();
+            view(root, "view-roth-conversions").fire();
+            var editor = (com.daviddunn.retirementplanner.ui.views.RothConversionView) field(window, "rothConversionView");
+            editor.load(plan);
+            var enabled = (CheckBox) field(editor, "enabledCheckBox");
+            var apply = (Button) field(editor, "applyButton");
+            enabled.setSelected(false);
+            assertSame(legacy, plan.getRothConversionRequest());
+            var draftRefusal = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                    controller::getCurrentProjection);
+            assertEquals("ROTH_CONVERSION_SCHEDULE_REQUIRED", draftRefusal.reason().name());
+            assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+
+            apply.fire();
+            assertFalse(plan.getRothConversionRequest().isEnabled());
+            var disabled = controller.getAcceptedProjectionSnapshot();
+            assertNotEquals(accepted.id(), disabled.id());
+            assertEquals(0, disabled.annual().years().stream().map(row -> row.roth())
+                    .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add).signum());
+            assertEquals(1, disabled.annual().rothSuccession().transfers().size());
+
+            respondToRothDestination(javafx.scene.control.ButtonBar.ButtonData.OK_DONE);
+            enabled.setSelected(true);
+            apply.fire();
+            assertTrue(plan.getRothConversionRequest().isEnabled());
+            assertNull(plan.getRothConversionRequest().getScheduling());
+            assertEquals(disabled.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertTrue(((Label) field(window, "statusLabel")).getText().contains("supported version-1 schedule"));
+        });
+    }
+
+    private static void respondToRothDestination(javafx.scene.control.ButtonBar.ButtonData action) {
+        javafx.application.Platform.runLater(() -> javafx.stage.Window.getWindows().stream()
+                .filter(javafx.stage.Window::isShowing)
+                .map(window -> window.getScene().getRoot())
+                .filter(javafx.scene.control.DialogPane.class::isInstance)
+                .map(javafx.scene.control.DialogPane.class::cast)
+                .filter(pane -> pane.getStyleClass().contains("roth-destination-confirmation"))
+                .findFirst().ifPresent(pane -> pane.getButtonTypes().stream()
+                        .filter(button -> button.getButtonData() == action).findFirst()
+                        .ifPresent(button -> ((Button) pane.lookupButton(button)).fire())));
+    }
+
+    @ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
             "true,TRADITIONAL_IRA", "false,TRADITIONAL_IRA", "true,ROLLOVER_IRA", "false,ROLLOVER_IRA",
-            "true,TRADITIONAL_401K", "false,TRADITIONAL_401K"})
+            "true,TRADITIONAL_401K", "false,TRADITIONAL_401K", "true,TRADITIONAL_403B", "false,TRADITIONAL_403B"})
     @SuppressWarnings("unchecked")
     void federalOnlyVersionedScheduleCanBeAppliedFromTheDesktop(boolean primaryDies, AccountType primaryType,
             @TempDir Path directory) throws Exception {
@@ -373,6 +481,7 @@ class SpousalProjectionDesktopProvenanceTest {
         var policy = switch (primaryType) {
             case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY;
             case TRADITIONAL_401K -> ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY;
+            case TRADITIONAL_403B -> ProjectionEngine.FEDERAL_ONLY_403B_POLICY;
             default -> ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY;
         };
         fx(() -> {
@@ -400,8 +509,8 @@ class SpousalProjectionDesktopProvenanceTest {
             ((Button) root.lookup("#recalculate-projection")).fire();
             var owner = controller.getAcceptedProjectionSnapshot();
             assertTrue(owner.provenance().contains(policy));
-            if (primaryType == AccountType.TRADITIONAL_401K) {
-                assertEquals(17, owner.annual().schemaVersion());
+            if (primaryType == AccountType.TRADITIONAL_401K || primaryType == AccountType.TRADITIONAL_403B) {
+                assertEquals(primaryType == AccountType.TRADITIONAL_401K ? 17 : 18, owner.annual().schemaVersion());
                 assertTrue(owner.inheritancePlanningDisclosure().contains("virtual successor IRA"));
                 if (primaryDies) {
                     assertEquals(1, owner.annual().spousal401kRollovers().size());
@@ -486,19 +595,20 @@ class SpousalProjectionDesktopProvenanceTest {
                         () -> mapper.treeToValue(changed, CompleteProjectionSnapshot.class), field);
             }
         }
-        if (primaryType == AccountType.ROLLOVER_IRA) {
-            assertTrue(accepted.inheritancePlanningDisclosure().contains("Original rollover IRAs"));
+        if (primaryType == AccountType.ROLLOVER_IRA || primaryType == AccountType.TRADITIONAL_403B) {
+            assertTrue(accepted.inheritancePlanningDisclosure().contains(primaryType == AccountType.ROLLOVER_IRA
+                    ? "Original rollover IRAs" : "Traditional 403(b) federal-only assumptions"));
             for (String field : java.util.List.of("type", "owner")) {
                 var tampered = pristine.deepCopy();
                 var original = (com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
                         .stream(tampered.at("/annual/accounts").spliterator(), false)
-                        .filter(account -> account.path("type").asText().equals("ROLLOVER_IRA"))
+                        .filter(account -> account.path("type").asText().equals(primaryType.name()))
                         .findFirst().orElseThrow();
                 original.put(field, field.equals("type") ? "TRADITIONAL_IRA" : "SPOUSE");
                 assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
                         () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class), field);
             }
-            for (String field : java.util.List.of("rmd", "growth", "ending", "agi")) {
+            for (String field : java.util.List.of("rmd", "growth", "ending", "agi", "taxFunding", "federalTax")) {
                 var tampered = pristine.deepCopy();
                 ((com.fasterxml.jackson.databind.node.ObjectNode) tampered.at("/annual/years/3")).put(field, 1);
                 assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
@@ -570,7 +680,7 @@ class SpousalProjectionDesktopProvenanceTest {
                 fill(person(pane, "spouse"), "Synthetic", "Spouse", LocalDate.of(1966, 7, 8), MortalityCategory.MALE);
                 button(pane, "Next").fire();
                 CompleteWizardFixtures.account(pane, "Synthetic IRA", primaryType, AccountOwnership.PRIMARY, "100000");
-                if (primaryType == AccountType.TRADITIONAL_401K) {
+                if (primaryType == AccountType.TRADITIONAL_401K || primaryType == AccountType.TRADITIONAL_403B) {
                     CompleteWizardFixtures.account(pane, "Synthetic primary Traditional IRA",
                             AccountType.TRADITIONAL_IRA, AccountOwnership.PRIMARY, "100000");
                 }

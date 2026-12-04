@@ -171,7 +171,11 @@ Backlog
 | --- | --- |
 | FED-D3 | Audit prior functionality and certification first. Certify original Rollover IRA, Traditional 401(k), Traditional 403(b) and Roth 401(k) while preserving each family's RMD and distribution rules |
 | FED-D3B | Original Rollover IRA Basic/OFF survivor integration. Native Windows acceptance passed. See the [phase report](../PHASE-FED-D3B-ROLLOVER-IRA-FEDERAL-ONLY-INTEGRATION.md) |
-| FED-D3C | Traditional 401(k) Basic/OFF survivor integration with simplified employer-plan assumptions and no new inputs. Bounded automation passed, native Windows acceptance pending. See the [phase report](../PHASE-FED-D3C-TRADITIONAL-401K-FEDERAL-ONLY-INTEGRATION.md) |
+| FED-D3C | Traditional 401(k) Basic/OFF survivor integration with simplified employer-plan assumptions and no new inputs. Native Windows acceptance passed. See the [phase report](../PHASE-FED-D3C-TRADITIONAL-401K-FEDERAL-ONLY-INTEGRATION.md) |
+| FED-D3D | Traditional 403(b) Basic/OFF survivor profile with separate contract RMD payments and no new inputs. Bounded automation and native Windows acceptance passed. The [Schema 18 Save Fix](../PHASE-FED-D3D-SAVE-FIX.md) also passed native retest. See the [phase report](../PHASE-FED-D3D-TRADITIONAL-403B-FEDERAL-ONLY-INTEGRATION.md) |
+| FED-D3E | Roth 401(k) federal-only succession uses a user-confirmed persisted receiving Roth IRA and C5 linkage. Native Windows acceptance passed. [Phase report](../PHASE-FED-D3E-ROTH-401K-FEDERAL-ONLY-MODELED-DESTINATION.md) |
+| FED-D3E-A1 | Dedicated elective Roth schedule refusal and covered Traditional RMD checks in federal Roth succession. Native Windows acceptance passed. [Phase report](../PHASE-FED-D3E-A1-SCHEDULE-DIAGNOSTICS-AND-ROTH-ONLY-ADMISSION.md) |
+| FED-D3F | Combined Basic/OFF certification of the six supported original retirement families under either Traditional election. Native Windows acceptance pending. [Phase report](../PHASE-FED-D3F-SIX-FAMILY-INTEGRATION-CERTIFICATION.md) |
 | FED-D3C–F | Traditional 401(k), Traditional 403(b), Roth 401(k), then mixed employer/IRA federal certification. Each retains its own authority and replay gate |
 | FED-D4 | Opening inherited Traditional IRA |
 | FED-D5 | Brokerage, checking and savings individual and joint ownership and taxation |

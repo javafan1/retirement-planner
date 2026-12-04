@@ -1,0 +1,77 @@
+# FED-D3E — Roth 401(k) federal-only modeled destination
+
+## Original audit status and Git baseline
+
+Stopped at the reuse gate before production or test edits. The conversion destination service creates a persisted input account, and C5 requires that specific kind of existing account as part of affirmative rollover authority. Neither contract can express a projection-only receiving account that comes into existence at the rollover event.
+
+Local main and origin/main both pointed to `1acc33c7f8ed9bc8e787bfcf229679e20aa57f26`. The index was empty. The accepted D3D implementation and Save Fix remain in the working tree. The baseline had 22 modified tracked files including the known reuse-first AGENTS.md change and three untracked D3D reports. The user confirmed native acceptance including Save, Save As, reopening, frozen replay and both Swap directions. The backlog and two central policy documents now record the acceptance. [D3D report](PHASE-FED-D3D-TRADITIONAL-403B-FEDERAL-ONLY-INTEGRATION.md) · [Save Fix](PHASE-FED-D3D-SAVE-FIX.md)
+
+## Reuse audit and exact conflict
+
+| Capability | Existing implementation | Required extension |
+|---|---|---|
+| Conversion destination creation | `RothConversionDestinationService.apply` constructs a zero-balance owner-specific Roth IRA with a collision-safe name and adds it to the mutable input account portfolio. It is present from the opening projection and can persist through plan save. A stable display name does not establish a durable rollover linkage. | Event-time creation in projected state. The existing method would add a user-visible input account and make it eligible as an earlier conversion destination. Its account construction can be shared, but its lifecycle cannot be reused for this event. |
+| Existing Roth IRA destination | `SpousalRothRolloverLinkage.confirm` binds persisted source and receiving occurrences and their owner, date and linkage facts. `requireAuthorizedDestination` validates the first selected destination and the source-bound authorization. | Preserve the affirmative linkage path including wrong-owner, stale and ambiguous refusals. A modeled destination has no corresponding input occurrence for C5 to bind. A separate authority must establish which source can use it without synthesizing confirmation. |
+| C5 annual transfer | `RothEmployerSuccession.applyOpeningTransfers` invokes `SpousalRothOpeningTransfer.apply` at the following January transition. Transfer uses both input occurrences in the projected portfolio and debits and credits the same amount. C5 supplies existing exact annual growth allocation and tax-free Roth treatment. | Supply the new destination to the same debit and credit path after authorized activation. `ProjectedPortfolio.withBalance` updates an existing occurrence. The initial portfolio comes from the input portfolio. A narrow insertion at the event is missing. |
+| History and reporting | C5 Schema 14 records the two frozen occurrences and their authorization, date, amount and before/after balances. `RetainedProjectionSnapshot` refuses Roth transfers under the current federal-only contracts. Its ownership reporting validates one-to-one cardinality among frozen input positions, retained accounts and first-year balances. | A separate frozen identity must validate the modeled occurrence absent from the input plan and earlier years, reconstruct it during replay and distinguish it in ledger and exports. Relaxing the old checks globally would weaken existing contracts. |
+| Disk persistence | The production repository already performs snapshot codec round trips and atomic save. Schema 18's accepted decoder correction shows why disk coverage matters for each new event. | Verify the new policy and event through the existing codec, repository and controller. The current codec is certified only for existing contracts. |
+
+Existing C5 tests cover linked transfers, stale evidence, growth, tax treatment, immutable replay and older schema compatibility. Its independent examples include a $50,000 rollover plus a distinct $20,000 taxable conversion into a $40,000 existing Roth IRA and a separate 5% growth calculation yielding $94,500 from $90,000. Those examples establish reusable calculations for existing receiving accounts. [C5 certification](PHASE-R4-D5C5-ROTH-HISTORICAL-PERSISTENCE-AND-CERTIFICATION.md)
+
+## Superseded audit options
+
+Approve a Roth-only projection occurrence extension and a separately versioned authority for the automatic case. The authority should derive from the approved Basic/OFF planning policy and frozen source, owner, death and transfer date. It should preserve a valid explicit C5 linkage and refuse a contradictory explicit linkage. One deterministic destination per survivor and effective rollover event would be derived at activation. Existing C5 debit and credit, growth and tax rules would be reused, with history and reporting validating derived occurrences separately from input positions. This requires no new user inputs.
+
+An existing-linked-only subphase is possible with separate approval. It would address Basic/OFF admission and history for valid existing destinations while leaving the mandatory automatic destination profile pending. Inserting a zero-balance placeholder before calculation would change the plan inventory and pre-event eligibility. Synthesizing a C5 affirmation would blur a frozen user confirmation with a policy assumption.
+
+## Verification and certification still due
+
+The focused reuse audit passed 32 existing tests with zero skips, failures or errors, using Java 25, IntelliJ bundled offline Maven and the project-local Maven repository. The selection included `RothConversionDestinationServiceTest`, `SpousalRothRolloverLinkageTest`, `RothEmployerSuccessionExecutionTest`, `RothSuccessionHistoryTest` and `RothSuccessionGrowthTest`. Log `target/fed-d3e-reuse-audit.log`. Selector SHA-256 before and after the focused run was `57773544BAF77622609B4D2700D64E4DA8E3252B4637DD27CA50C616D05EAAD9`. The bounded suite was not rerun at this preimplementation gate. The prior accepted baseline is 6,174 passed with 35 skipped.
+
+- Certify both deaths and both Traditional elections, existing and modeled destinations, surviving-only employer exposure and the mixed families. Verify $350,000 moves once into an absent destination and $350,000 plus an existing $100,000 produces $450,000. Check growth, later tax-free spending, Medicare, estate, zero Roth owner RMD and unchanged Traditional conversion cutoffs. Verify that multiple sources either reuse one destination under independently certified authority or refuse.
+- Certify frozen replay and mismatches in source, owner, authorization, date, modeled identity, amounts, growth and policy. Prove earlier schemas refuse unsupported events. Compare full graphs over all 50 states with adapters disabled, and run enabled-state and unchanged bounded regressions.
+- Native Windows acceptance remains pending implementation. Use synthetic plans with and without destinations. Check MI, FL and AR, both deaths and elections, ledger and qualified spending, then Save As, close and reopen, overwrite with adjacent backup, reopen again, Swap both ways, PDF and CSV. Check invalid linkage preserves the last-success UUID and failed serialization preserves prior primary and backup. Smoke-test an existing enabled-state plan.
+
+## Modeling Policy Documentation Impact
+
+D3D acceptance reconciliation is complete. The approved D3E policy still needs an implementation and history contract. At that point document modeled activation and identity, asset conservation, the distinction between explicit linkage and policy-based modeled authority, and the qualified Roth and unsupported beneficiary boundaries. FED-D3F remains deferred.
+
+No private plans were accessed. The audit added only this report and narrow acceptance updates to the three canonical documents. Whitespace verification passed, and no Git staging or history operations were performed.
+
+## Revised architecture approval
+
+The user superseded the projection-only proposal. The receiving IRA will be a persisted zero-balance input account created with consent through the existing Roth destination dialog and naming logic.
+
+- Direct reuse covers the C5 following-January transfer, projected balances, ownership and distribution restrictions, tax and growth treatment, persisted input inventory and independent replay comparison.
+- Narrow extensions cover shared destination construction, the existing dialog, federal admission and the retained schema. Existing explicit C5 evidence stays bound to the first destination and keeps its original meaning.
+- The missing capability is source-bound modeled plan permission. It will use a distinct authorization version with the explicit confirmation flags unset, admitted only in the federal-only route. No new account manager, production class or tax calculation is required.
+
+## Revised implementation
+
+The revised implementation started from the same local main and origin/main checkpoint recorded in the audit. The index was empty, the prior D3D changes and four untracked reports were still present, and no predecessor work was removed.
+
+- `RothConversionDestinationService` shares the zero-balance constructor and collision-safe modeled naming between conversion and rollover setup. `MainWindow` uses the existing `RothDestinationCreationDialog` before adding a missing receiving account, refreshes Accounts after consent, and leaves the portfolio untouched on cancellation. The source binding and subsequent Apply are idempotent.
+- `SpousalRothRolloverLinkage` preserves explicit C5 authorization and revalidates the original source, survivor, first destination, opening RMD evidence and unique linkage IDs. Federal-only assumption evidence uses authorization version 2 with all explicit-confirmation flags unset. State-enabled C5 continues requiring version 1. Ambiguous destinations with no linkage require explicit selection through the existing linkage workflow. Stale linkage refuses even if another destination exists.
+- `FederalRetirementDecision`, `ProjectionEngine` and `SpousalIraRmdPolicy` admit supported original Roth employer arrangements in Basic/OFF, including a surviving-owner employer Roth account alongside certified Traditional succession. In a Roth-only case there is no Traditional beneficiary minimum. Existing C5 source restriction, following-January transfer and growth serve both elections and either modeled first death. The engine preserves the Roth IRA opening principal and credits exactly the amount removed from the employer account. The modeled policy records neither a distribution receipt nor a taxable conversion.
+- `RothEmployerSuccession`, `SpousalRothOpeningTransfer` and `RothSuccessionExecutionEvidence` carry the federal-only authority through the existing calculation and retained evidence. Schema 19 uses `FEDERAL-ONLY-ROTH-401K-SUCCESSION-V1`. `RetainedProjectionSnapshot` and `CompleteProjectionSnapshot` validate the policy and compare independently replayed frozen inputs, transfers and full annual financials. The original account inventory and cardinality rules are reused. The existing ledger and PDF disclosure show original and receiving accounts, effective date and tax-free amount. The CSV exports the replayed annual financials.
+
+### Modeling Policy Documentation Impact
+
+The central modeling guide, DOC-1 reconciliation and backlog record the revised persisted destination, consent, explicit versus assumed authority, qualified Roth treatment and policy scope. Modeled accounts use the existing Accounts naming convention. A persisted marker records new modeled destinations and survives compatible same-owner account edits. Older accounts with the established modeled display name can still be reused without rewriting their saved inputs. No projection-only account identity, account-activation contract or generalized lifecycle framework was added. FED-D3F remains deferred.
+
+### Native Windows acceptance checklist
+
+1. In Basic/OFF create a synthetic married plan with a $350,000 original Roth 401(k), no survivor Roth IRA and zero return. Apply a supported first death. Cancel the dialog and confirm no account creation or rollover and retention of any prior accepted result. Recalculate and create the account. Verify the correct survivor, $0 opening balance and one visible modeled account after repeated Apply.
+2. Run both death directions and both Traditional elections. Verify following-January source debit and destination credit of $350,000, no owner Roth RMD, and no taxable rollover amount. Repeat with an existing $100,000 Roth IRA and verify $450,000. Check source and destination on the ledger and verify that a preexisting eligible conversion stays separately taxable.
+3. Switch MI, FL and AR with state taxes off. Compare funding, federal tax, Medicare, investment and estate results. Exercise Save As, close/open, overwrite, the adjacent backup, frozen History and Swap in both directions. Export PDF and CSV and compare the restored results.
+4. Verify actionable refusal for stale or ambiguous destination evidence. Smoke-test an existing explicitly authorized C5 plan with state taxes enabled. Keep FED-D3F deferred until native acceptance.
+
+### Revised verification
+
+The final focused run passed 236 tests without failures, errors or skips. It includes the modeled and existing destination cases, both election and death-direction oracles, the $20,000 conversion followed by the $350,000 rollover, and a 5% growth oracle with exact equality between source closing principal and transfer amount. Three financial graphs matched across all 50 production residences, including Florida, Michigan, Arkansas, Alabama and California. The federal-only tests verify zero state tax and no adapter or Arkansas validation result.
+
+The JavaFX test declined creation and then accepted it on Recalculate, verified the survivor-owned $0 account in Accounts, and verified linkage and account count on a repeated calculation. Earlier refusal tests that used all Roth employer accounts as a negative control now cover stale source-bound authorization or confirm that a survivor-only Roth employer account leaves Traditional RMD unchanged. No prior financial golden was changed.
+
+Production persistence tests cover Save As before the modeled transfer is calculated, opening with a fresh controller, overwriting with frozen Schema 19 history, reopening, both Swap directions with an intervening save, PDF and CSV exports, and byte-for-byte preservation of the primary and backup on a serialization failure. Mutation controls reject altered amounts, transfer date, source and destination balances, recipient authority, and pasting transfer evidence into Schemas 16, 17 or 18. The $0 opening balance and modeled marker survive reopening.
+
+The focused log is `target/fed-d3e-final-focused.log`. Tests use synthetic data and temporary repositories. The Git index is empty. No private plans were read. `git diff --check` passed. The unchanged bounded regression passed 6,186 tests with 35 skipped, zero failures and zero errors (6,221 total), Maven exit 0. The selector SHA-256 matched `57773544BAF77622609B4D2700D64E4DA8E3252B4637DD27CA50C616D05EAAD9` before and after the run. The bounded log is `target/fed-d3e-final-bounded.log`. These results include the prior enabled-state controls. FED-D3E is ready for native Windows acceptance.

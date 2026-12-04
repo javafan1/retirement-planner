@@ -313,7 +313,7 @@ public final class RetirementOwnershipResolver {
         }
         boolean retainedEmployer = (beneficiary || deathYearPolicy && deathView.deathDate(account.owner())
                 .filter(date -> date.getYear() == year.getValue()).isPresent())
-                && account.type() == AccountType.TRADITIONAL_401K;
+                && (account.type() == AccountType.TRADITIONAL_401K || account.type() == AccountType.TRADITIONAL_403B);
         boolean originalIra = account.type() == AccountType.TRADITIONAL_IRA
                 || account.type() == AccountType.ROLLOVER_IRA && verifiedOriginalRollover;
         if ((!retainedEmployer && !originalIra)

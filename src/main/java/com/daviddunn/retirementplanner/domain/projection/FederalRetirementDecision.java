@@ -19,7 +19,7 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
     }
 
     static FederalRetirementDecision assess(RetirementPlan plan, RmdRules rules, boolean mixedIrasAllowed,
-            boolean originalRolloverFamily, boolean employerProfile) {
+            boolean originalRolloverFamily, boolean employerProfile, boolean contractProfile, boolean rothEmployerProfile) {
         var assumptions = plan.getPlanningAssumptions();
         int opening = assumptions.getProjectionStartDate().getYear();
         try {
@@ -51,10 +51,13 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
             return refused(year, Status.FEDERAL_EVIDENCE_REQUIRED, Reason.FEDERAL_EVIDENCE_REQUIRED,
                     "Review the spousal inheritance election.");
         }
+        boolean rothEmployer = rothEmployerProfile && inventory.stream().anyMatch(account -> account.getType() == AccountType.ROTH_401K);
         var otherFamily = inventory.stream().filter(account -> account.getType().requiresIndividualOwnership()
                 && account.getType() != AccountType.TRADITIONAL_IRA
                 && !(originalRolloverFamily && account.getType() == AccountType.ROLLOVER_IRA)
                 && !(employerProfile && account.getType() == AccountType.TRADITIONAL_401K)
+                && !(contractProfile && account.getType() == AccountType.TRADITIONAL_403B)
+                && !(rothEmployer && account.getType() == AccountType.ROTH_401K)
                 && !(mixedIrasAllowed && account.getType() == AccountType.ROTH_IRA)).findFirst();
         if (otherFamily.isPresent()) {
             return refused(year, Status.FEDERAL_COMPOSITION_UNSUPPORTED, Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
@@ -62,8 +65,8 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
         }
         boolean deathYear = ProjectionEngine.modeledIraDeathYear(plan);
         try {
-            SpousalIraRmdPolicy.federalTraditionalIra(plan, rules, selection.treatment(), deathYear, mixedIrasAllowed,
-                    originalRolloverFamily, employerProfile);
+            SpousalIraRmdPolicy.federalTraditionalIra(plan, rules, selection.treatment(), deathYear, mixedIrasAllowed || rothEmployer,
+                    originalRolloverFamily, employerProfile, contractProfile);
         } catch (SpousalIraRmdUnavailable invalid) {
             var status = switch (invalid.reason()) {
                 case UNRESOLVED_MANDATORY_DISTRIBUTION, INCOMPATIBLE_ACCOUNT_HISTORY, MISSING_OR_DUPLICATE_SOURCE ->

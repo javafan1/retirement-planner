@@ -254,6 +254,7 @@ public class ResultsSummaryView extends BorderPane {
             createProjectionPdfWorkflow();
 
     private Projection currentProjection;
+    private com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot displayedSnapshot;
 
     private VBox baselineComparisonBox;
     private final VBox comparisonModeNotice = new VBox(6);
@@ -2581,6 +2582,8 @@ public class ResultsSummaryView extends BorderPane {
                 : "A completed projection is required to view yearly details."));
         exportButton.setTooltip(new Tooltip(projectionAvailable ? "Export the completed projection." : "A completed projection is required to export results."));
         currentProjection = projection;
+        displayedSnapshot = projection != null && projection == controller.peekCurrentProjection()
+                && plan == controller.getCurrentPlan() ? controller.getAcceptedProjectionSnapshot() : null;
         String inheritanceDisclosure = frozenInheritanceDisclosure(projection);
         if (inheritanceDisclosure.isEmpty() && couple
                 && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
@@ -3575,29 +3578,36 @@ public class ResultsSummaryView extends BorderPane {
                         : getScene().getWindow();
         RetirementPlan selectedPlan = currentPlan;
         Projection selectedProjection = currentProjection;
+        var selectedSnapshot = displayedSnapshot;
         AtomicReference<Projection> capturedProjection = new AtomicReference<>();
         projectionPdfWorkflow.start(new PdfExportWorkflowCoordinator.Request<>(
                 window,
                 "RetirementProjection.pdf",
                 () -> currentPlan == selectedPlan && currentProjection == selectedProjection
-                        && selectedPlan == controller.getCurrentPlan()
+                        && displayedSnapshot == selectedSnapshot && selectedPlan == controller.getCurrentPlan()
                         && selectedProjection != null && !selectedProjection.isEmpty(),
                 () -> {
                     // Freeze all renderer inputs before dispatching background PDF I/O.
-                    var original = controller.getAcceptedProjectionSnapshot();
-                    capturedProjection.set(selectedProjection);
-                    if (original != null && original.arkansasHistory() && selectedProjection == controller.peekCurrentProjection()) {
-                        return new ProjectionPdfExportCapture(null, null, List.of(), null, original.annual(),
-                                isLiveArkansasEstimate(selectedProjection), original.inheritancePlanningDisclosure());
+                    if (selectedSnapshot != null && selectedSnapshot.arkansasHistory()) {
+                        capturedProjection.set(selectedProjection);
+                        return new ProjectionPdfExportCapture(null, null, List.of(), null, selectedSnapshot.annual(),
+                                isLiveArkansasEstimate(selectedProjection), selectedSnapshot.inheritancePlanningDisclosure());
                     }
-                    boolean appliedIra = original != null && original.spousalIraRmdApplied()
-                            && selectedProjection == controller.peekCurrentProjection();
-                    RetirementPlan isolatedPlan = appliedIra ? original.restoreExecutionPlan()
-                            : new RetirementPlanScenarioCopyService().copy(selectedPlan);
-                    Projection isolatedProjection = appliedIra ? original.restoreProjection()
-                            : RetainedProjectionSnapshot.capture(selectedProjection).restoreProjection();
-                    return new ProjectionPdfExportCapture(isolatedPlan, isolatedProjection,
-                            List.copyOf(nonInvestableAssetProjections), prepareProjectionPdfReport(), null, false, "");
+                    if (selectedProjection.getFirstYear().stateLocalTaxesDisabled()
+                            && (selectedSnapshot == null || !selectedSnapshot.federalOnly())) {
+                        throw new IllegalStateException("The displayed federal-only result has no matching accepted projection record. "
+                                + "Select the saved result again or recalculate the current plan, then try again.");
+                    }
+                    var report = prepareProjectionPdfReport();
+                    var capture = selectedSnapshot != null
+                            ? new ProjectionPdfExportCapture(selectedSnapshot.restoreExecutionPlan(),
+                                    selectedSnapshot.restoreProjection(), selectedSnapshot.restoreNonInvestable(),
+                                    report, null, false, "")
+                            : new ProjectionPdfExportCapture(new RetirementPlanScenarioCopyService().copy(selectedPlan),
+                                    RetainedProjectionSnapshot.capture(selectedProjection).restoreProjection(),
+                                    List.copyOf(nonInvestableAssetProjections), report, null, false, "");
+                    capturedProjection.set(selectedProjection);
+                    return capture;
                 },
                 (capture, destination) -> {
                     if (capture.arkansas() != null) {
@@ -3619,15 +3629,7 @@ public class ResultsSummaryView extends BorderPane {
                         showInformation("Projection exported successfully.", path.toString());
                     }
                 },
-                failure -> {
-                    failure.cause().printStackTrace();
-                    if (failure.retainedPreview() != null) {
-                        com.daviddunn.retirementplanner.ui.pdf.PdfExportDialogs.showFailure(window, failure);
-                    } else {
-                        showError("The projection could not be exported: "
-                                + (failure.cause() == null ? "Unknown error." : failure.cause().getMessage()));
-                    }
-                },
+                failure -> com.daviddunn.retirementplanner.ui.pdf.PdfExportDialogs.showFailure(window, failure),
                 busy -> {
                     exportButton.setDisable(busy || currentProjection == null || currentProjection.isEmpty());
                     exportButton.setGraphic(busy ? projectionPdfProgress : null);
@@ -3640,9 +3642,8 @@ public class ResultsSummaryView extends BorderPane {
             RetainedProjectionSnapshot arkansas, boolean currentArkansas, String inheritanceDisclosure) { }
 
     private String frozenInheritanceDisclosure(Projection projection) {
-        var accepted = controller.getAcceptedProjectionSnapshot();
-        return accepted != null && projection != null && projection == controller.peekCurrentProjection()
-                ? accepted.inheritancePlanningDisclosure() : "";
+        return displayedSnapshot != null && projection == currentProjection
+                ? displayedSnapshot.inheritancePlanningDisclosure() : "";
     }
 
     private boolean isLiveArkansasEstimate(Projection projection) {

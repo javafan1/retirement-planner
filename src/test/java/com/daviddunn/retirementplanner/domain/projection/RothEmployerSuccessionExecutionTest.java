@@ -19,6 +19,75 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RothEmployerSuccessionExecutionTest {
     @ParameterizedTest
+    @CsvSource({"0,350000,370000", "0.05,367500,406875"})
+    void federalRolloverAddsToEarlierModeledConversionAndAppliesGrowthOnce(
+            String rate, String transferred, String closing) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "0", "0", 1980, 1981);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().forEach(accounts::removeAccount);
+        var assumptions = plan.getPlanningAssumptions();
+        var old = assumptions.getEconomicAssumptions();
+        plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+                new com.daviddunn.retirementplanner.domain.model.EconomicAssumptions(new BigDecimal(rate), null,
+                        old.getGeneralInflationRate(), old.getHealthcareInflationRate(), old.getSocialSecurityColaRate(),
+                        null, null, old.getSpousalInheritance())));
+        accounts.addAccount(new Roth401K("Roth employer", AccountOwnership.PRIMARY, new BigDecimal("350000")));
+        accounts.addAccount(new com.daviddunn.retirementplanner.domain.financial.TraditionalIRA(
+                "Survivor pretax", AccountOwnership.SPOUSE, new BigDecimal("25000")));
+        accounts.addAccount(new com.daviddunn.retirementplanner.domain.financial.CheckingAccount(
+                "Reserve", AccountOwnership.JOINT, new BigDecimal("10000")));
+        var request = new RothConversionRequest(true, 2040, new BigDecimal("20000"), null,
+                RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
+                new RothConversionRequest.Scheduling(1, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR));
+        var setup = new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService();
+        setup.apply(plan, request);
+        var receiving = accounts.getAccounts().getLast();
+        assertTrue(setup.ownersRequiringRolloverDestination(plan).isEmpty());
+        assertTrue(setup.applyRolloverDestinations(plan));
+        assertSame(receiving, accounts.getAccounts().getLast());
+
+        var result = assertInstanceOf(ProjectionExecutionResult.Completed.class, new ProjectionEngine().projectFederalOnly(plan));
+        money("20000", result.completedYears().getFirst().getAdjustedGrossIncome());
+        money("20000", result.completedYears().getFirst().getEndingAccountSnapshots().getLast().getEndingBalance());
+        var transfer = result.rothSuccession().transfers().getFirst();
+        money(transferred, transfer.amount().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertEquals(0, transfer.amount().compareTo(result.completedYears().getFirst()
+                .getEndingAccountSnapshots().getFirst().getEndingBalance()));
+        money("20000", transfer.destinationOpeningPrincipal());
+        var year = result.completedYears().getLast();
+        money("0", year.getAdjustedGrossIncome());
+        money("0", year.getRothConversion());
+        money(closing, year.getEndingAccountSnapshots().getLast().getEndingBalance()
+                .setScale(2, java.math.RoundingMode.HALF_UP));
+        money("0", year.getEndingAccountSnapshots().getFirst().getEndingBalance());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void federalModeledDestinationConservesPrincipal(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "0", "0", 1980, 1981);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().forEach(accounts::removeAccount);
+        var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var source = new Roth401K("Roth employer", deceased, new BigDecimal("350000"));
+        accounts.addAccount(source);
+        var service = new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService();
+        assertEquals(java.util.List.of(survivor), service.ownersRequiringRolloverDestination(plan));
+        service.applyRolloverDestinations(plan);
+        service.applyRolloverDestinations(plan);
+        assertEquals(2, accounts.getAccounts().size());
+        var destination = SpousalRothRolloverLinkage.firstDestination(accounts, survivor);
+        money("0", destination.getCurrentBalance());
+        var result = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                new ProjectionEngine().projectFederalOnly(plan));
+        money("350000", result.rothSuccession().transfers().getFirst().amount());
+        money("350000", result.completedYears().get(1).getEndingAccountSnapshots().getLast().getEndingBalance());
+        money("0", result.completedYears().get(1).getAdjustedGrossIncome());
+        money("0", result.completedYears().get(1).getRequiredMinimumDistribution());
+    }
+
+    @ParameterizedTest
     @CsvSource({"true,true", "true,false", "false,true", "false,false"})
     void transfersOnceAtTheFollowingOpening(boolean primaryDies, boolean beneficiary) {
         var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "0", "0", 1980, 1981);

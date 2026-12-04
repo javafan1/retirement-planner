@@ -25,10 +25,13 @@ public final class RetirementOwnershipDisposition {
         ORIGINAL_OWNER,
         MODELED_SPOUSAL_DEATH_YEAR_IRA_V1,
         MODELED_SPOUSAL_DEATH_YEAR_401K_V1,
+        MODELED_SPOUSAL_DEATH_YEAR_403B_V1,
         MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1,
         MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1,
+        MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1,
         MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1,
         MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1,
+        MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1,
         MODELED_SPOUSAL_ROTH_IRA_OWNER_V1,
         NONE
     }
@@ -128,13 +131,15 @@ public final class RetirementOwnershipDisposition {
     public Treatment treatment() {
         return switch (status) {
             case SUPPORTED_ORIGINAL_OWNER -> Treatment.ORIGINAL_OWNER;
-            case DEATH_YEAR_RECIPIENT -> originalAccount.type() == AccountType.TRADITIONAL_401K
+            case DEATH_YEAR_RECIPIENT -> originalAccount.type() == AccountType.TRADITIONAL_403B
+                    ? Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1 : originalAccount.type() == AccountType.TRADITIONAL_401K
                     ? Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1 : Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1;
-            case ELIGIBLE_SPOUSAL_BENEFICIARY -> originalAccount.type() == AccountType.TRADITIONAL_401K
+            case ELIGIBLE_SPOUSAL_BENEFICIARY -> originalAccount.type() == AccountType.TRADITIONAL_403B
+                    ? Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1 : originalAccount.type() == AccountType.TRADITIONAL_401K
                     ? Treatment.MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1
                     : Treatment.MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1;
-            case ELIGIBLE_SUCCESSOR_OWNERSHIP ->
-                    originalAccount.type() == AccountType.TRADITIONAL_401K
+            case ELIGIBLE_SUCCESSOR_OWNERSHIP -> originalAccount.type() == AccountType.TRADITIONAL_403B
+                    ? Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1 : originalAccount.type() == AccountType.TRADITIONAL_401K
                             ? Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1
                             : originalAccount.type() == AccountType.ROTH_IRA
                                     ? Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1
@@ -156,6 +161,7 @@ public final class RetirementOwnershipDisposition {
     public RmdAccountCategory effectiveRmdCategory() {
         if (effectiveRmdOwner().isEmpty()) return RmdAccountCategory.NOT_APPLICABLE;
         return treatment() == Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1
+                || treatment() == Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
                 ? RmdAccountCategory.IRA : originalAccount.type().getRmdAccountCategory();
     }
 

@@ -19,26 +19,37 @@ public final class RothDestinationCreationDialog {
 
     public static boolean confirm(Window owner, List<AccountOwnership> owners) {
         if (owners.isEmpty()) return true;
-        Dialog<ButtonType> dialog = create(owner, owners);
+        return confirm(owner, owners, false);
+    }
+
+    public static boolean confirm(Window owner, List<AccountOwnership> owners, boolean rollover) {
+        if (owners.isEmpty()) return true;
+        Dialog<ButtonType> dialog = create(owner, owners, rollover);
         ButtonType create = dialog.getDialogPane().getButtonTypes().getFirst();
         return dialog.showAndWait().filter(create::equals).isPresent();
     }
 
     public static Dialog<ButtonType> create(Window owner, List<AccountOwnership> owners) {
+        return create(owner, owners, false);
+    }
+
+    private static Dialog<ButtonType> create(Window owner, List<AccountOwnership> owners, boolean rollover) {
         Objects.requireNonNull(owners);
         if (owners.isEmpty()) throw new IllegalArgumentException("At least one owner is required.");
         Dialog<ButtonType> dialog = new Dialog<>();
         if (owner != null) dialog.initOwner(owner);
         dialog.initModality(owner == null ? Modality.APPLICATION_MODAL : Modality.WINDOW_MODAL);
         dialog.setTitle("Create Modeled Roth IRA");
-        dialog.setHeaderText("A Roth IRA destination is needed for this conversion schedule.");
+        dialog.setHeaderText(rollover ? "A survivor Roth IRA is needed for this Roth 401(k) rollover."
+                : "A Roth IRA destination is needed for this conversion schedule.");
         dialog.getDialogPane().getStyleClass().add("roth-destination-confirmation");
 
         String ownerText = owners.stream().map(RothDestinationCreationDialog::ownerName)
                 .reduce((left, right) -> left + " and " + right).orElseThrow();
         Label message = new Label("Create a modeled Roth IRA for " + ownerText + " with an opening balance of $0?\n\n"
                 + "This account exists only in your retirement plan model. No real financial account will be opened. "
-                + "You can edit or remove it later in Accounts.");
+                + (rollover ? "It will appear in Accounts and be saved with your retirement plan."
+                        : "You can edit or remove it later in Accounts."));
         message.setId("roth-destination-confirmation-message");
         message.setWrapText(true);
         message.setMaxWidth(440);

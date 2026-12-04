@@ -210,7 +210,9 @@ public class ProjectionPdfExporter {
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
                 if (account == null || (!combinedDeathYear
-                        && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA)
+                        && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
+                        && !(year.stateLocalTaxesDisabled()
+                            && account.type() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_403B))
                         || (source.successorRmd().isEmpty() && source.successorOrdinary().isEmpty()
                             && source.successorConversion().isEmpty())) continue;
                 writeKeyValue(year.getCalendarYear() + " / " + account.type() + " " + source.kind().name().replace('_', ' '),

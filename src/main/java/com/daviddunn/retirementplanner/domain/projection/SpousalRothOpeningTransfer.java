@@ -19,7 +19,12 @@ record SpousalRothOpeningTransfer(
 
     static SpousalRothOpeningTransfer apply(AccountPortfolio accounts, ProjectedPortfolio opening,
             Roth401K source, LocalDate death, LocalDate openingDate, AccountOwnership survivor) {
-        RothIRA destination = SpousalRothRolloverLinkage.requireAuthorizedDestination(accounts, source, death, survivor);
+        return apply(accounts, opening, source, death, openingDate, survivor, false);
+    }
+
+    static SpousalRothOpeningTransfer apply(AccountPortfolio accounts, ProjectedPortfolio opening,
+            Roth401K source, LocalDate death, LocalDate openingDate, AccountOwnership survivor, boolean federalOnly) {
+        RothIRA destination = SpousalRothRolloverLinkage.requireAuthorizedDestination(accounts, source, death, survivor, federalOnly);
         if (!death.plusYears(1).equals(openingDate)) {
             throw new IllegalArgumentException("The Roth rollover must use its confirmed January opening date.");
         }

@@ -35,6 +35,33 @@ public final class SpousalRothRolloverLinkage {
             throw new IllegalArgumentException("The Roth IRA destination changed. Confirm the rollover again.");
         }
         requireUniqueIdentities(portfolio);
+        bind(source, destination, death, survivor, true);
+    }
+
+    public static void validateForFederalSetup(AccountPortfolio portfolio, Roth401K source,
+            LocalDate death, AccountOwnership survivor) {
+        requireValidSource(portfolio, source, death, survivor);
+        requireUniqueIdentities(portfolio);
+        if (source.getSpousalRothRolloverAuthorization() != null) {
+            requireAuthorizedDestination(portfolio, source, death, survivor, true);
+        } else if (portfolio.getAccounts(survivor).stream().filter(RothIRA.class::isInstance).count() > 1) {
+            throw new IllegalArgumentException("Multiple survivor Roth IRAs require an explicit rollover linkage.");
+        } else if (portfolio.getAccounts(survivor).stream().filter(RothIRA.class::isInstance)
+                .anyMatch(account -> account.getOpeningRmdAccountData() != null)) {
+            throw new IllegalArgumentException("The survivor Roth IRA has unresolved opening RMD evidence.");
+        }
+    }
+
+    public static void authorizeFederalAssumption(AccountPortfolio portfolio, Roth401K source,
+            LocalDate death, AccountOwnership survivor) {
+        validateForFederalSetup(portfolio, source, death, survivor);
+        if (source.getSpousalRothRolloverAuthorization() == null) {
+            bind(source, firstDestination(portfolio, survivor), death, survivor, false);
+        }
+    }
+
+    private static void bind(Roth401K source, RothIRA destination, LocalDate death,
+            AccountOwnership survivor, boolean explicit) {
         if (source.getRothRolloverLinkageId() == null) {
             source.bindRothRolloverLinkage(UUID.randomUUID());
         }
@@ -43,16 +70,24 @@ public final class SpousalRothRolloverLinkage {
         }
         source.authorizeSpousalRothRollover(new SpousalRothRolloverAuthorization(
                 source.getRothRolloverLinkageId(), destination.getRothRolloverLinkageId(),
-                source.getOwnership(), survivor, death, death.plusYears(1), true, true, true, true, 1));
+                source.getOwnership(), survivor, death, death.plusYears(1), explicit, explicit, explicit, explicit, explicit ? 1 : SpousalRothRolloverAuthorization.FEDERAL_ASSUMPTION_VERSION));
     }
 
     public static RothIRA requireAuthorizedDestination(AccountPortfolio portfolio, Roth401K source,
             LocalDate death, AccountOwnership survivor) {
+        return requireAuthorizedDestination(portfolio, source, death, survivor, false);
+    }
+
+    public static RothIRA requireAuthorizedDestination(AccountPortfolio portfolio, Roth401K source,
+            LocalDate death, AccountOwnership survivor, boolean federalOnly) {
         RothIRA destination = firstDestination(portfolio, survivor);
         requireValidSource(portfolio, source, death, survivor);
         requireUniqueIdentities(portfolio);
+        if (federalOnly && destination.getOpeningRmdAccountData() != null) {
+            throw new IllegalArgumentException("The survivor Roth IRA has unresolved opening RMD evidence.");
+        }
         var authorization = source.getSpousalRothRolloverAuthorization();
-        if (authorization == null || !authorization.authorizes(source, destination, death)) {
+        if (authorization == null || !authorization.authorizes(source, destination, death, federalOnly)) {
             throw new IllegalArgumentException(
                     "Confirm the Roth 401(k) rollover for the current modeled death and receiving Roth IRA.");
         }

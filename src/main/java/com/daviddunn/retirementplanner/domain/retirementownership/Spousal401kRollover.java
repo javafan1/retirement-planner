@@ -16,11 +16,11 @@ public record Spousal401kRollover(AccountReference source, AccountOwnership surv
         Objects.requireNonNull(survivor);
         Objects.requireNonNull(effectiveDate);
         Objects.requireNonNull(eligibleTransferredBalance);
-        if (source.type() != AccountType.TRADITIONAL_401K || source.inheritedInformation().isPresent()
+        if ((source.type() != AccountType.TRADITIONAL_401K && source.type() != AccountType.TRADITIONAL_403B) || source.inheritedInformation().isPresent()
                 || source.owner() == AccountOwnership.JOINT || survivor == AccountOwnership.JOINT
                 || survivor == source.owner() || effectiveDate.getDayOfYear() != 1
                 || eligibleTransferredBalance.signum() <= 0) {
-            throw new IllegalArgumentException("A positive pretax 401(k) rollover must bind the source and survivor on January 1.");
+            throw new IllegalArgumentException("A positive pretax employer rollover must bind the source and survivor on January 1.");
         }
     }
 }

@@ -246,7 +246,7 @@ public class SpousalIraDeathYearExecutionTest {
         return opening(primaryDies, beneficiary, year, deceased, survivor, 1960, 1965);
     }
 
-    static RetirementPlan opening(boolean primaryDies, boolean beneficiary, int year, String deceased, String survivor,
+    public static RetirementPlan opening(boolean primaryDies, boolean beneficiary, int year, String deceased, String survivor,
             int decedentBirth, int survivorBirth) {
         var plan = SpousalIraRmdExecutionTest.fixture(primaryDies ? DeathScenario.PRIMARY_DIES : DeathScenario.SPOUSE_DIES,
                 year, primaryDies ? deceased : survivor, primaryDies ? survivor : deceased, !primaryDies);

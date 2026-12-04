@@ -53,9 +53,18 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int FEDERAL_TRADITIONAL_IRA_SCHEMA = 15;
     public static final int FEDERAL_ONLY_SCHEMA = 16;
     public static final int FEDERAL_ONLY_EMPLOYER_SCHEMA = 17;
+    public static final int FEDERAL_ONLY_403B_SCHEMA = 18;
+    public static final int FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA = 19;
+
+    private static boolean isContractSuccessor(RetirementOwnershipDisposition.Treatment treatment) {
+        return treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
+                || treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1
+                || treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1;
+    }
 
     public static boolean isFederalOnlySchema(int schema) {
-        return schema == FEDERAL_ONLY_SCHEMA || schema == FEDERAL_ONLY_EMPLOYER_SCHEMA;
+        return schema == FEDERAL_ONLY_SCHEMA || schema == FEDERAL_ONLY_EMPLOYER_SCHEMA
+                || schema == FEDERAL_ONLY_403B_SCHEMA || schema == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA;
     }
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
@@ -72,7 +81,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             ownAccounts = List.copyOf(ownAccounts);
             transfers = List.copyOf(transfers);
             if ((!RothSuccessionExecutionEvidence.POLICY.equals(policy)
-                    && !RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY.equals(policy)) || traditionalPolicy == null
+                    && !RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY.equals(policy)
+                    && !ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(policy)) || traditionalPolicy == null
                     || ownAccounts.isEmpty() && transfers.isEmpty()) {
                 throw new IllegalArgumentException("Missing applied Roth succession evidence.");
             }
@@ -116,7 +126,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public RetainedProjectionSnapshot {
         boolean roth = schemaVersion == ROTH_SUCCESSION_SCHEMA;
         boolean federalOnly = isFederalOnlySchema(schemaVersion);
-        boolean federalEmployer = schemaVersion == FEDERAL_ONLY_EMPLOYER_SCHEMA;
+        boolean federalRothEmployer = schemaVersion == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA;
+        boolean contracts = schemaVersion == FEDERAL_ONLY_403B_SCHEMA || federalRothEmployer;
+        boolean federalEmployer = schemaVersion == FEDERAL_ONLY_EMPLOYER_SCHEMA || contracts;
         boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
         if (federalOnly && (arkansas != null || years.stream().anyMatch(year -> year.state() != null
                 || year.stateTax().signum() != 0 || year.medicare() == null))) {
@@ -130,6 +142,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 || rothSuccession != null && !(federalOnly
                         ? RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY.equals(rothSuccession.policy())
                                 && rothSuccession.transfers().isEmpty()
+                                || federalRothEmployer
+                                    && ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(rothSuccession.policy())
+                                    && !rothSuccession.transfers().isEmpty()
                         : RothSuccessionExecutionEvidence.POLICY.equals(rothSuccession.policy()))) {
             throw new IllegalArgumentException("Roth succession evidence requires its applied retained schema and profile.");
         }
@@ -187,7 +202,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             for (var event : beneficiary401kObligations) {
                 var original = at(accounts, event.source().account());
                 if (!occurrences.computeIfAbsent(event.year(), ignored -> new HashSet<>()).add(event.source().account())
-                        || original.type() != AccountType.TRADITIONAL_401K || original.owner() == event.beneficiary()
+                        || (original.type() != AccountType.TRADITIONAL_401K
+                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B)) || original.owner() == event.beneficiary()
                         || original.owner() == AccountOwnership.JOINT
                         || !original.participant().equals(event.source().participant())) {
                     throw new IllegalArgumentException("A beneficiary obligation must bind one original 401(k) per year.");
@@ -199,7 +215,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             var seen = new HashSet<Integer>();
             for (var event : spousal401kRollovers) {
                 var original = at(accounts, event.source().account());
-                if (!seen.add(event.source().account()) || original.type() != AccountType.TRADITIONAL_401K
+                if (!seen.add(event.source().account()) || (original.type() != AccountType.TRADITIONAL_401K
+                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B))
                         || original.owner() == event.survivor() || original.owner() == AccountOwnership.JOINT
                         || !original.participant().equals(event.source().participant())) {
                     throw new IllegalArgumentException("Rollover evidence must identify one original employer-plan position.");
@@ -208,6 +225,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         }
         for (var year : years) {
             for (var row : year.sources()) {
+                if (!contracts && (isContractSuccessor(row.successorRmdTreatment())
+                        || isContractSuccessor(row.successorOrdinaryTreatment()))) {
+                    throw new IllegalArgumentException("403(b) succession requires its federal-only schema.");
+                }
                 if (row.successorOrdinaryTreatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_ROTH_IRA_OWNER_V1
                         && !roth && !(federalOnly && rothSuccession != null)) {
                     throw new IllegalArgumentException("Roth ownership receipts require applied Roth succession.");
@@ -316,7 +337,11 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
 
     public static RetainedProjectionSnapshot captureFederalOnly(ProjectionExecutionResult.Completed result) {
         if (result.federalOnly() == null) throw new IllegalArgumentException("Missing applied federal-only policy.");
-        int schema = ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
+        int schema = ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
+                ? FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA
+                : ProjectionEngine.FEDERAL_ONLY_403B_POLICY.equals(result.federalOnly().executionPolicy())
+                ? FEDERAL_ONLY_403B_SCHEMA
+                : ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
                 ? FEDERAL_ONLY_EMPLOYER_SCHEMA : FEDERAL_ONLY_SCHEMA;
         return capture(result.projection(), null, null, null, List.of(), schema, result.rothSuccession());
     }
@@ -932,6 +957,9 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1
+                        && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
+                        && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1
+                        && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1
                         || kind != IncomeSourceAttribution.Kind.RMD || purpose != IncomeSourceAttribution.Purpose.CASH_FLOW
                         || owner == null || owner == AccountOwnership.JOINT || account == null || destination != null
                         || taxYear == null || gross == null || gross.signum() <= 0 || !gross.equals(taxable)
@@ -1038,6 +1066,13 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             var employerDeathYear = RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1;
             if (node.has("successorRmdTreatment") && employerDeathYear.name().equals(node.get("successorRmdTreatment").textValue())) {
                 successor = employerDeathYear;
+            }
+            var rmdTreatment = node.path("successorRmdTreatment").textValue();
+            for (var treatment : List.of(
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1,
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1,
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1)) {
+                if (treatment.name().equals(rmdTreatment)) successor = treatment;
             }
             if (node.has("successorRmdTreatment") && !successor.name().equals(node.get("successorRmdTreatment").textValue())) {
                 throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, "Unsupported retained successor RMD treatment.");

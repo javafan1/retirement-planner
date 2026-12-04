@@ -19,15 +19,23 @@ public record SpousalRothRolloverAuthorization(
         boolean fullBalanceEligible,
         int version) {
 
+    public static final int FEDERAL_ASSUMPTION_VERSION = 2;
+
     public boolean authorizes(Roth401K source, RothIRA destination, LocalDate modeledDeath) {
-        return version == 1 && sourceId != null && destinationId != null && !sourceId.equals(destinationId)
+        return authorizes(source, destination, modeledDeath, false);
+    }
+
+    boolean authorizes(Roth401K source, RothIRA destination, LocalDate modeledDeath, boolean federalOnly) {
+        boolean explicit = version == 1 && spouseEntitlementConfirmed && directRolloverPermitted
+                && distributionAvailable && fullBalanceEligible;
+        boolean modeled = federalOnly && version == FEDERAL_ASSUMPTION_VERSION && !spouseEntitlementConfirmed && !directRolloverPermitted
+                && !distributionAvailable && !fullBalanceEligible;
+        return (explicit || modeled) && sourceId != null && destinationId != null && !sourceId.equals(destinationId)
                 && sourceId.equals(source.getRothRolloverLinkageId())
                 && destinationId.equals(destination.getRothRolloverLinkageId())
                 && deceased == source.getOwnership() && survivor == destination.getOwnership()
                 && deceased != survivor && deceased != AccountOwnership.JOINT && survivor != AccountOwnership.JOINT
                 && modeledDeath != null && modeledDeath.getDayOfYear() == 1
-                && modeledDeath.equals(deathDate) && modeledDeath.plusYears(1).equals(effectiveDate)
-                && spouseEntitlementConfirmed && directRolloverPermitted
-                && distributionAvailable && fullBalanceEligible;
+                && modeledDeath.equals(deathDate) && modeledDeath.plusYears(1).equals(effectiveDate);
     }
 }

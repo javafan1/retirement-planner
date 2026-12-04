@@ -124,7 +124,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         String scheduleStamp = "";
         if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())
                 || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())
-                || ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
+                || (ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
+                    || ProjectionEngine.FEDERAL_ONLY_403B_POLICY.equals(evidence.executionPolicy())
+                    || ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(evidence.executionPolicy()))
                     && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
                             plan.getRothConversionRequest())) {
             var request = plan.getRothConversionRequest();
@@ -537,7 +539,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public String rothSchedulingDisclosure() {
         boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/")
                 || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/")
-                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY + "/")
+                || (provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY + "/")
+                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_403B_POLICY + "/")
+                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY + "/"))
                     && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
                             restoreInputs().getRothConversionRequest());
         if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
@@ -554,10 +558,19 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "")
                 + (survivorSchedule ? " From the death year, the cutoff uses the survivor's own IRA RMDs"
                         + (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
-                                ? " and original Traditional 401(k) RMDs." : ".") : "");
+                                ? " and original Traditional 401(k) RMDs."
+                                : annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
+                                    ? " and original Traditional employer-account RMDs." : ".") : "");
     }
 
     public String inheritancePlanningDisclosure() {
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA) {
+            var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            return "Traditional 403(b) federal-only assumptions. " + election.treatment().label()
+                    + ". Each original contract pays its own RMD. Assumes a fully pretax account balance, "
+                    + "sole direct spouse beneficiary, eligible Owner rollover, compatible commencement and ordinary distributions. "
+                    + "An applied rollover retains original provenance as a virtual successor IRA.";
+        }
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             return "Traditional 401(k) federal-only planning assumptions. " + election.treatment().label()
@@ -590,6 +603,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                     .append(annual.accounts().get(event.destination().account()).name())
                     .append(" on ").append(event.effectiveDate()).append(" for $")
                     .append(event.amount().stripTrailingZeros().toPlainString()).append(". ");
+            if (event.authorization().version()
+                    == com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverAuthorization.FEDERAL_ASSUMPTION_VERSION) {
+                description.append("Employer permission is a federal-only planning assumption. ");
+            }
         }
         return description.append("Following-January succession assumes qualified Roth withdrawals. ")
                 .append("Deceased Roth principal is unavailable for death-year funding.")

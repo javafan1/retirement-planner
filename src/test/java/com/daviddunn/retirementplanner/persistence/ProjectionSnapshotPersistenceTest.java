@@ -29,6 +29,289 @@ import static org.junit.jupiter.api.Assertions.*;
 import static com.daviddunn.retirementplanner.app.baseline.BaselineDetailsTest.set;
 
 class ProjectionSnapshotPersistenceTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"ordinary", "older", "six-family"})
+    void federalRothEmployerRolloverSurvivesSaveOpenAndBothSwaps(String profile) throws Exception {
+        boolean sixFamily = profile.equals("six-family");
+        boolean olderOwner = profile.equals("older");
+        var plan = sixFamily ? FederalOnlyExecutionTest.sixFamilyPostRbdPlan(true, false)
+                : SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "0", "0", olderOwner ? 1960 : 1980, olderOwner ? 1971 : 1981);
+        var portfolio = plan.getAccountPortfolio();
+        if (!sixFamily) {
+            portfolio.getAccounts().forEach(portfolio::removeAccount);
+            portfolio.addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+                    "Synthetic Roth employer", AccountOwnership.PRIMARY, new BigDecimal("350000")));
+            if (olderOwner) {
+                portfolio.addAccount(new com.daviddunn.retirementplanner.domain.financial.CheckingAccount(
+                        "Synthetic Medicare reserve", AccountOwnership.JOINT, new BigDecimal("30000")));
+            }
+        }
+        var setup = new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService();
+        assertEquals(!sixFamily, setup.applyRolloverDestinations(plan));
+        plan.setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
+                false, 2041, new BigDecimal("5000"), com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule.NEVER,
+                com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.FIXED_AMOUNT,
+                com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ONE_TIME, null));
+        var file = directory.resolve("roth-employer.json");
+        var source = controller();
+        source.getSettingsService().savePreferences(com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get(15, TimeUnit.SECONDS);
+        source.newPlan(plan);
+        if (sixFamily) assertNotNull(source.getCurrentProjection());
+        source.finishPlanSave(source.preparePlanSave(file, true).toCompletableFuture().get(15, TimeUnit.SECONDS));
+
+        var repo = new JsonRetirementPlanRepository();
+        var opened = controller(repo);
+        opened.getSettingsService().savePreferences(com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get(15, TimeUnit.SECONDS);
+        opened.finishPlanOpen(opened.preparePlanOpen(file).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        opened.getProjectionRestoration().toCompletableFuture().get(15, TimeUnit.SECONDS);
+        var persistedIra = assertInstanceOf(com.daviddunn.retirementplanner.domain.financial.RothIRA.class,
+                opened.getCurrentPlan().getAccountPortfolio().getAccounts().stream()
+                        .filter(account -> account.getType() == AccountType.ROTH_IRA).findFirst().orElseThrow());
+        assertEquals(!sixFamily, persistedIra.isModeledDestination());
+        assertEquals(0, new BigDecimal(sixFamily ? "100000" : "0").compareTo(persistedIra.getCurrentBalance()));
+        assertFalse(setup.applyRolloverDestinations(opened.getCurrentPlan()));
+        opened.invalidateProjection();
+        assertTrue(opened.isCurrentPlanReadyForProjection());
+        assertNotNull(opened.getCurrentProjection());
+        var owner = opened.getAcceptedProjectionSnapshot();
+        assertEquals(RetainedProjectionSnapshot.FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA, owner.annual().schemaVersion());
+        var transfer = owner.annual().rothSuccession().transfers().getFirst();
+        assertEquals(0, new BigDecimal("350000").compareTo(transfer.amount()));
+        assertEquals(2, transfer.authorization().version());
+        assertFalse(transfer.authorization().directRolloverPermitted());
+        opened.saveCurrentAsBaseline("Synthetic owner election");
+        var current = opened.getCurrentPlan();
+        var assumptions = current.getPlanningAssumptions();
+        current.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
+                .withSpousalInheritance(new SpousalInheritanceAssumption(SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY))));
+        opened.invalidateProjection();
+        assertNotNull(opened.getCurrentProjection());
+        var beneficiary = opened.getAcceptedProjectionSnapshot();
+        byte[] original = Files.readAllBytes(file);
+        opened.finishPlanSave(opened.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        assertArrayEquals(original, Files.readAllBytes(repo.backupPath(file)));
+
+        var restored = controller(repo);
+        restored.finishPlanOpen(restored.preparePlanOpen(file).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        restored.getProjectionRestoration().toCompletableFuture().get(15, TimeUnit.SECONDS);
+        assertEquals(beneficiary.annual(), restored.getAcceptedProjectionSnapshot().annual());
+        if (sixFamily) {
+            assertEquals(6, restored.getCurrentPlan().getAccountPortfolio().getAccounts().stream()
+                    .map(account -> account.getType()).distinct().count());
+            var frozenDeath = beneficiary.restoreProjection().getYears().getFirst();
+            assertEquals(0, new BigDecimal("60000").compareTo(frozenDeath.getRequiredMinimumDistribution()));
+            assertEquals(0, new BigDecimal("2840").compareTo(frozenDeath.getFederalIncomeTax()));
+            assertEquals(3, beneficiary.annual().beneficiary401kObligations().size());
+            assertEquals(3, owner.annual().spousal401kRollovers().size());
+        }
+        var pdf = directory.resolve("federal-roth.pdf");
+        new com.daviddunn.retirementplanner.app.export.ProjectionPdfExporter().export(
+                beneficiary.restoreExecutionPlan(), beneficiary.restoreProjection(), beneficiary.restoreNonInvestable(),
+                new com.daviddunn.retirementplanner.app.export.ProjectionPdfReport("Synthetic Roth rollover",
+                        beneficiary.chart(), BigDecimal.ZERO, BigDecimal.ZERO, null,
+                        beneficiary.inheritancePlanningDisclosure()), pdf);
+        try (var document = org.apache.pdfbox.Loader.loadPDF(pdf.toFile())) {
+            var text = new org.apache.pdfbox.text.PDFTextStripper().getText(document);
+            assertTrue(text.contains(sixFamily ? "Decedent Roth 401(k)" : "Synthetic Roth employer"));
+            assertTrue(text.contains(sixFamily ? "Survivor Roth IRA" : "Spouse Roth IRA (Modeled)"));
+        }
+        var csv = directory.resolve("federal-roth.csv");
+        new com.daviddunn.retirementplanner.app.export.ProjectionCsvExporter()
+                .export(beneficiary.restoreProjection(), beneficiary.restoreNonInvestable(), csv);
+        assertTrue(Files.readString(csv).contains("DISABLED"));
+
+        var mapper = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+        for (String field : List.of("amount", "sourceClosingPrincipal", "destinationAfterCredit", "effectiveDate")) {
+            var tampered = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(mapper.writeValueAsString(owner));
+            var event = (com.fasterxml.jackson.databind.node.ObjectNode) tampered.path("annual").path("rothSuccession")
+                    .path("transfers").get(0);
+            if (field.equals("effectiveDate")) event.put(field, "2042-01-01");
+            else event.put(field, -1);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(tampered, CompleteProjectionSnapshot.class));
+        }
+
+        var pristine = mapper.readTree(mapper.writeValueAsString(owner));
+        for (int oldSchema : List.of(16, 17, 18)) {
+            var rejected = pristine.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) rejected.path("annual")).put("schemaVersion", oldSchema);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(rejected, CompleteProjectionSnapshot.class));
+        }
+        var invalidAuthority = pristine.deepCopy();
+        var authority = (com.fasterxml.jackson.databind.node.ObjectNode) invalidAuthority.path("annual")
+                .path("rothSuccession").path("transfers").get(0).path("authorization");
+        authority.put("survivor", "PRIMARY");
+        assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                () -> mapper.treeToValue(invalidAuthority, CompleteProjectionSnapshot.class));
+
+        if (sixFamily) {
+            var exact = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                    .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                    .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+            var wire = exact.readTree(exact.writeValueAsString(owner));
+            assertEquals(owner.annual(), exact.treeToValue(wire, CompleteProjectionSnapshot.class).annual());
+            var nodes = exact.getNodeFactory();
+            var mutations = Map.ofEntries(
+                    Map.entry("/annual/accounts/0/type", nodes.textNode("ROTH_IRA")),
+                    Map.entry("/annual/accounts/0/owner", nodes.textNode("SPOUSE")),
+                    Map.entry("/annual/rothSuccession/transfers/0/source/account", nodes.numberNode(6)),
+                    Map.entry("/annual/rothSuccession/transfers/0/destination/account", nodes.numberNode(5)),
+                    Map.entry("/annual/years/0/rmd", nodes.numberNode(59999)),
+                    Map.entry("/annual/years/0/roth", nodes.numberNode(1)),
+                    Map.entry("/annual/years/0/growth", nodes.numberNode(1)),
+                    Map.entry("/annual/years/0/sources/0/kind", nodes.textNode("ROTH_CONVERSION")),
+                    Map.entry("/provenance", nodes.textNode(owner.provenance()
+                            .replace("SPOUSE_AS_OWNER", "SPOUSE_AS_BENEFICIARY"))));
+            for (var mutation : mutations.entrySet()) {
+                var changed = wire.deepCopy();
+                int slash = mutation.getKey().lastIndexOf('/');
+                var parent = assertInstanceOf(com.fasterxml.jackson.databind.node.ObjectNode.class,
+                        changed.at(mutation.getKey().substring(0, slash)));
+                String property = mutation.getKey().substring(slash + 1);
+                assertTrue(parent.has(property), mutation.getKey());
+                parent.set(property, mutation.getValue());
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                        () -> exact.treeToValue(changed, CompleteProjectionSnapshot.class), mutation.getKey());
+            }
+        }
+
+        for (var expected : List.of(owner, beneficiary)) {
+            assertTrue(restored.commitProjectionSwap(restored.prepareProjectionSwap().toCompletableFuture().get(15, TimeUnit.SECONDS)));
+            assertEquals(expected.id(), restored.getAcceptedProjectionSnapshot().id());
+            assertEquals(expected.annual(), restored.getAcceptedProjectionSnapshot().annual());
+            restored.finishPlanSave(restored.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        }
+        byte[] primary = Files.readAllBytes(file);
+        byte[] backup = Files.readAllBytes(repo.backupPath(file));
+        var failingMapper = new ObjectMapper();
+        var failingModule = new com.fasterxml.jackson.databind.module.SimpleModule();
+        failingModule.addSerializer(RetirementPlan.class, new com.fasterxml.jackson.databind.JsonSerializer<RetirementPlan>() {
+            @Override
+            public void serialize(RetirementPlan ignored, com.fasterxml.jackson.core.JsonGenerator generator,
+                    com.fasterxml.jackson.databind.SerializerProvider serializers) throws java.io.IOException {
+                throw new java.io.IOException("Synthetic serialization failure");
+            }
+        });
+        failingMapper.registerModule(failingModule);
+        var failingRepository = new JsonRetirementPlanRepository(new AtomicFileWriter(), failingMapper);
+        assertThrows(java.io.IOException.class, () -> failingRepository.save(restored.getCurrentPlan(), file));
+        assertArrayEquals(primary, Files.readAllBytes(file));
+        assertArrayEquals(backup, Files.readAllBytes(repo.backupPath(file)));
+    }
+
+    @Test void postRbd403bReceiptsSurviveSaveAsOverwriteAndBothSwaps() throws Exception {
+        var plan = SpousalPostRbd401kExecutionTest.fixture(true, 2040, 1960, 1965, "808000", "0");
+        var portfolio = plan.getAccountPortfolio();
+        var original = portfolio.getAccounts().getFirst();
+        var contract = new com.daviddunn.retirementplanner.domain.financial.Traditional403B(
+                "Synthetic 403(b) contract", AccountOwnership.PRIMARY, new BigDecimal("808000"));
+        contract.setOpeningRmdAccountData(original.getOpeningRmdAccountData());
+        portfolio.replaceAccount(original, contract);
+        var assumptions = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
+                assumptions.getTaxAssumptions(), assumptions.getWithdrawalAssumptions(),
+                assumptions.getDeathScenarioAssumptions(), 3, assumptions.getProjectionStartDate(),
+                assumptions.getStateTaxAssumptions()));
+
+        var source = controller();
+        source.getSettingsService().savePreferences(com.daviddunn.retirementplanner.application.settings.ApplicationTheme.LIGHT,
+                null, null, false, FinancialCalculationMode.BASIC, false).toCompletableFuture().get(15, TimeUnit.SECONDS);
+        source.newPlan(plan);
+        source.getCurrentProjection();
+        var beneficiary = source.getAcceptedProjectionSnapshot();
+        source.saveCurrentAsBaseline("Synthetic beneficiary election");
+        var selected = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(selected.withEconomicAssumptions(selected.getEconomicAssumptions()
+                .withSpousalInheritance(new SpousalInheritanceAssumption(SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER))));
+        source.invalidateProjection();
+        source.getCurrentProjection();
+        var owner = source.getAcceptedProjectionSnapshot();
+        assertNotEquals(beneficiary.id(), owner.id());
+        assertEquals(RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA, owner.annual().schemaVersion());
+        assertEquals(RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA, beneficiary.annual().schemaVersion());
+        var file = directory.resolve("post-rbd-403b.json");
+        source.finishPlanSave(source.preparePlanSave(file, true).toCompletableFuture().get(15, TimeUnit.SECONDS));
+
+        var failReplacement = new java.util.concurrent.atomic.AtomicBoolean();
+        var repo = new JsonRetirementPlanRepository(new AtomicFileWriter((stage, target) -> {
+            if (failReplacement.get() && stage == AtomicFileWriter.Stage.REPLACE && target.equals(file)) {
+                throw new java.io.IOException("Synthetic primary replacement refusal");
+            }
+        }), new ObjectMapper());
+        var opened = controller(repo);
+        opened.finishPlanOpen(opened.preparePlanOpen(file).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        opened.getProjectionRestoration().toCompletableFuture().get(15, TimeUnit.SECONDS);
+        byte[] beforeOverwrite = Files.readAllBytes(file);
+        opened.finishPlanSave(opened.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        assertArrayEquals(beforeOverwrite, Files.readAllBytes(repo.backupPath(file)));
+        assertEquals(owner.id(), opened.getAcceptedProjectionSnapshot().id());
+        assertEquals(beneficiary.id(), opened.getCurrentPlan().getProjectionState().baseline().id());
+
+        assertContractReceipt(opened.getAcceptedProjectionSnapshot(), 2040, "40000", "MODELED_SPOUSAL_DEATH_YEAR_403B_V1");
+        assertContractReceipt(opened.getAcceptedProjectionSnapshot(), 2042, "31158.60", "MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1");
+        for (var expected : List.of(beneficiary, owner)) {
+            assertTrue(opened.commitProjectionSwap(opened.prepareProjectionSwap().toCompletableFuture().get(15, TimeUnit.SECONDS)));
+            assertEquals(expected.id(), opened.getAcceptedProjectionSnapshot().id());
+            assertEquals(expected.annual(), opened.getAcceptedProjectionSnapshot().annual());
+            if (expected == beneficiary) {
+                assertContractReceipt(opened.getAcceptedProjectionSnapshot(), 2041, "54468.09",
+                        "MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1");
+            }
+            opened.finishPlanSave(opened.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        }
+        byte[] primary = Files.readAllBytes(file);
+        byte[] backup = Files.readAllBytes(repo.backupPath(file));
+        failReplacement.set(true);
+        var failure = assertThrows(ExecutionException.class,
+                () -> opened.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
+        assertEquals("Synthetic primary replacement refusal", failure.getCause().getMessage());
+        assertArrayEquals(primary, Files.readAllBytes(file));
+        assertArrayEquals(backup, Files.readAllBytes(repo.backupPath(file)));
+
+        var mapper = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        var document = mapper.readTree(mapper.writeValueAsBytes(beneficiary));
+        assertEquals(beneficiary.annual(), mapper.treeToValue(document, CompleteProjectionSnapshot.class).annual());
+        for (var invalid : List.of(mapper.nullNode(), mapper.getNodeFactory().numberNode(18),
+                mapper.getNodeFactory().textNode("UNSUPPORTED_403B_RMD"))) {
+            var changed = document.deepCopy();
+            var receipts = changed.at("/annual/years/0/sources");
+            for (var receipt : receipts) {
+                if (receipt.path("successorRmdTreatment").asText().equals("MODELED_SPOUSAL_DEATH_YEAR_403B_V1")) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) receipt).set("successorRmdTreatment", invalid);
+                    break;
+                }
+            }
+            var rejected = assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(changed, CompleteProjectionSnapshot.class));
+            assertTrue(rejected.getMessage().contains("Unsupported retained successor RMD treatment."));
+        }
+        for (int schema : List.of(16, 17)) {
+            var changed = document.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) changed.path("annual")).put("schemaVersion", schema);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(changed, CompleteProjectionSnapshot.class));
+        }
+    }
+
+    private static void assertContractReceipt(CompleteProjectionSnapshot snapshot, int year, String amount, String treatment) {
+        var receipt = snapshot.restoreProjection().getYears().stream().filter(row -> row.getCalendarYear() == year)
+                .findFirst().orElseThrow().getIncomeSources().stream()
+                .filter(source -> source.successorRmd().filter(rmd -> rmd.treatment().name().equals(treatment)).isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(AccountOwnership.SPOUSE, receipt.owner().orElseThrow());
+        var original = receipt.account().orElseThrow();
+        assertEquals(AccountOwnership.PRIMARY, original.owner());
+        assertEquals(AccountType.TRADITIONAL_403B, original.type());
+        assertEquals("Synthetic 403(b) contract", original.name());
+        assertEquals(0, new BigDecimal(amount).compareTo(receipt.grossAmount()));
+        assertEquals(receipt.grossAmount(), receipt.modeledTaxableAmount().orElseThrow());
+    }
+
     @Test void versionedRothAndLegacyHistoryKeepSeparateIdentitiesAcrossSaveOpenAndSwap() throws Exception {
         var controller = controller();
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kOwnerExecutionTest.fixture(true, true);

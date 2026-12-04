@@ -7,7 +7,11 @@ import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 
+import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
+
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -86,10 +90,8 @@ public final class RothConversionDestinationService {
         List<AccountOwnership> missingOwners = ownersRequiringDestination(plan, request);
         AccountPortfolio portfolio = plan.getAccountPortfolio();
         List<Account> prepared = new ArrayList<>();
-        Set<String> usedNames = new java.util.HashSet<>();
-        portfolio.getAccounts().forEach(account -> usedNames.add(normalizedName(account.getName())));
         for (AccountOwnership owner : missingOwners) {
-            prepared.add(new RothIRA(uniqueName(owner, usedNames), owner, BigDecimal.ZERO));
+            prepared.add(modeledDestination(portfolio, owner));
         }
 
         if (prepared.isEmpty() && !requestChanged) {
@@ -111,6 +113,68 @@ public final class RothConversionDestinationService {
             throw failure;
         }
         return new ApplyResult(true, missingOwners);
+    }
+
+    private record RolloverSetup(LocalDate death, AccountOwnership survivor, List<Roth401K> sources) {}
+
+    public List<AccountOwnership> ownersRequiringRolloverDestination(RetirementPlan plan) {
+        var setup = rolloverSetup(plan);
+        return setup == null || hasDestination(plan.getAccountPortfolio().getAccounts(), setup.survivor())
+                ? List.of() : List.of(setup.survivor());
+    }
+
+    /** Call after consent if a modeled receiving account is required. */
+    public boolean applyRolloverDestinations(RetirementPlan plan) {
+        var setup = rolloverSetup(plan);
+        if (setup == null) return false;
+        var portfolio = plan.getAccountPortfolio();
+        boolean changed = !hasDestination(portfolio.getAccounts(), setup.survivor());
+        if (changed) portfolio.addAccount(modeledDestination(portfolio, setup.survivor()));
+        for (var source : setup.sources()) {
+            if (source.getSpousalRothRolloverAuthorization() == null) {
+                SpousalRothRolloverLinkage.authorizeFederalAssumption(portfolio, source, setup.death(), setup.survivor());
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    private static RolloverSetup rolloverSetup(RetirementPlan plan) {
+        if (plan == null || !plan.getHousehold().hasSpouse()
+                || !ProjectionEngine.supportsFederalOnlyRothEmployerSetup(plan)) return null;
+        var assumptions = plan.getPlanningAssumptions();
+        var scenario = assumptions.getDeathScenarioAssumptions();
+        if (scenario.getDeathYear() == null) return null;
+        var deceased = switch (scenario.getDeathScenario()) {
+            case PRIMARY_DIES -> AccountOwnership.PRIMARY;
+            case SPOUSE_DIES -> AccountOwnership.SPOUSE;
+            default -> null;
+        };
+        if (deceased == null) return null;
+        var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var death = LocalDate.of(scenario.getDeathYear(), 1, 1);
+        var portfolio = plan.getAccountPortfolio();
+        var sources = portfolio.getAccounts(deceased).stream().filter(Roth401K.class::isInstance)
+                .map(Roth401K.class::cast)
+                .filter(account -> account.getCurrentBalance().signum() != 0 || account.getOpeningRmdAccountData() != null)
+                .toList();
+        if (sources.isEmpty()) return null;
+        try {
+            for (var source : sources) {
+                SpousalRothRolloverLinkage.validateForFederalSetup(portfolio, source, death, survivor);
+            }
+        } catch (IllegalArgumentException invalid) {
+            throw new com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable(death.getYear(),
+                    com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    invalid.getMessage());
+        }
+        return new RolloverSetup(death, survivor, sources);
+    }
+
+    private static RothIRA modeledDestination(AccountPortfolio portfolio, AccountOwnership owner) {
+        Set<String> usedNames = new java.util.HashSet<>();
+        portfolio.getAccounts().forEach(account -> usedNames.add(normalizedName(account.getName())));
+        return new RothIRA(uniqueName(owner, usedNames), owner, BigDecimal.ZERO, true);
     }
 
     private static boolean usableDuringSchedule(Account account, int firstScheduledYear, int endYear) {

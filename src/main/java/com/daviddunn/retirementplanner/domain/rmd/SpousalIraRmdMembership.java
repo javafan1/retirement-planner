@@ -86,7 +86,7 @@ public final class SpousalIraRmdMembership {
             if (disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SPOUSAL_BENEFICIARY) {
                 var balance = balances.get(original);
                 if (balance == null || disposition.effectiveRmdRecipient().orElse(null) != survivor) throw invalidSource();
-                if (original.type() == AccountType.TRADITIONAL_401K) {
+                if (original.type() == AccountType.TRADITIONAL_401K || original.type() == AccountType.TRADITIONAL_403B) {
                     employer.put(original, balance);
                 } else if (original.type().getRmdAccountCategory() == RmdAccountCategory.IRA) {
                     inherited.put(original, balance);
@@ -96,7 +96,8 @@ public final class SpousalIraRmdMembership {
                 continue;
             }
             boolean rolledOver = disposition.treatment()
-                    == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1;
+                    == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1
+                    || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1;
             if ((original.type() == AccountType.TRADITIONAL_IRA || rolledOver
                     || originalRolloverFamily && original.type() == AccountType.ROLLOVER_IRA)
                     && disposition.effectiveRmdCategory() == RmdAccountCategory.IRA
@@ -127,7 +128,8 @@ public final class SpousalIraRmdMembership {
         for (var position : opening.getAccountBalances()) {
             var ref = AccountReference.capture(position.getAccount());
             if (!positions.add(ref)) throw invalidSource();
-            if (ref.type() == AccountType.TRADITIONAL_401K && deceasedMembers.containsKey(ref)) {
+            if ((ref.type() == AccountType.TRADITIONAL_401K || ref.type() == AccountType.TRADITIONAL_403B)
+                    && deceasedMembers.containsKey(ref)) {
                 deathYearEmployer.put(position.getAccount(), deceasedMembers.get(ref));
             }
             var balance = employer.get(ref);
@@ -197,7 +199,9 @@ public final class SpousalIraRmdMembership {
         var employers = deathYearEmployerBalances.entrySet().stream()
                 .map(entry -> employerService.calculateAccountRmd(entry.getKey(), entry.getValue(), birth, year(), rules))
                 .toList();
-        return living.withDeathYearRequirement(decedent, new OwnerRmdResult(amount, employers, List.of()));
+        return living.withDeathYearRequirement(decedent, new OwnerRmdResult(amount,
+                employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_401K).toList(),
+                employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_403B).toList()));
     }
 
     private AccountOwnership decedent() {

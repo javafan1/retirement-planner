@@ -1384,6 +1384,18 @@ public class MainWindow {
 
         boolean evaluatingCurrent = runProjection && !restored && !preparedStartup;
         try {
+            if (evaluatingCurrent && !controller.stateLocalIncomeTaxesEnabled()) {
+                var plan = controller.getCurrentPlan();
+                var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
+                if (!RothDestinationCreationDialog.confirm(stage, owners, true)) {
+                    statusLabel.setText("Roth 401(k) rollover needs a survivor Roth IRA. Recalculate to create one.");
+                    return;
+                }
+                if (rothDestinationService.applyRolloverDestinations(plan)) {
+                    controller.markModified();
+                    accountsView.load(plan);
+                }
+            }
             Projection projection =
                     restored || preparedStartup ? controller.peekCurrentProjection() : runProjection ? controller.getCurrentProjection() : null;
             evaluatingCurrent = false;
@@ -1657,7 +1669,7 @@ public class MainWindow {
         handleProjectionFailure(exception, false);
     }
 
-    private void presentFederalRetirementRefusal(String reason) {
+    private void presentFederalRetirementRefusal(String title, String reason) {
         var retained = controller.getAcceptedProjectionSnapshot();
         if (retained != null) resultsSummaryView.markProjectionRetained();
         var owner = stage;
@@ -1667,7 +1679,7 @@ public class MainWindow {
         String message = reason + (retained == null ? ""
                 : "\n\nThe previous successful projection is retained under its original inputs and tax policy.");
         dismissProjectionFailureWarning();
-        projectionFailureWarning = new ProjectionFailureWarning(owner, "Projection Could Not Be Calculated", message,
+        projectionFailureWarning = new ProjectionFailureWarning(owner, title, message,
                 () -> stage == owner && !drainingAnalysisResults && controller.getCurrentPlan() == plan
                         && controller.getSourcePlanRevision() == revision
                         && controller.getAcceptedProjectionSnapshot() == retained,
@@ -1699,11 +1711,13 @@ public class MainWindow {
             presentArkansasProjectionFailure(exception, null);
             return;
         }
-        if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable) {
+        if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable refusal) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());
             if (!controller.stateLocalIncomeTaxesEnabled()) {
-                presentFederalRetirementRefusal(exception.getMessage());
+                presentFederalRetirementRefusal(refusal.reason()
+                                == com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED
+                        ? "Roth Conversion Schedule Required" : "Projection Could Not Be Calculated", refusal.getMessage());
             }
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
             return;

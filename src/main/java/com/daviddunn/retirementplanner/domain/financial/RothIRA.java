@@ -14,6 +14,16 @@ import java.util.UUID;
 public class RothIRA extends Account {
 
     private UUID rothRolloverLinkageId;
+    private boolean modeledDestination;
+
+    void retainModeledDestination(RothIRA original) {
+        modeledDestination |= original.modeledDestination;
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_DEFAULT)
+    public boolean isModeledDestination() {
+        return modeledDestination;
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public UUID getRothRolloverLinkageId() {
@@ -28,13 +38,19 @@ public class RothIRA extends Account {
         rothRolloverLinkageId = identity;
     }
 
+    public RothIRA(String name, AccountOwnership ownership, BigDecimal currentBalance) {
+        this(name, ownership, currentBalance, false);
+    }
+
     @JsonCreator
     public RothIRA(
             @JsonProperty("name") String name,
-            @JsonProperty("ownership")  AccountOwnership ownership,
-            @JsonProperty("currentBalance") BigDecimal currentBalance) {
+            @JsonProperty("ownership") AccountOwnership ownership,
+            @JsonProperty("currentBalance") BigDecimal currentBalance,
+            @JsonProperty("modeledDestination") boolean modeledDestination) {
 
         super(name, ownership, currentBalance, AccountType.ROTH_IRA);
+        this.modeledDestination = modeledDestination;
     }
 
     @Override

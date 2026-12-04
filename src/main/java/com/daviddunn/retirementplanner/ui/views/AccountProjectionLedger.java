@@ -137,7 +137,9 @@ final class AccountProjectionLedger {
         if (annual.spousal401kRollovers() != null) {
             for (var event : annual.spousal401kRollovers()) {
                 if (event.source().account() == index && year.year() >= event.effectiveDate().getYear()) {
-                    String detail = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
+                    String detail = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
+                            ? "Virtual successor IRA in the original employer occurrence effective "
+                            : annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
                             ? "Virtual successor IRA in the original 401(k) occurrence effective "
                             : "Modeled traditional IRA rollover effective ";
                     return new Authority(event.survivor().toString(), "Spouse as Owner", detail + event.effectiveDate());
@@ -172,7 +174,8 @@ final class AccountProjectionLedger {
             if (treatment == null) continue;
             return switch (treatment) {
                 case MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1 -> new Authority(receipt.owner().toString(), "Spouse as Owner");
-                case MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1, MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1 ->
+                case MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1, MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1,
+                        MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1 ->
                         new Authority(receipt.owner() + " (beneficiary)", "Spouse as Beneficiary");
                 default -> Authority.UNAVAILABLE;
             };

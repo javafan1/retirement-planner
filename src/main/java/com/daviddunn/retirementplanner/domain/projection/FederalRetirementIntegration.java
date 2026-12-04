@@ -37,8 +37,11 @@ public final class FederalRetirementIntegration {
         }
         if (request != null && request.isEnabled()
                 && !com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) {
-            throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
-                    "Apply an explicit version-1 Roth conversion schedule for federal-only survivor execution.");
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED,
+                    "Roth conversions are enabled, but the applied configuration does not contain a supported version-1 schedule. "
+                            + "Open Roth Conversions and either disable conversions and click Apply, "
+                            + "or configure a start/end-year schedule and click Apply. "
+                            + "A Roth 401(k) spousal rollover does not require Roth conversions to be enabled.");
         }
         if (request != null && request.isEnabled() && request.getSourcePolicy() != null
                 && decision.election() != com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER) {
