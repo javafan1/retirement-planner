@@ -247,7 +247,8 @@ public class ResultsSummaryView extends BorderPane {
                 : controller.getCurrentFile().getFileName().toString();
         return new com.daviddunn.retirementplanner.app.export.ProjectionPdfReport(
                 name, pdfChartModel, pdfAverageTaxRate, pdfHeirValue, pdfBaselineComparison,
-                frozenInheritanceDisclosure(currentProjection));
+                frozenInheritanceDisclosure(currentProjection), displayedSnapshot == null
+                        ? "" : displayedSnapshot.taxableSurvivorshipDisclosure());
     }
 
     private final PdfExportWorkflowCoordinator<ProjectionPdfExportCapture> projectionPdfWorkflow =
@@ -3591,7 +3592,9 @@ public class ResultsSummaryView extends BorderPane {
                     if (selectedSnapshot != null && selectedSnapshot.arkansasHistory()) {
                         capturedProjection.set(selectedProjection);
                         return new ProjectionPdfExportCapture(null, null, List.of(), null, selectedSnapshot.annual(),
-                                isLiveArkansasEstimate(selectedProjection), selectedSnapshot.inheritancePlanningDisclosure());
+                                isLiveArkansasEstimate(selectedProjection), selectedSnapshot.inheritancePlanningDisclosure()
+                                        + (selectedSnapshot.restoreInputs().getHousehold().hasSpouse()
+                                                ? " " + selectedSnapshot.taxableSurvivorshipDisclosure() : ""));
                     }
                     if (selectedProjection.getFirstYear().stateLocalTaxesDisabled()
                             && (selectedSnapshot == null || !selectedSnapshot.federalOnly())) {

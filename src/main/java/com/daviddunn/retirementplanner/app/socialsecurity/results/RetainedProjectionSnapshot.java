@@ -224,7 +224,25 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             }
         }
         for (var year : years) {
+            var succession = new HashMap<Integer, TaxableAccountSuccession>();
+            for (var balance : year.balances()) {
+                var authority = balance.taxableSuccession();
+                if (authority == null) continue;
+                var original = at(accounts, balance.account());
+                if (authority.deathYear() > year.year() || !authority.appliesTo(original.type(), original.owner())
+                        || succession.put(balance.account(), authority) != null) {
+                    throw new IllegalArgumentException("Retained taxable survivor authority conflicts with its occurrence or year.");
+                }
+            }
             for (var row : year.sources()) {
+                if (row.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL && row.account() != null) {
+                    var authority = succession.get(row.account().account());
+                    var original = at(accounts, row.account().account());
+                    if (row.owner() != (authority == null ? original.owner() : authority.survivor())
+                            || authority != null && !Objects.equals(row.taxYear(), year.year())) {
+                        throw new IllegalArgumentException("Retained withdrawal owner conflicts with its account authority.");
+                    }
+                }
                 if (!contracts && (isContractSuccessor(row.successorRmdTreatment())
                         || isContractSuccessor(row.successorOrdinaryTreatment()))) {
                     throw new IllegalArgumentException("403(b) succession requires its federal-only schema.");
@@ -741,6 +759,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             Map.entry(AccountType.TRADITIONAL_403B, Traditional403B.class), Map.entry(AccountType.ROTH_401K, Roth401K.class),
             Map.entry(AccountType.BROKERAGE, BrokerageAccount.class), Map.entry(AccountType.CHECKING, CheckingAccount.class),
             Map.entry(AccountType.SAVINGS, SavingsAccount.class), Map.entry(AccountType.INHERITED_TRADITIONAL_IRA, InheritedTraditionalIRA.class),
+            Map.entry(AccountType.CERTIFICATE_OF_DEPOSIT, CertificateOfDepositAccount.class),
+            Map.entry(AccountType.MONEY_MARKET, MoneyMarketAccount.class),
+            Map.entry(AccountType.TREASURY_BILLS, TreasuryBillsAccount.class),
+            Map.entry(AccountType.TAXABLE_OTHER, TaxableOtherAccount.class),
             Map.entry(AccountType.INHERITED_ROTH_IRA, InheritedRothIRA.class));
     @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = AccountDataDecoder.class)
     public record AccountData(AccountType type, String name, AccountOwnership owner, BigDecimal currentBalance,
@@ -817,7 +839,40 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             return new AccountData(type, name, owner, balance, opening, participant, inherited, availability);
         }
     }
-    public record Balance(int account, BigDecimal endingBalance) { }
+    @com.fasterxml.jackson.databind.annotation.JsonDeserialize(using = BalanceReader.class)
+    public record Balance(int account, BigDecimal endingBalance,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            TaxableAccountSuccession taxableSuccession) {
+        public Balance(int account, BigDecimal endingBalance) {
+            this(account, endingBalance, null);
+        }
+    }
+
+    public static final class BalanceReader extends com.fasterxml.jackson.databind.JsonDeserializer<Balance> {
+        @Override
+        public Balance deserialize(com.fasterxml.jackson.core.JsonParser parser,
+                com.fasterxml.jackson.databind.DeserializationContext context) throws java.io.IOException {
+            com.fasterxml.jackson.databind.JsonNode node = IncomeReader.TREE.readTree(parser);
+            if (!node.isObject() || !node.path("account").isIntegralNumber()
+                    || !node.path("account").canConvertToInt() || !node.path("endingBalance").isNumber()
+                    || node.size() != (node.has("taxableSuccession") ? 3 : 2)
+                    || node.has("taxableSuccession") && !node.path("taxableSuccession").isObject()) {
+                throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, "Invalid retained account balance.");
+            }
+            TaxableAccountSuccession authority = null;
+            if (node.has("taxableSuccession")) {
+                var evidence = node.get("taxableSuccession");
+                if (evidence.size() != 4 || !evidence.path("policy").isTextual()
+                        || !evidence.path("deathYear").isIntegralNumber()
+                        || !evidence.path("deathYear").canConvertToInt() || !evidence.path("decedent").isTextual()
+                        || !evidence.path("survivor").isTextual()) {
+                    throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, "Invalid taxable account survivor authority.");
+                }
+                authority = IncomeReader.value(context, node, "taxableSuccession", TaxableAccountSuccession.class);
+            }
+            return new Balance(node.get("account").intValue(), node.get("endingBalance").decimalValue(), authority);
+        }
+    }
     public record Reference(int account, RetirementParticipantFacts participant) {
         public Reference { Objects.requireNonNull(participant); }
         IncomeSourceAttribution.AccountReference restore(List<Account> identities) {
@@ -1166,7 +1221,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     y.getInvestmentGrowth(), y.getGuaranteedIncome(), y.getSocialSecurityResult(), y.getAnnualExpenses(), y.getCashFlowNeed(),
                     y.getPortfolioWithdrawal(), y.getRequiredMinimumDistribution(), y.getRmdDistributedBeforeProjection(), y.getRmdDistributedInProjection(),
                     y.getExcessRmd(), y.getTaxFundingWithdrawal(), y.getEndingInvestableAssets(), y.getEndingAccountSnapshots().stream()
-                    .map(b -> new Balance(r.index(IncomeSourceAttribution.AccountReference.capture(b.getAccount())), b.getEndingBalance())).toList(),
+                    .map(b -> new Balance(r.index(IncomeSourceAttribution.AccountReference.capture(b.getAccount())), b.getEndingBalance(), b.taxableSuccession())).toList(),
                     y.getAdjustedGrossIncome(), y.getTaxableSocialSecurity(), y.getFederalTaxableIncome(), y.getFederalStandardDeduction(), y.getFederalIncomeTax(),
                     y.getStateIncomeTax(), y.getMichiganRetirementIncome(), y.getMichiganRetirementDeduction(), y.getMichiganTaxableIncome(), y.getCombinedEffectiveTaxRate(),
                     State.capture(y.stateTaxCalculation().orElse(null), r), Medicare.capture(y.getMedicarePremiumCalculation()), y.getRequestedRothConversion(),
@@ -1179,7 +1234,12 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 List<Spousal401kRollover> rollovers, BeneficiaryIraRmd beneficiaryObligation,
                 Map<IncomeSourceAttribution.AccountReference, Beneficiary401kRmd> employerObligations,
                 com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership beforeRollover) {
-            var snapshots = balances.stream().map(b -> new ProjectedAccountSnapshot(at(identities, b.account()), b.endingBalance())).toList();
+            var snapshots = balances.stream().map(b -> new ProjectedAccountSnapshot(
+                    at(identities, b.account()), b.endingBalance(), b.taxableSuccession())).toList();
+            var succession = new HashMap<Integer, TaxableAccountSuccession>();
+            for (var balance : balances) {
+                if (balance.taxableSuccession() != null) succession.put(balance.account(), balance.taxableSuccession());
+            }
             if (state == null && medicare == null && arkansas == null) {
                 return new ProjectionYear(index, year, beginning, growth, income, expenses, cashNeed, withdrawal, rmd, excessRmd, ending, snapshots, primaryAge);
             }
@@ -1195,7 +1255,22 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             var restoredSources = new ArrayList<IncomeSourceAttribution>(sources.size());
             for (int i = 0; i < sources.size(); i++) {
                 var row = sources.get(i);
-                if (row.successorOrdinaryTreatment() != null) {
+                var authority = row.account() == null ? null : succession.get(row.account().account());
+                if (authority != null && row.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL) {
+                    var account = at(identities, row.account().account());
+                    var receipt = IncomeSourceAttribution.withdrawal(account, row.gross(), row.kind(), row.purpose())
+                            .inYear(year).forTaxableSuccessor(authority);
+                    if (row.owner() != authority.survivor() || !Objects.equals(row.taxYear(), year)
+                            || !Objects.equals(row.taxable(), receipt.modeledTaxableAmount().orElse(null))
+                            || !row.description().equals(account.getName()) || row.destination() != null
+                            || row.pension() != null || row.conditionalBenefit() != null || row.niit() != null
+                            || row.calculationMode() != null || row.successorOrdinaryTreatment() != null
+                            || row.successorRmdTreatment() != null
+                            || !row.account().participant().equals(receipt.account().orElseThrow().participantFacts())) {
+                        throw new IllegalArgumentException("Invalid frozen taxable survivor withdrawal.");
+                    }
+                    restoredSources.add(receipt);
+                } else if (row.successorOrdinaryTreatment() != null) {
                     // Complete snapshot construction independently replayed and matched every annual debit.
                     var account = at(identities, row.account().account());
                     var reference = IncomeSourceAttribution.AccountReference.capture(account);

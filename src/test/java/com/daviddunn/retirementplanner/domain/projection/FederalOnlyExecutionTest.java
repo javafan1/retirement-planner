@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
 import com.daviddunn.retirementplanner.domain.financial.Expense;
 import com.daviddunn.retirementplanner.domain.financial.ExpenseType;
@@ -1200,6 +1201,195 @@ public class FederalOnlyExecutionTest {
         money("3559.29", death.getFederalIncomeTax().setScale(2, java.math.RoundingMode.HALF_UP));
         money("1842005.91", death.getEndingInvestableAssets());
         money("350000", outcome.rothSuccession().transfers().getFirst().amount());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {
+            "CERTIFICATE_OF_DEPOSIT", "MONEY_MARKET", "TREASURY_BILLS", "TAXABLE_OTHER"})
+    void cashProductsFundSpendingAndReportExplicitTaxFreePrincipal(AccountType type) {
+        for (var mode : FinancialCalculationMode.values()) {
+            var plan = ordinary(mode);
+            for (var account : List.copyOf(plan.getAccountPortfolio().getAccounts())) {
+                plan.getAccountPortfolio().removeAccount(account);
+            }
+            plan.getHousehold().addExpense(new Expense("Synthetic living expenses", new BigDecimal("10000")));
+            plan.getHousehold().addExpense(new Expense("Synthetic discretionary expense", new BigDecimal("5000"),
+                    GrowthCategory.GENERAL, LocalDate.of(2026, 1, 1), null, ExpenseType.ONE_TIME));
+            var cash = AccountFactory.create(
+                    type, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("100000"));
+            plan.getAccountPortfolio().addAccount(cash);
+            var row = compareAcrossStates(plan).getFirst();
+            money("15000", row.getPortfolioWithdrawal());
+            money("85000", row.getEndingInvestableAssets());
+            money("0", row.getAdjustedGrossIncome());
+            assertCashReceipts(row, IncomeSourceAttribution.Purpose.CASH_FLOW, new BigDecimal("15000"));
+
+            // Exercise the other funding strategy with two CASH occurrences in portfolio order.
+            var assumptions = plan.getPlanningAssumptions();
+            plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
+                    assumptions.getTaxAssumptions(), new WithdrawalAssumptions(WithdrawalStrategyType.TAX_DEFERRED_FIRST),
+                    assumptions.getDeathScenarioAssumptions(), 1, LocalDate.of(2026, 1, 1)));
+            // Exhaust the first account, continue in portfolio order, then leave a real shortfall.
+            cash.setCurrentBalance(new BigDecimal("6000"));
+            plan.getAccountPortfolio().addAccount(AccountFactory.create(
+                    AccountType.CHECKING, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("9000")));
+            row = engine.projectFederalOnly(plan).completedYears().getFirst();
+            money("15000", row.getPortfolioWithdrawal());
+            money("0", row.getEndingInvestableAssets());
+            assertCashReceipts(row, IncomeSourceAttribution.Purpose.CASH_FLOW,
+                    new BigDecimal("6000"), new BigDecimal("9000"));
+            plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("4000"));
+            var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class,
+                    engine.projectFederalOnly(plan));
+            money("5000", failure.fundingFailure().shortfallAmount());
+            assertTrue(failure.completedYears().isEmpty());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {
+            "CERTIFICATE_OF_DEPOSIT", "MONEY_MARKET", "TREASURY_BILLS", "TAXABLE_OTHER"})
+    void cashProductsFundConversionTaxUsingCheckingSettlement(AccountType type) {
+        for (var product : List.of(AccountType.CHECKING, type)) {
+            var plan = ordinary(FinancialCalculationMode.BASIC);
+            plan.getAccountPortfolio().addAccount(AccountFactory.create(
+                    product, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("1000")));
+            plan.getAccountPortfolio().addAccount(AccountFactory.create(
+                    AccountType.SAVINGS, "Synthetic reserve", AccountOwnership.PRIMARY, new BigDecimal("10000")));
+            plan.setRothConversionRequest(new RothConversionRequest(true, 2026, new BigDecimal("50000"),
+                    RothConversionStopRule.NEVER, RothConversionStrategy.FIXED_AMOUNT,
+                    RothConversionFrequency.ONE_TIME, null));
+            var row = engine.projectFederalOnly(plan).completedYears().getFirst();
+            money("50000", row.getAdjustedGrossIncome());
+            // The fixture uses the default joint filing status: ($50,000 - $32,200) at 10%.
+            money("1780", row.getFederalIncomeTax());
+            money("1780", row.getTaxFundingWithdrawal());
+            money("509220", row.getEndingInvestableAssets());
+            assertCashReceipts(row, IncomeSourceAttribution.Purpose.TAX_FUNDING,
+                    new BigDecimal("1000"), new BigDecimal("780"));
+
+            plan.setSpouse(new Person("Synthetic", "Spouse", LocalDate.of(1967, 1, 1)));
+            select(plan, StateTaxJurisdiction.AZ);
+            row = new ProjectionEngine().projectWithOutcome(plan).completedYears().getFirst();
+            assertTrue(row.getStateIncomeTax().signum() > 0);
+            money("50000", row.getAdjustedGrossIncome());
+            assertCashReceipts(row, IncomeSourceAttribution.Purpose.TAX_FUNDING,
+                    new BigDecimal("1000"), row.getTotalIncomeTax().subtract(new BigDecimal("1000")));
+            assertEquals(0, new BigDecimal("511000").subtract(row.getTotalIncomeTax())
+                    .compareTo(row.getEndingInvestableAssets()));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {
+            "CERTIFICATE_OF_DEPOSIT", "MONEY_MARKET", "TREASURY_BILLS", "TAXABLE_OTHER"})
+    void cashProductsFundTaxOnIraRmdAndMedicareWithGrowth(AccountType type) {
+        var date = LocalDate.of(2026, 1, 1);
+        var household = new Household(new Person("Synthetic", "Participant", LocalDate.of(1946, 1, 1)));
+        household.addExpense(new Expense("Synthetic healthcare", new BigDecimal("40000"), GrowthCategory.HEALTHCARE));
+        var ira = new TraditionalIRA("Synthetic IRA", AccountOwnership.PRIMARY, new BigDecimal("808000"));
+        ira.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2026, new BigDecimal("808000"), BigDecimal.ZERO, false));
+        var cash = AccountFactory.create(type, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("100000"));
+        var assumptions = new PlanningAssumptions(new BigDecimal("0.02"), BigDecimal.ZERO, 1, date);
+        var plan = new RetirementPlan(household, new AccountPortfolio(List.of(ira, cash)), assumptions);
+        plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
+        var row = engine.projectFederalOnly(plan).completedYears().getFirst();
+
+        // At age 80, $808,000 / 20.2 = $40,000. RMD cash pays healthcare.
+        // Joint filing uses a $32,200 deduction and the 10% bracket on the remaining $7,800.
+        money("40000", row.getRequiredMinimumDistribution());
+        money("40000", row.getAdjustedGrossIncome());
+        money("780", row.getFederalIncomeTax());
+        money("18160", row.getInvestmentGrowth());
+        assertTrue(row.getAnnualMedicarePremium().signum() > 0);
+        assertCashReceipts(row, IncomeSourceAttribution.Purpose.TAX_FUNDING, new BigDecimal("780"));
+        money("784160", row.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        ArizonaBrokerageProjectionRegressionTest.assertCashConservation(row);
+        var spending = row.getHouseholdCashSettlement().spendingWithdrawal();
+        assertTrue(spending.compareTo(row.getAnnualMedicarePremium()) >= 0);
+        assertCashReceipts(row, IncomeSourceAttribution.Purpose.CASH_FLOW, spending);
+        var expectedCash = new BigDecimal("101220").subtract(spending)
+                .setScale(2, java.math.RoundingMode.HALF_UP);
+        money(expectedCash.toPlainString(), row.getEndingAccountSnapshots().getLast().getEndingBalance()
+                .setScale(2, java.math.RoundingMode.HALF_UP));
+    }
+
+    private static void assertCashReceipts(ProjectionYear row, IncomeSourceAttribution.Purpose purpose,
+                                           BigDecimal... amounts) {
+        var receipts = row.getIncomeSources().stream()
+                .filter(receipt -> receipt.purpose() == purpose
+                        && receipt.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL)
+                .toList();
+        assertEquals(amounts.length, receipts.size());
+        for (int i = 0; i < amounts.length; i++) {
+            assertEquals(0, amounts[i].compareTo(receipts.get(i).grossAmount()));
+            money("0", receipts.get(i).modeledTaxableAmount().orElseThrow());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"PRIMARY_DIES,BASIC", "SPOUSE_DIES,BASIC", "PRIMARY_DIES,ADVANCED", "SPOUSE_DIES,ADVANCED"})
+    void taxableCashSurvivorAuthorityUsesOriginalOccurrenceInAllStates(DeathScenario death,
+            FinancialCalculationMode mode) {
+        var plan = SpousalIraRmdExecutionTest.fixture(death, 2034, "0", "0", false);
+        var portfolio = plan.getAccountPortfolio();
+        List.copyOf(portfolio.getAccounts()).forEach(portfolio::removeAccount);
+        plan.setFinancialCalculationMode(mode);
+        var types = List.of(AccountType.CERTIFICATE_OF_DEPOSIT, AccountType.MONEY_MARKET, AccountType.SAVINGS,
+                AccountType.CHECKING, AccountType.TREASURY_BILLS, AccountType.TAXABLE_OTHER, AccountType.BROKERAGE);
+        var survivor = death == DeathScenario.PRIMARY_DIES ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var decedent = survivor == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        for (var type : types) {
+            for (var owner : List.of(decedent, survivor, AccountOwnership.JOINT)) {
+                var balance = mode == FinancialCalculationMode.ADVANCED && type == AccountType.BROKERAGE
+                        ? BigDecimal.ZERO : new BigDecimal("100000");
+                portfolio.addAccount(AccountFactory.create(type, "Synthetic duplicate", owner, balance));
+            }
+        }
+        plan.getHousehold().addExpense(new Expense("Synthetic spending", new BigDecimal("15000"), GrowthCategory.HEALTHCARE));
+        var rows = compareAcrossStates(plan);
+        assertEquals(21, portfolio.getAccounts().size());
+        assertTrue(rows.getFirst().getEndingAccountSnapshots().stream().allMatch(snapshot -> snapshot.taxableSuccession() == null));
+        var historicalEngine = ProjectionEngine.forLegacyTaxableOwnership(false);
+        var originalRows = historicalEngine.projectFederalOnly(plan).completedYears();
+        for (int index = 1; index < rows.size(); index++) {
+            var row = rows.get(index);
+            var original = originalRows.get(index);
+            assertEquals(original.getEndingInvestableAssets(), row.getEndingInvestableAssets());
+            assertEquals(original.getFederalIncomeTax(), row.getFederalIncomeTax());
+            assertEquals(original.getAnnualMedicarePremium(), row.getAnnualMedicarePremium());
+            assertEquals(21, row.getEndingAccountSnapshots().size());
+            for (int occurrence = 0; occurrence < 21; occurrence++) {
+                var balance = row.getEndingAccountSnapshots().get(occurrence);
+                assertSame(portfolio.getAccounts().get(occurrence), balance.getAccount());
+                assertEquals(original.getEndingAccountSnapshots().get(occurrence).getEndingBalance(), balance.getEndingBalance());
+                var input = balance.getAccount().getOwnership();
+                if (input == survivor) assertNull(balance.taxableSuccession());
+                else assertEquals(new TaxableAccountSuccession(TaxableAccountSuccession.POLICY, 2034, decedent, survivor),
+                        balance.taxableSuccession());
+            }
+        }
+        assertTrue(rows.stream().skip(1).flatMap(row -> row.getIncomeSources().stream())
+                .anyMatch(receipt -> receipt.taxableSuccession().isPresent()));
+        for (var row : rows.subList(1, rows.size())) {
+            for (var receipt : row.getIncomeSources()) if (receipt.taxableSuccession().isPresent()) {
+                assertEquals(survivor, receipt.owner().orElseThrow());
+                assertNotEquals(survivor, receipt.account().orElseThrow().owner());
+                money("0", receipt.modeledTaxableAmount().orElseThrow());
+            }
+        }
+
+        List.copyOf(portfolio.getAccounts()).forEach(portfolio::removeAccount);
+        portfolio.addAccount(AccountFactory.create(AccountType.BROKERAGE, "Synthetic brokerage", decedent, new BigDecimal("500000")));
+        if (mode == FinancialCalculationMode.ADVANCED) {
+            assertThrows(NiitUnsupportedInputException.class, () -> engine.projectFederalOnly(plan));
+        } else {
+            var receipt = engine.projectFederalOnly(plan).completedYears().get(1).getIncomeSources().stream()
+                    .filter(source -> source.taxableSuccession().isPresent()).findFirst().orElseThrow();
+            assertEquals(survivor, receipt.owner().orElseThrow());
+            assertTrue(receipt.modeledTaxableAmount().isEmpty());
+        }
     }
 
     private List<ProjectionYear> compareAcrossStates(RetirementPlan plan) {

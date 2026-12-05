@@ -73,6 +73,18 @@ public final class AccountFactory {
                             ownership,
                             balance);
 
+            case CERTIFICATE_OF_DEPOSIT ->
+                    new CertificateOfDepositAccount(name, ownership, balance);
+
+            case MONEY_MARKET ->
+                    new MoneyMarketAccount(name, ownership, balance);
+
+            case TREASURY_BILLS ->
+                    new TreasuryBillsAccount(name, ownership, balance);
+
+            case TAXABLE_OTHER ->
+                    new TaxableOtherAccount(name, ownership, balance);
+
             case SAVINGS ->
                     new SavingsAccount(
                             name,
@@ -132,6 +144,10 @@ public final class AccountFactory {
                 AccountType.BROKERAGE,
                 AccountType.CHECKING,
                 AccountType.SAVINGS,
+                AccountType.CERTIFICATE_OF_DEPOSIT,
+                AccountType.MONEY_MARKET,
+                AccountType.TREASURY_BILLS,
+                AccountType.TAXABLE_OTHER,
                 AccountType.INHERITED_TRADITIONAL_IRA,
                 AccountType.INHERITED_ROTH_IRA
         );

@@ -309,7 +309,6 @@ public class AccountDialog extends Dialog<Account> {
 
         updateForAccountTypeChange();
 
-        InputHelp.install(typeCombo, "Account category determines modeled tax treatment, RMD rules and eligibility for withdrawals or Roth conversions. Inherited IRAs require original-owner and beneficiary information.");
         InputHelp.install(nameField, "Display name for this modeled account. Leading and trailing whitespace is removed when saved.");
         InputHelp.install(ownershipCombo, "Person who owns the account. Retirement accounts require Primary or Spouse ownership; only eligible non-retirement accounts allow Joint. RMDs and Roth transfers follow the individual owner.");
         InputHelp.install(balanceField, "Current account value in dollars used as the opening investable balance. Enter the balance at the projection start; prior December 31 RMD balances are entered separately.");
@@ -550,6 +549,15 @@ public class AccountDialog extends Dialog<Account> {
     private void updateForAccountTypeChange() {
 
         AccountType type = typeCombo.getValue();
+        String typeHelp = switch (type) {
+            case CERTIFICATE_OF_DEPOSIT -> "Liquid modeled balance. Maturity dates and early withdrawal penalties are outside the model. Uses the plan's annual return.";
+            case MONEY_MARKET -> "Money market deposit account. Keep mutual funds held in Brokerage in that account. Uses the plan's annual return.";
+            case TREASURY_BILLS -> "Liquid modeled balance. Maturity, discount accrual and special interest-tax treatment are outside the model. Uses the plan's annual return.";
+            case TAXABLE_OTHER -> "Modeled like Checking. Principal withdrawals are nontaxable in the projection. Specialized interest, gains and basis are outside the model. Uses the plan's annual return.";
+            case null, default -> "Account category determines modeled tax treatment, RMD rules and eligibility for withdrawals or Roth conversions. Inherited IRAs require original-owner and beneficiary information.";
+        };
+        InputHelp.install(typeCombo, typeHelp);
+        typeCombo.setAccessibleHelp(typeHelp);
         boolean employer = type == AccountType.TRADITIONAL_401K
                 || type == AccountType.TRADITIONAL_403B || type == AccountType.ROTH_401K;
         participantFactsEditor.setVisible(employer && !guidedCreation);

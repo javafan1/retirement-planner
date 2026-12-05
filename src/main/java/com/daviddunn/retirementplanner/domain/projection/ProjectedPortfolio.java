@@ -3,6 +3,7 @@ package com.daviddunn.retirementplanner.domain.projection;
 import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory;
 
 import java.math.BigDecimal;
@@ -16,6 +17,7 @@ public final class ProjectedPortfolio {
 
     private final List<ProjectedAccountBalance> accountBalances;
     private final BigDecimal retainedNonQualifiedAssets;
+    private final TaxableAccountSuccession taxableSuccession;
 
     public ProjectedPortfolio(
             List<ProjectedAccountBalance> accountBalances) {
@@ -28,7 +30,12 @@ public final class ProjectedPortfolio {
     public ProjectedPortfolio(
             List<ProjectedAccountBalance> accountBalances,
             BigDecimal retainedNonQualifiedAssets) {
+        this(accountBalances, retainedNonQualifiedAssets, null);
+    }
 
+    private ProjectedPortfolio(List<ProjectedAccountBalance> accountBalances,
+            BigDecimal retainedNonQualifiedAssets, TaxableAccountSuccession taxableSuccession) {
+        this.taxableSuccession = taxableSuccession;
         Objects.requireNonNull(
                 accountBalances,
                 "Projected account balances are required.");
@@ -74,6 +81,23 @@ public final class ProjectedPortfolio {
 
         return new ProjectedPortfolio(
                 balances);
+    }
+
+    ProjectedPortfolio withTaxableSuccession(TaxableAccountSuccession succession) {
+        return Objects.equals(taxableSuccession, succession) ? this
+                : new ProjectedPortfolio(accountBalances, retainedNonQualifiedAssets, succession);
+    }
+
+    TaxableAccountSuccession taxableSuccession(Account account) {
+        return taxableSuccession != null && taxableSuccession.appliesTo(account.getType(), account.getOwnership())
+                ? taxableSuccession : null;
+    }
+
+    IncomeSourceAttribution withdrawalReceipt(Account account, BigDecimal amount, IncomeSourceAttribution.Purpose purpose) {
+        var receipt = IncomeSourceAttribution.withdrawal(account, amount,
+                IncomeSourceAttribution.withdrawalKind(account), purpose);
+        var authority = taxableSuccession(account);
+        return authority == null ? receipt : receipt.forTaxableSuccessor(authority);
     }
 
     public BigDecimal getUnallocatedCash() {
@@ -175,7 +199,7 @@ public final class ProjectedPortfolio {
 
         return new ProjectedPortfolio(
                 updatedBalances,
-                retainedNonQualifiedAssets);
+                retainedNonQualifiedAssets, taxableSuccession);
     }
 
     public BigDecimal getBalance(
@@ -227,7 +251,7 @@ public final class ProjectedPortfolio {
         return new ProjectedPortfolio(
                 updatedBalances,
                 retainedNonQualifiedAssets.multiply(
-                        BigDecimal.ONE.add(annualReturnRate)));
+                        BigDecimal.ONE.add(annualReturnRate)), taxableSuccession);
     }
 
     public ProjectedPortfolio withAdditionalCash(
@@ -250,7 +274,7 @@ public final class ProjectedPortfolio {
 
         return new ProjectedPortfolio(
                 accountBalances,
-                retainedNonQualifiedAssets.add(amount));
+                retainedNonQualifiedAssets.add(amount), taxableSuccession);
     }
 
     public ProjectedPortfolio withRetainedNonQualifiedAssetWithdrawal(
@@ -270,7 +294,7 @@ public final class ProjectedPortfolio {
 
         return new ProjectedPortfolio(
                 accountBalances,
-                retainedNonQualifiedAssets.subtract(amount));
+                retainedNonQualifiedAssets.subtract(amount), taxableSuccession);
     }
 
     public ProjectedPortfolio withWithdrawal(
@@ -354,7 +378,7 @@ public final class ProjectedPortfolio {
             return new ProjectedPortfolio(
                     accountBalances,
                     retainedNonQualifiedAssets.add(
-                            retainedNonQualifiedAssetGrowth));
+                            retainedNonQualifiedAssetGrowth), taxableSuccession);
         }
 
         List<ProjectedAccountBalance> updatedBalances =
@@ -388,7 +412,7 @@ public final class ProjectedPortfolio {
         return new ProjectedPortfolio(
                 updatedBalances,
                 retainedNonQualifiedAssets.add(
-                        retainedNonQualifiedAssetGrowth));
+                        retainedNonQualifiedAssetGrowth), taxableSuccession);
     }
 
 
@@ -450,6 +474,6 @@ public final class ProjectedPortfolio {
         }
 
         return new ProjectedPortfolio(updatedBalances,
-                retainedNonQualifiedAssets.add(retainedNonQualifiedAssetGrowth));
+                retainedNonQualifiedAssets.add(retainedNonQualifiedAssetGrowth), taxableSuccession);
     }
 }

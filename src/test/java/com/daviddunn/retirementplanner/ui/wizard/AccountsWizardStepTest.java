@@ -59,6 +59,38 @@ class AccountsWizardStepTest {
         });
     }
 
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {
+            "CERTIFICATE_OF_DEPOSIT", "MONEY_MARKET", "TREASURY_BILLS", "TAXABLE_OTHER"})
+    void cashProductEditsRetainTypeAndValidOwnership(AccountType type) throws Exception {
+        fx(() -> {
+            var draft = new NewPlanDraft();
+            draft.getPlan().setSpouse(new Person("Synthetic", "Spouse", LocalDate.of(1967, 1, 1)));
+            var portfolio = draft.getPlan().getAccountPortfolio();
+            var original = AccountFactory.create(type, "Original cash", AccountOwnership.PRIMARY, BigDecimal.TEN);
+            portfolio.addAccount(original);
+            var dialog = new AccountDialog(original, draft.getPlan().getHousehold(), true);
+            dialog.show();
+            ComboBox<AccountOwnership> owners = field(dialog, "ownershipCombo");
+            assertEquals(java.util.Set.of(AccountOwnership.values()), java.util.Set.copyOf(owners.getItems()));
+            owners.setValue(AccountOwnership.JOINT);
+            ((TextField) field(dialog, "nameField")).setText("Edited cash");
+            ((TextField) field(dialog, "balanceField")).setText("125.50");
+            button(dialog.getDialogPane(), "OK").fire();
+            assertFalse(dialog.isShowing());
+            var edited = dialog.getResult();
+            assertEquals(type, edited.getType());
+            assertEquals(TaxTreatment.CASH, edited.getTaxTreatment());
+            assertEquals(AccountOwnership.JOINT, edited.getOwnership());
+            assertEquals("Edited cash", edited.getName());
+            assertEquals(new BigDecimal("125.50"), edited.getCurrentBalance());
+            portfolio.replaceAccount(original, edited);
+            assertEquals(java.util.List.of(edited), portfolio.getAccounts());
+            portfolio.removeAccount(edited);
+            assertTrue(portfolio.getAccounts().isEmpty());
+        });
+    }
+
     @Test void ownershipChoicesUseHouseholdAndAccountTypeRules() throws Exception {
         fx(() -> {
             var draft = new NewPlanDraft();

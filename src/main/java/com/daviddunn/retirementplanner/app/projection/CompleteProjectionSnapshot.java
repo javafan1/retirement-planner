@@ -32,6 +32,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         String inputsDocument, String inputDigest, String provenance, RetainedProjectionSnapshot annual,
         List<NonInvestableYear> nonInvestable, Summary summary, BreakEvenPlanSummary people) {
     public static final int VERSION = 1;
+    public static final int TAXABLE_SURVIVORSHIP_VERSION = 2;
     private static final ObjectMapper JSON = new ObjectMapper(com.fasterxml.jackson.core.JsonFactory.builder()
             .streamReadConstraints(com.fasterxml.jackson.core.StreamReadConstraints.builder()
                     .maxNumberLength(4096).maxNestingDepth(80).maxStringLength(256000).build())
@@ -40,7 +41,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     public CompleteProjectionSnapshot {
-        if (version != VERSION) throw new IllegalArgumentException("Unsupported complete projection schema.");
+        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION) throw new IllegalArgumentException("Unsupported complete projection schema.");
         Objects.requireNonNull(id); Objects.requireNonNull(owner); Objects.requireNonNull(sourcePlanId); Objects.requireNonNull(acceptedAt);
         Objects.requireNonNull(inputsDocument); Objects.requireNonNull(inputDigest); Objects.requireNonNull(provenance);
         Objects.requireNonNull(annual); Objects.requireNonNull(summary); Objects.requireNonNull(people);
@@ -113,9 +114,65 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         } else if (!federalOnly && (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual))) {
             validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding);
         }
+        if (version == TAXABLE_SURVIVORSHIP_VERSION || hasTaxableSuccession(annual)) {
+            validateTaxableSuccession(restoreInputs(inputsDocument), annual);
+        }
     }
 
     private static final String OFF_KEY = "federal-only=";
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    public boolean appliesTaxableSurvivorship() {
+        return version == TAXABLE_SURVIVORSHIP_VERSION || hasTaxableSuccession(annual);
+    }
+
+    public String taxableSurvivorshipDisclosure() {
+        return "Taxable/cash survivorship: " + (appliesTaxableSurvivorship() ? "V1" : "Legacy (not modeled)");
+    }
+
+    private static boolean hasTaxableSuccession(RetainedProjectionSnapshot annual) {
+        return annual.years().stream().flatMap(year -> year.balances().stream())
+                .anyMatch(balance -> balance.taxableSuccession() != null);
+    }
+
+    private static void validateTaxableSuccession(RetirementPlanSnapshot inputs, RetainedProjectionSnapshot annual) {
+        var deaths = EffectiveHouseholdDeathView.resolve(inputs.getHousehold(),
+                inputs.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
+        for (var year : annual.years()) {
+            var authority = com.daviddunn.retirementplanner.domain.projection.TaxableAccountSuccession.resolve(deaths, year.year());
+            for (var balance : year.balances()) {
+                var account = annual.accounts().get(balance.account());
+                var expected = authority != null && authority.appliesTo(account.type(), account.owner()) ? authority : null;
+                if (!Objects.equals(expected, balance.taxableSuccession())) {
+                    throw new IllegalArgumentException("Taxable survivor ownership differs from the frozen death chronology.");
+                }
+            }
+        }
+        var originals = inputs.getAccountPortfolio().getAccounts();
+        for (int index = 0; index < originals.size(); index++) {
+            var original = originals.get(index);
+            if (original.getType().requiresIndividualOwnership()) continue;
+            if (index >= annual.accounts().size()) {
+                throw new IllegalArgumentException("Taxable survivor account has no original occurrence.");
+            }
+            var retained = annual.accounts().get(index);
+            if (original.getType() != retained.type() || original.getOwnership() != retained.owner()
+                    || !original.getName().equals(retained.name())
+                    || original.getCurrentBalance().compareTo(retained.currentBalance()) != 0) {
+                throw new IllegalArgumentException("Taxable survivor account differs from its frozen occurrence.");
+            }
+            for (var year : annual.years()) {
+                final int occurrence = index;
+                if (year.balances().stream().noneMatch(balance -> balance.account() == occurrence)) {
+                    throw new IllegalArgumentException("Taxable survivor account is missing an annual balance.");
+                }
+            }
+        }
+    }
+
+    private static ProjectionEngine historicalEngine(RetainedProjectionSnapshot annual, boolean authorizedFunding) {
+        if (!hasTaxableSuccession(annual)) return ProjectionEngine.forLegacyTaxableOwnership(authorizedFunding);
+        return authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+    }
 
     public static String federalOnlyStamp(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed result) {
@@ -139,7 +196,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalOnly(
             RetirementPlan frozen, RetainedProjectionSnapshot annual, String provenance) {
-        var outcome = new ProjectionEngine().projectFederalOnly(frozen);
+        var outcome = historicalEngine(annual, false).projectFederalOnly(frozen);
         if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
                 && federalOnlyStamp(frozen, completed).equals(provenance)
                 && RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
@@ -176,7 +233,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalTraditionalIra(
             String inputs, RetainedProjectionSnapshot annual) {
-        var outcome = new ProjectionEngine().projectFederalTraditionalIra(executionPlan(restoreInputs(inputs)));
+        var outcome = historicalEngine(annual, false).projectFederalTraditionalIra(executionPlan(restoreInputs(inputs)));
         if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
                 && RetainedProjectionSnapshot.captureFederalTraditionalIra(completed.projection()).equals(annual)) {
             return completed.projection();
@@ -228,7 +285,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     private static Projection replayRothSuccession(String inputsDocument, RetainedProjectionSnapshot annual,
             boolean authorizedFunding) {
         var plan = executionPlan(restoreInputs(inputsDocument));
-        var engine = authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+        var engine = historicalEngine(annual, authorizedFunding);
         var replay = engine.projectSpousalRothEmployerSuccession(plan);
         if (replay instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
                 && RetainedProjectionSnapshot.captureRothSuccession(completed).equals(annual)) {
@@ -291,7 +348,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         try {
             // The accepted rows cannot prove their own debits. Independently reproduce the scoped calculation
             // from the frozen opening graph and compare every retained field, including years without a debit.
-            var engine = authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+            var engine = historicalEngine(annual, authorizedFunding);
             if (versionedRoth && !matchesVersionedRoute(frozen, annual)) {
                 throw new IllegalArgumentException("Retained inheritance policy differs from normal execution.");
             }
@@ -443,7 +500,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var summary = new ProjectionSummaryService(
                 new com.daviddunn.retirementplanner.domain.projection.statistics.ProjectionStatisticsService(),
                 new IncomeSummaryService()).summarize(frozenPlan, projection);
-        return new CompleteProjectionSnapshot(VERSION, UUID.randomUUID(), owner, owner, acceptedAt, inputs, digest(inputs),
+        return new CompleteProjectionSnapshot(TAXABLE_SURVIVORSHIP_VERSION, UUID.randomUUID(), owner, owner, acceptedAt, inputs, digest(inputs),
                 SpousalInheritancePlanningEvidence.completed(frozenPlan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance(),
                         inputs, retained, ConditionalBenefitExecutionSemantics.completed(frozenPlan, inputs, retained,
                         PensionSelectionSemantics.PROVENANCE + (ProjectionEngine.selectsArkansas(frozenPlan)

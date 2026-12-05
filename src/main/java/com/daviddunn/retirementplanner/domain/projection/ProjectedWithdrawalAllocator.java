@@ -435,8 +435,7 @@ public final class ProjectedWithdrawalAllocator {
                             account,
                             withdrawal);
 
-            sources.add(IncomeSourceAttribution.withdrawal(account, withdrawal,
-                    IncomeSourceAttribution.withdrawalKind(account), purpose));
+            sources.add(portfolio.withdrawalReceipt(account, withdrawal, purpose));
 
             TaxTreatment taxTreatment =
                     account
@@ -674,9 +673,7 @@ public final class ProjectedWithdrawalAllocator {
                             remaining);
 
             if (withdrawal.signum() > 0) {
-                sources.add(IncomeSourceAttribution.withdrawal(account, withdrawal,
-                        IncomeSourceAttribution.withdrawalKind(account),
-                        IncomeSourceAttribution.Purpose.TAX_FUNDING));
+                sources.add(portfolio.withdrawalReceipt(account, withdrawal, IncomeSourceAttribution.Purpose.TAX_FUNDING));
 
                 switch (account
                         .getType()

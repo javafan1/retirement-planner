@@ -69,6 +69,30 @@ public enum AccountType {
             "Savings",
             TaxTreatment.CASH,
             false,
+            false),
+
+    CERTIFICATE_OF_DEPOSIT(
+            "Certificate of Deposit (CD)",
+            TaxTreatment.CASH,
+            false,
+            false),
+
+    MONEY_MARKET(
+            "Money Market",
+            TaxTreatment.CASH,
+            false,
+            false),
+
+    TREASURY_BILLS(
+            "Treasury Bills",
+            TaxTreatment.CASH,
+            false,
+            false),
+
+    TAXABLE_OTHER(
+            "Taxable Other",
+            TaxTreatment.CASH,
+            false,
             false);
 
     private final String displayName;
@@ -134,6 +158,10 @@ public enum AccountType {
 
             case BROKERAGE,
                  CHECKING,
+                 CERTIFICATE_OF_DEPOSIT,
+                 MONEY_MARKET,
+                 TREASURY_BILLS,
+                 TAXABLE_OTHER,
                  SAVINGS ->
                     ProjectionAssetType.TAXABLE;
 

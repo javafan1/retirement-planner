@@ -5,6 +5,8 @@ import com.daviddunn.retirementplanner.domain.projection.*;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
@@ -55,6 +57,29 @@ class ProjectionPdfExportTest {
             var projection = assertNotNullProjection(controller);
             var accepted = controller.getAcceptedProjectionSnapshot();
             var state = plan.getProjectionState();
+            if (profile.equals("live")) {
+                assertTrue(accepted.appliesTaxableSurvivorship());
+                assertTrue(accepted.annual().years().stream().flatMap(year -> year.balances().stream())
+                        .noneMatch(balance -> balance.taxableSuccession() != null));
+                var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                ledger.refreshProjections();
+                assertTrue(((javafx.scene.control.Label) ledger.lookup("#ledger-scope")).getText()
+                        .contains("Taxable/cash survivorship: V1"));
+                var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                        .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                        .disable(com.fasterxml.jackson.databind.MapperFeature.ALLOW_COERCION_OF_SCALARS);
+                var tree = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(accepted);
+                for (var marker : List.of("missing", "unknown", "malformed")) {
+                    var invalid = tree.deepCopy();
+                    switch (marker) {
+                        case "missing" -> invalid.remove("version");
+                        case "unknown" -> invalid.put("version", 99);
+                        default -> invalid.put("version", "V1");
+                    }
+                    assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                            () -> mapper.treeToValue(invalid, accepted.getClass()));
+                }
+            }
             if (!profile.equals("state-on")) {
                 assertEquals(switch (profile) {
                     case "401k" -> 17;
@@ -68,6 +93,7 @@ class ProjectionPdfExportTest {
             String viewed = runResultsPdf(summary, folder, true);
             String saved = runResultsPdf(summary, folder, false);
             assertEquals(viewed, saved);
+            if (profile.equals("live")) assertTrue(saved.replaceAll("\\s+", " ").contains("Taxable/cash survivorship: V1"));
             assertTrue(saved.contains(Integer.toString(projection.getFirstYear().getCalendarYear())));
             if (profile.equals("roth")) assertTrue(saved.contains("Original Roth employer"));
             if (profile.equals("mixed")) assertTrue(saved.contains("Decedent Roth 401(k)"));
@@ -75,13 +101,41 @@ class ProjectionPdfExportTest {
             assertSame(state, plan.getProjectionState());
             assertSame(projection, controller.peekCurrentProjection());
         });
+        if (profile.equals("live")) {
+            var file = folder.resolve("no-transition.json");
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            controller.saveAs(file);
+            var reopened = pdfTestController(folder.resolve("reopened-live"), false);
+            reopened.open(file);
+            reopened.getProjectionRestoration().toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(accepted, reopened.getAcceptedProjectionSnapshot());
+            assertTrue(reopened.getAcceptedProjectionSnapshot().appliesTaxableSurvivorship());
+        }
     }
 
-    @Test
-    void resultsHandlerExportsReopenedAndSwappedFederalHistory(@org.junit.jupiter.api.io.TempDir Path folder)
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void resultsHandlerExportsReopenedAndSwappedFederalHistory(boolean cashProducts, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = FederalOnlyExecutionTest.sixFamilyPostRbdPlan(true, false);
+        if (cashProducts) {
+            var portfolio = plan.getAccountPortfolio();
+            portfolio.addAccount(AccountFactory.create(AccountType.CERTIFICATE_OF_DEPOSIT,
+                    "Synthetic cash", AccountOwnership.PRIMARY, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.MONEY_MARKET,
+                    "Synthetic cash", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.TREASURY_BILLS,
+                    "Synthetic cash", AccountOwnership.JOINT, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.TAXABLE_OTHER,
+                    "Synthetic cash", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.BROKERAGE,
+                    "Synthetic brokerage", AccountOwnership.JOINT, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.CHECKING,
+                    "Synthetic checking", AccountOwnership.PRIMARY, BigDecimal.ZERO));
+            portfolio.addAccount(AccountFactory.create(AccountType.SAVINGS,
+                    "Synthetic savings", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+        }
         controller.newPlan(plan);
         assertNotNullProjection(controller);
         var owner = controller.getAcceptedProjectionSnapshot();
@@ -104,6 +158,64 @@ class ProjectionPdfExportTest {
         reopened.finishPlanOpen(reopened.preparePlanOpen(file).toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS));
         reopened.getProjectionRestoration().toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(beneficiary.id(), reopened.getAcceptedProjectionSnapshot().id());
+        if (cashProducts) {
+            var expectedTypes = List.of(AccountType.CERTIFICATE_OF_DEPOSIT, AccountType.MONEY_MARKET,
+                    AccountType.TREASURY_BILLS, AccountType.TAXABLE_OTHER);
+            var restored = reopened.getCurrentPlan().getAccountPortfolio().getAccounts().stream()
+                    .filter(account -> "Synthetic cash".equals(account.getName())).toList();
+            assertEquals(expectedTypes, restored.stream().map(account -> account.getType()).toList());
+            assertEquals(List.of(AccountOwnership.PRIMARY, AccountOwnership.SPOUSE,
+                    AccountOwnership.JOINT, AccountOwnership.SPOUSE),
+                    restored.stream().map(account -> account.getOwnership()).toList());
+            var originals = Files.readString(file);
+            var inherited = beneficiary.annual().years().stream()
+                    .flatMap(year -> year.balances().stream())
+                    .filter(balance -> balance.taxableSuccession() != null).toList();
+            assertFalse(inherited.isEmpty());
+            assertTrue(inherited.stream().allMatch(balance -> balance.taxableSuccession().policy().equals(TaxableAccountSuccession.POLICY)));
+            assertTrue(inherited.stream().allMatch(balance -> balance.taxableSuccession().survivor() == AccountOwnership.SPOUSE));
+            assertEquals(AccountOwnership.JOINT, restored.get(2).getOwnership());
+            var json = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+            for (var field : List.of("deathYear", "survivor", "policy")) {
+                var tampered = json.readTree(json.writeValueAsString(beneficiary));
+                var authority = (com.fasterxml.jackson.databind.node.ObjectNode) tampered.findValue("taxableSuccession");
+                assertNotNull(authority);
+                switch (field) {
+                    case "deathYear" -> authority.put(field, 2039);
+                    case "survivor" -> authority.put(field, "JOINT");
+                    default -> authority.put(field, "unknown-policy");
+                }
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class, () -> json.treeToValue(tampered,
+                        com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class));
+            }
+            var duplicate = json.readTree(json.writeValueAsString(beneficiary));
+            var balances = (com.fasterxml.jackson.databind.node.ArrayNode) duplicate.path("annual")
+                    .path("years").get(0).path("balances");
+            balances.add(balances.get(0).deepCopy());
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class, () -> json.treeToValue(duplicate,
+                    com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class));
+
+            var legacy = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                    ProjectionEngine.forLegacyTaxableOwnership(false).projectFederalOnly(beneficiary.restoreExecutionPlan()));
+            var legacyAnnual = com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot
+                    .captureFederalOnly(legacy);
+            var archived = new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
+                    1, UUID.randomUUID(), beneficiary.owner(), beneficiary.sourcePlanId(),
+                    beneficiary.acceptedAt(), beneficiary.inputsDocument(), beneficiary.inputDigest(), beneficiary.provenance(),
+                    legacyAnnual, beneficiary.nonInvestable(), beneficiary.summary(), beneficiary.people());
+            var archivedAgain = json.readValue(json.writeValueAsString(archived), archived.getClass());
+            assertEquals(legacyAnnual, archivedAgain.annual());
+            assertTrue(archivedAgain.restoreProjection().getYears().stream()
+                    .flatMap(year -> year.getEndingAccountSnapshots().stream()).noneMatch(balance -> balance.taxableSuccession() != null));
+            for (var wire : List.of("certificateOfDeposit", "moneyMarket", "treasuryBills", "taxableOther")) {
+                assertTrue(originals.contains("\"" + wire + "\""));
+            }
+            var invalid = folder.resolve("unknown-cash-type.json");
+            Files.writeString(invalid, originals.replace("\"taxableOther\"", "\"unknownCashProduct\""));
+            assertThrows(java.io.IOException.class, () ->
+                    new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().load(invalid));
+        }
         var priorTax = new ArrayList<String>();
         for (var expected : List.of(beneficiary, owner, beneficiary)) {
             if (!reopened.getAcceptedProjectionSnapshot().id().equals(expected.id())) {
@@ -123,6 +235,10 @@ class ProjectionPdfExportTest {
                 var viewed = runResultsPdf(summary, folder, true);
                 assertEquals(viewed, runResultsPdf(summary, folder, false));
                 assertTrue(viewed.contains("Decedent Roth 401(k)"));
+                if (cashProducts) {
+                    assertTrue(viewed.contains("TAXABLE AND CASH ACCOUNT OWNERSHIP"));
+                    assertTrue(viewed.replaceAll("\\s+", " ").contains("Original owner: JOINT. Effective owner: SPOUSE"));
+                }
                 assertTrue(viewed.contains(expected == owner ? "8,220" : "10,494"));
                 priorTax.add(viewed);
                 assertSame(state, reopened.getCurrentPlan().getProjectionState());
@@ -173,6 +289,129 @@ class ProjectionPdfExportTest {
             ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire();
             assertSame(accepted, controller.getAcceptedProjectionSnapshot());
             assertSame(current, controller.peekCurrentProjection());
+        });
+    }
+
+    @Test
+    void spouseFirstSchema19LedgerDistinguishesFreshAndArchivedOwners(@org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = SpousalIraDeathYearExecutionTest.opening(false, false, 2033, "0", "0", 1970, 1971);
+        var assumptions = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new com.daviddunn.retirementplanner.domain.model.PlanningAssumptions(
+                assumptions.getEconomicAssumptions(), assumptions.getTaxAssumptions(), assumptions.getWithdrawalAssumptions(),
+                assumptions.getDeathScenarioAssumptions(), 3, assumptions.getProjectionStartDate(), assumptions.getStateTaxAssumptions()));
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().forEach(portfolio::removeAccount);
+        portfolio.addAccount(AccountFactory.create(AccountType.ROTH_401K, "Synthetic Roth plan",
+                AccountOwnership.SPOUSE, new BigDecimal("350000")));
+        assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+        var originalOwners = Map.of("Synthetic Savings", AccountOwnership.SPOUSE,
+                "Synthetic Treasury", AccountOwnership.SPOUSE, "Synthetic Brokerage", AccountOwnership.JOINT,
+                "Synthetic Checking", AccountOwnership.JOINT, "Synthetic Money Market", AccountOwnership.PRIMARY);
+        for (var type : List.of(AccountType.SAVINGS, AccountType.TREASURY_BILLS, AccountType.BROKERAGE,
+                AccountType.CHECKING, AccountType.MONEY_MARKET)) {
+            String name = "Synthetic " + (type == AccountType.TREASURY_BILLS ? "Treasury" : type);
+            portfolio.addAccount(AccountFactory.create(type, name, originalOwners.get(name), new BigDecimal("50000")));
+        }
+        plan.getHousehold().addExpense(new com.daviddunn.retirementplanner.domain.financial.Expense(
+                "Synthetic spending", new BigDecimal("1000")));
+        controller.newPlan(plan);
+        assertNotNullProjection(controller);
+        var fresh = controller.getAcceptedProjectionSnapshot();
+        var old = assertInstanceOf(ProjectionExecutionResult.Completed.class, ProjectionEngine
+                .forLegacyTaxableOwnership(false).projectFederalOnly(fresh.restoreExecutionPlan()));
+        var archived = new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
+                1, UUID.randomUUID(), fresh.owner(), fresh.sourcePlanId(), fresh.acceptedAt(),
+                fresh.inputsDocument(), fresh.inputDigest(), fresh.provenance(),
+                com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot.captureFederalOnly(old),
+                fresh.nonInvestable(), fresh.summary(), fresh.people());
+        assertThrows(IllegalArgumentException.class, () ->
+                new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
+                        fresh.version(), archived.id(), archived.owner(), archived.sourcePlanId(), archived.acceptedAt(),
+                        archived.inputsDocument(), archived.inputDigest(), archived.provenance(),
+                        archived.annual(), archived.nonInvestable(), archived.summary(), archived.people()));
+        assertEquals(19, fresh.annual().schemaVersion());
+        assertEquals(19, archived.annual().schemaVersion());
+        assertEquals(3, fresh.annual().years().size());
+        for (int i = 0; i < 3; i++) {
+            var live = fresh.annual().years().get(i);
+            var legacy = archived.annual().years().get(i);
+            assertEquals(2033 + i, live.year());
+            assertEquals(legacy.ending(), live.ending());
+            assertEquals(legacy.withdrawal(), live.withdrawal());
+            assertEquals(legacy.federalTax(), live.federalTax());
+            assertEquals(legacy.sources().stream().map(source -> Arrays.asList(source.kind(), source.purpose(),
+                    source.account(), source.gross(), source.taxable())).toList(),
+                    live.sources().stream().map(source -> Arrays.asList(source.kind(), source.purpose(),
+                            source.account(), source.gross(), source.taxable())).toList());
+            assertEquals(4, live.balances().stream().filter(balance -> balance.taxableSuccession() != null
+                    && balance.taxableSuccession().policy().equals(TaxableAccountSuccession.POLICY)
+                    && balance.taxableSuccession().deathYear() == 2033
+                    && balance.taxableSuccession().survivor() == AccountOwnership.PRIMARY).count());
+            assertTrue(legacy.balances().stream().noneMatch(balance -> balance.taxableSuccession() != null));
+            assertEquals(legacy.balances().stream().map(b -> b.endingBalance()).toList(),
+                    live.balances().stream().map(b -> b.endingBalance()).toList());
+        }
+        assertSchema19Ledger(controller, originalOwners, true);
+        var components = new HashMap<>(plan.getProjectionComponents());
+        components.put(archived.id(), archived);
+        plan.installProjectionComponents(components);
+        plan.setBaseline(new com.daviddunn.retirementplanner.domain.baseline.ProjectionBaseline(
+                archived.restoreInputs(), java.time.LocalDateTime.now(), "Synthetic pre-policy history", archived.id()));
+        var state = plan.getProjectionState();
+        plan.setProjectionState(state.withRoles(state.owner(), state.current(),
+                new com.daviddunn.retirementplanner.app.projection.ProjectionRoleManifest.Reference(archived.id(), "0".repeat(64))));
+        var file = folder.resolve("synthetic-schema19.json");
+        controller.saveAs(file);
+        controller.save();
+        var reopened = pdfTestController(folder.resolve("reopened"), false);
+        reopened.open(file);
+        reopened.getProjectionRestoration().toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS);
+        for (var expected : List.of(fresh, archived, fresh)) {
+            if (!reopened.getAcceptedProjectionSnapshot().id().equals(expected.id())) {
+                assertTrue(reopened.commitProjectionSwap(reopened.prepareProjectionSwap().toCompletableFuture()
+                        .get(15, java.util.concurrent.TimeUnit.SECONDS)));
+                reopened.save();
+            }
+            assertEquals(expected.id(), reopened.getAcceptedProjectionSnapshot().id());
+            assertEquals(expected.annual(), reopened.getAcceptedProjectionSnapshot().annual());
+            assertSchema19Ledger(reopened, originalOwners, expected == fresh);
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(reopened);
+                summary.load(reopened.getCurrentPlan(), reopened.peekCurrentProjection(), expected.restoreNonInvestable());
+                var viewed = runResultsPdf(summary, folder, true);
+                assertEquals(viewed, runResultsPdf(summary, folder, false));
+                assertEquals(expected == fresh, viewed.contains("TAXABLE AND CASH ACCOUNT OWNERSHIP"));
+            });
+        }
+    }
+
+    private static void assertSchema19Ledger(ApplicationController controller,
+            Map<String, AccountOwnership> originalOwners, boolean fresh) throws Exception {
+        ProjectionChartViewTest.fx(() -> {
+            var view = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+            view.refreshProjections();
+            var scope = (javafx.scene.control.Label) view.lookup("#ledger-scope");
+            var selector = (ComboBox<Integer>) view.lookup("#ledger-year");
+            var table = (javafx.scene.control.TableView<?>) view.lookup("#ledger-accounts");
+            for (int year : List.of(2033, 2034, 2035)) {
+                selector.getSelectionModel().select(Integer.valueOf(year));
+                assertEquals(year, selector.getValue());
+                assertTrue(scope.getText().contains(fresh ? "Taxable/cash survivorship: V1" : "Taxable/cash survivorship: Legacy (not modeled)"));
+                int checked = 0;
+                for (int row = 0; row < table.getItems().size(); row++) {
+                    String label = table.getColumns().get(1).getCellData(row).toString();
+                    String name = label.substring(0, label.lastIndexOf(" (#"));
+                    var owner = originalOwners.get(name);
+                    if (owner == null) continue;
+                    checked++;
+                    assertEquals(owner.toString(), table.getColumns().get(3).getCellData(row));
+                    assertEquals((fresh ? AccountOwnership.PRIMARY : owner).toString(),
+                            table.getColumns().get(4).getCellData(row));
+                }
+                assertEquals(5, checked);
+            }
         });
     }
 

@@ -187,6 +187,10 @@ public class ProjectionPdfExporter {
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
             }
+            if (plan.getHousehold().hasSpouse() && !report.taxableSurvivorshipDisclosure().isEmpty()) {
+                writeKeyValue("Applied account policy", report.taxableSurvivorshipDisclosure(), GRAY);
+            }
+            writeTaxableSuccession(projection);
             writeRetirementSuccessionReceipts(projection);
             writeConditionalBenefits(plan,projection);
             finishPage();
@@ -197,6 +201,27 @@ public class ProjectionPdfExporter {
         } finally {
 
             document.close();
+        }
+    }
+
+    private void writeTaxableSuccession(Projection projection) throws IOException {
+        var seen = java.util.Collections.newSetFromMap(
+                new java.util.IdentityHashMap<com.daviddunn.retirementplanner.domain.financial.Account, Boolean>());
+        boolean heading = false;
+        for (var year : projection.getYears()) {
+            for (var balance : year.getEndingAccountSnapshots()) {
+                var authority = balance.taxableSuccession();
+                if (authority == null || !seen.add(balance.getAccount())) continue;
+                if (!heading) {
+                    ensureSpace(55);
+                    writeSectionHeading("TAXABLE AND CASH ACCOUNT OWNERSHIP", BLUE);
+                    heading = true;
+                }
+                var account = balance.getAccount();
+                writeKeyValue(account.getName(), "Original owner: " + account.getOwnership()
+                        + ". Effective owner: " + authority.survivor()
+                        + " from January 1, " + authority.deathYear() + ".", GRAY);
+            }
         }
     }
 

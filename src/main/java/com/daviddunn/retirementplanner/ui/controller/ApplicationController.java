@@ -1557,7 +1557,7 @@ public class ApplicationController {
                         : deathYearIra ? RetainedProjectionSnapshot.captureSpousalIraDeathYear(projection)
                         : appliedSpousal ? RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(projection)
                         : RetainedProjectionSnapshot.capture(projection);
-                complete = new CompleteProjectionSnapshot(1, java.util.UUID.randomUUID(), ownerIdentity, ownerIdentity, java.time.Instant.now(),
+                complete = new CompleteProjectionSnapshot(CompleteProjectionSnapshot.TAXABLE_SURVIVORSHIP_VERSION, java.util.UUID.randomUUID(), ownerIdentity, ownerIdentity, java.time.Instant.now(),
                         inputDocument, CompleteProjectionSnapshot.digest(inputDocument),
                         federalOnly ? CompleteProjectionSnapshot.federalOnlyStamp(executionPlan, done)
                         : com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence.completed(

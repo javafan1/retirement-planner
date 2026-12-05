@@ -153,7 +153,10 @@ class SurvivorHouseholdPoolingCharacterizationTest {
         for (var plan : List.of(cash, brokerage)) {
             var year = run(plan).getYears().getLast();
             var source = year.getIncomeSources().stream().filter(s -> s.purpose() == CASH_FLOW).findFirst().orElseThrow();
-            assertEquals(plan.getAccountPortfolio().getAccounts().getFirst().getOwnership(), source.owner().orElseThrow());
+            assertEquals(SPOUSE, source.owner().orElseThrow());
+            assertEquals(plan.getAccountPortfolio().getAccounts().getFirst().getOwnership(),
+                    source.account().orElseThrow().owner());
+            assertEquals(SPOUSE, source.taxableSuccession().orElseThrow().survivor());
             equal("0", year.getAdjustedGrossIncome());
             equal("9000", year.getEndingInvestableAssets());
             cashConserves(year);
@@ -252,7 +255,8 @@ class SurvivorHouseholdPoolingCharacterizationTest {
             var year = run(plan).getYears().getLast();
             var sources = year.getIncomeSources().stream().filter(s -> s.purpose() == CASH_FLOW).toList();
             if (order == TAXABLE_FIRST) {
-                assertEquals(List.of(JOINT), sources.stream().map(s -> s.owner().orElseThrow()).toList());
+                assertEquals(List.of(SPOUSE), sources.stream().map(s -> s.owner().orElseThrow()).toList());
+                assertEquals(JOINT, sources.getFirst().account().orElseThrow().owner());
                 equal("0", year.getAdjustedGrossIncome());
             } else {
                 assertEquals(List.of(PRIMARY, SPOUSE), sources.stream().map(s -> s.owner().orElseThrow()).toList());

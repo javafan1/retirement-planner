@@ -199,3 +199,31 @@ Native Windows acceptance passed for the FED-D3E Roth 401(k) integration and FED
 ### FED-D3F combined federal-only certification
 
 The bounded combined household includes original Traditional IRA, Rollover IRA, Roth IRA, Traditional 401(k), Traditional 403(b) and Roth 401(k). Existing IRA aggregation, separate employer obligations, per-contract 403(b) settlement, survivor conversion authority and RMD cutoffs continue to apply. Both Traditional elections preserve the independently authorized Roth employer rollover. The existing receiving-account and frozen Schema 19 contracts carry the combined execution. The individual-family limits above also apply in combination. Combined native Windows acceptance is pending.
+
+### Taxable Account Growth, Taxation, and Survivorship
+
+Native Windows acceptance for TAX-SURV-D was confirmed on December 5, 2026. The seven supported account types are Brokerage, Certificate of Deposit (CD), Money Market, Savings, Checking, Treasury Bills and Taxable Other. Brokerage has the `TAXABLE` classification. The other six have the `CASH` classification. Taxable Other uses the same modeled growth, withdrawal priority, receipt classification and tax-funding behavior as Checking.
+
+**Growth and funding**
+
+All seven accounts use the existing plan-level return assumption and portfolio balance allocation. The model applies growth to balances without automatically recognizing taxable interest, dividends or realized gains. There is no separate account return input for these products.
+
+The accounts participate in admitted household spending and tax funding, including recurring and discretionary expenses, healthcare, Medicare, federal tax and supported state/local tax. This includes tax arising from retirement distributions or Roth conversions. Taxable First orders CASH, TAXABLE, TAX_DEFERRED and ROTH. Tax Deferred First orders TAX_DEFERRED, CASH, TAXABLE and ROTH. Accounts within a class retain portfolio order. The model supports partial and multiple withdrawals, depletion and explicit insufficient-funds outcomes. CASH receipts carry an explicit modeled taxable principal amount of zero. Brokerage has an unknown taxable-gain component. Basic omits that component, and applicable Advanced source and NIIT admission restrictions remain.
+
+**Spouse successorship**
+
+Under `TAXABLE-CASH-SPOUSE-SUCCESSION-V1`, a qualifying account keeps its original occurrence, input owner, balance, growth behavior, funding priority and tax class. Both spouses retain their configured ownership while alive. Beginning January 1 of the modeled first-death year, the deceased spouse's eligible individually owned accounts and eligible joint accounts have the surviving spouse as effective owner. An individually owned account already held by the survivor keeps that owner. Both death directions are supported. At the second death, the existing terminal estate calculation applies without a further succession event.
+
+The ownership change creates no withdrawal, deposit, contribution, taxable receipt, basis adjustment or duplicate asset. January 1 is an annual planning convention. The model assumes eligible spousal successorship and does not verify title, beneficiaries, probate, trust terms, third-party interests, disputes, restrictions, institutional processing or actual transfer dates. Retirement elections, RMDs and conversion authority follow their separate rules.
+
+**Frozen results and execution boundaries**
+
+New accepted complete projection envelopes use version 2 to record V1, including results with no actual transition. Version 1 remains readable. Earlier version 1 results with validated succession evidence show V1, and evidence-free results preserve original attribution and show **Legacy (not modeled)**. The annual schema number, including Schema 19, does not identify the taxable/cash policy. The Account Projection Ledger and snapshot-backed married-household Results PDF use the selected frozen result. The detailed PDF ownership section appears only when actual succession evidence exists. Save, reopen and History Swap preserve the selected policy. An older build that only recognizes complete envelope version 1 may be unable to restore new version 2 results.
+
+Ownership is state-neutral. In admitted deterministic federal-only execution, switching residence with state/local taxes OFF does not change federal results. State-enabled paths retain their jurisdiction gates. Basic and Advanced retain their separate tax-source admission rules. Integrated Social Security, strategy comparison, longevity and Monte Carlo support remains limited to admitted paths and their own death context. Aggregate results do not reconstruct account-level authority. Fresh federal-only analyzer execution remains unavailable.
+
+**Tax and product limitations**
+
+The model has no separate calculation for taxable interest from growth, qualified or nonqualified dividends, short- or long-term gains, realized investment gains or losses, tax effects of unrealized changes, tax lots, aggregate investment basis, inherited basis step-up or step-down, or dividend reinvestment taxation. CDs are liquid in the model, with contractual interest, dates and penalties omitted. Treasury bills are modeled at liquid value without discount accrual, maturity or reinvestment schedules, or state exemption calculations. Money Market represents a deposit account. Specialized money market mutual fund taxation is outside this model.
+
+Actual taxable investment income can materially affect federal and state tax, Social Security benefit taxation, Medicare IRMAA, Roth conversion optimization, survivor tax and after-tax estate estimates. **Taxable Investment Income and Aggregate Cost Basis Modeling** is deferred. That work should keep economic balance growth separate from taxable investment-income classification.

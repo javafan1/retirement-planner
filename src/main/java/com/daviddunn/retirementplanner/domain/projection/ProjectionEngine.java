@@ -99,6 +99,7 @@ public class ProjectionEngine {
     private final OpeningRmdCalculator openingRmdCalculator;
     private final GovernmentRules governmentRules;
     private final boolean authorizedSurvivorFunding;
+    private final boolean legacyTaxableOwnership;
     private final ProjectedWithdrawalAllocator withdrawalAllocator;
 
     private final TaxFundingCalculator taxFundingCalculator;
@@ -250,6 +251,12 @@ public class ProjectionEngine {
 
     private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
             boolean arkansasProduction, boolean authorizedSurvivorFunding) {
+        this(taxFundingCalculator, arkansasValidation, arkansasProduction, authorizedSurvivorFunding, false);
+    }
+
+    private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
+            boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership) {
+        this.legacyTaxableOwnership = legacyTaxableOwnership;
         this.arkansasValidation = arkansasValidation;
         this.arkansasProduction = arkansasProduction;
         this.authorizedSurvivorFunding = authorizedSurvivorFunding;
@@ -457,10 +464,15 @@ public class ProjectionEngine {
                         == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
     }
 
+    /** Historical replay only. Earlier receipts attributed ordinary assets to the input owner. */
+    public static ProjectionEngine forLegacyTaxableOwnership(boolean authorizedSurvivorFunding) {
+        return new ProjectionEngine(new TaxFundingCalculator(), null, false, authorizedSurvivorFunding, true);
+    }
+
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
         var decision = federalOnlyRetirementDecision(plan);
-        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true);
+        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true, legacyTaxableOwnership);
         SpousalIraRmdPolicy retirement = null;
         RothEmployerSuccession roth = null;
         boolean mixedIras = false;
@@ -509,7 +521,7 @@ public class ProjectionEngine {
     public ProjectionExecutionResult projectFederalTraditionalIra(RetirementPlan plan) {
         var decision = federalRetirementDecision(plan);
         FederalRetirementIntegration.requireFloridaBasic(plan, decision);
-        var engine = new ProjectionEngine(taxFundingCalculator.withCanonicalTrialReceipts(), null, false, true);
+        var engine = new ProjectionEngine(taxFundingCalculator.withCanonicalTrialReceipts(), null, false, true, legacyTaxableOwnership);
         var retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
                 decision.election(), decision.deathYearMinimumPolicy());
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
@@ -1140,6 +1152,10 @@ public class ProjectionEngine {
                     : new com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitEvaluator().evaluate(benefitDefinitions,
                             new com.daviddunn.retirementplanner.domain.benefit.BenefitEvaluationContext(benefitPrimaryBirth,benefitSpouseBirth,deathView,benefitOpening,calendarYear));
             try {
+                if (!legacyTaxableOwnership) {
+                    projectedPortfolio = projectedPortfolio.withTaxableSuccession(
+                            TaxableAccountSuccession.resolve(deathView, calendarYear));
+                }
                 var annualReturn = economicPath.investmentReturnForYear(calendarYear);
                 if (rothSuccession != null) {
                     projectedPortfolio = rothSuccession.applyOpeningTransfers(projectedPortfolio, calendarYear, rothOwners, rothTransfers, stateLocalTaxesDisabled());
@@ -1863,7 +1879,7 @@ public class ProjectionEngine {
                         .map(projected ->
                                 new ProjectedAccountSnapshot(
                                         projected.getAccount(),
-                                        projected.getBalance()))
+                                        projected.getBalance(), endingPortfolio.taxableSuccession(projected.getAccount())))
                         .toList();
         /*
          * Aggregate ending-assets value reported by

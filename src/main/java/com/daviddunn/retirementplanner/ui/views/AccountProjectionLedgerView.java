@@ -223,6 +223,7 @@ public final class AccountProjectionLedgerView extends VBox {
             policyDetails.setText("");
             return;
         }
+        policySummary = " | " + snapshot.taxableSurvivorshipDisclosure();
         var frozen = snapshot.restoreExecutionPlan();
         var assumptions = frozen.getPlanningAssumptions();
         var death = assumptions.getDeathScenarioAssumptions();
@@ -232,7 +233,7 @@ public final class AccountProjectionLedgerView extends VBox {
                         .matcher(snapshot.provenance()).results().findFirst().map(match -> match.group(1)).orElse("")
                 : roth.traditionalPolicy();
         if (roth != null) {
-            policySummary = " | Roth inheritance: Spousal Roth Succession";
+            policySummary += " | Roth inheritance: Spousal Roth Succession";
         }
         if (!traditional.isEmpty() && !traditional.equals("NONE")) {
             var selection = assumptions.getEconomicAssumptions().getSpousalInheritance();

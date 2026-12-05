@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.app.montecarlo;
 
 import com.daviddunn.retirementplanner.domain.analysis.*;
+import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.financial.Expense;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.*;
@@ -88,6 +89,68 @@ class MonteCarloStrategyComparisonTest {
         assertTrue(result.outcomes().stream().anyMatch(p -> p.status() == BOTH_COMPLETED));
         assertThrows(UnsupportedOperationException.class, () -> result.outcomes().clear());
         assertThrows(UnsupportedOperationException.class, () -> result.outcomes().getFirst().outcomeA().annualInvestableAssets().clear());
+    }
+
+    @Test
+    void cashProductFundingMatchesCheckingInFixedSeedComparison() {
+        var checking = MonteCarloFundingTest.plan("10000", "1000", 1);
+        var products = MonteCarloFundingTest.plan("10000", "1000", 1);
+        for (var plan : List.of(checking, products)) {
+            for (var account : List.copyOf(plan.getAccountPortfolio().getAccounts())) {
+                plan.getAccountPortfolio().removeAccount(account);
+            }
+        }
+        for (var type : List.of(AccountType.CERTIFICATE_OF_DEPOSIT, AccountType.MONEY_MARKET,
+                AccountType.TREASURY_BILLS, AccountType.TAXABLE_OTHER)) {
+            products.getAccountPortfolio().addAccount(AccountFactory.create(
+                    type, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("2500")));
+            checking.getAccountPortfolio().addAccount(AccountFactory.create(
+                    AccountType.CHECKING, "Synthetic cash", AccountOwnership.PRIMARY, new BigDecimal("2500")));
+        }
+        var request = fixed(checking, products, 2, 2027);
+        for (var pair : run(request).outcomes()) {
+            assertEquals(BOTH_COMPLETED, pair.status());
+            assertEquals(pair.outcomeA(), pair.outcomeB());
+            assertEquals(0, new BigDecimal("9000").compareTo(
+                    pair.outcomeB().annualInvestableAssets().get(2027)));
+        }
+    }
+
+    @Test
+    void fixedSeedUsesOverriddenDeathForTaxableCashSurvivor() {
+        var plan = MonteCarloFundingTest.plan("10000", "1000", 3);
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.replaceAccount(portfolio.getAccounts().getFirst(),
+                AccountFactory.create(AccountType.TAXABLE_OTHER, "Synthetic cash", AccountOwnership.JOINT,
+                        new BigDecimal("10000")));
+        plan.getHousehold().peopleByOwner().forEach((owner, person) -> person.addIncomeSource(
+                new SocialSecurityIncome("Synthetic retirement benefit", owner, person.getBirthDate().plusYears(67),
+                        null, BigDecimal.ZERO, 67, BigDecimal.ZERO, 2027)));
+        var inputAssumptions = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(inputAssumptions.getEconomicAssumptions(),
+                inputAssumptions.getTaxAssumptions(), inputAssumptions.getWithdrawalAssumptions(),
+                new DeathScenarioAssumptions(DeathScenario.PRIMARY_DIES, 2028, 67), 3,
+                inputAssumptions.getProjectionStartDate()));
+        var lifetime = new HouseholdLifetimeScenario(Optional.of(java.time.Year.of(2028)), Optional.empty());
+        var settings = MonteCarloSettings.forPlan(plan, 2, 417, BigDecimal.ZERO);
+        var request = request(plan, plan, new MonteCarloStrategyComparisonRequest.Fixed(settings,
+                LocalDate.of(2027, 1, 1), 2029, lifetime));
+        var comparison = run(request);
+        assertEquals(comparison, run(request));
+        for (var pair : comparison.outcomes()) {
+            assertEquals(BOTH_COMPLETED, pair.status());
+            assertEquals(pair.outcomeA(), pair.outcomeB());
+        }
+        var context = ProjectionEvaluationContext.withLifetimeScenario(lifetime)
+                .withSurvivorClaimingAge(67).withExactEndingYear(2029);
+        plan.setPlanningAssumptions(inputAssumptions);
+        var annual = new ProjectionEngine().projectWithOutcome(plan, context,
+                request.worldSource().apply(0).economicPath()).completedYears();
+        assertNull(annual.getFirst().getEndingAccountSnapshots().getFirst().taxableSuccession());
+        assertEquals(AccountOwnership.SPOUSE,
+                annual.get(1).getEndingAccountSnapshots().getFirst().taxableSuccession().survivor());
+        assertEquals(0, comparison.outcomes().getFirst().outcomeA().annualInvestableAssets().get(2029)
+                .compareTo(annual.getLast().getEndingInvestableAssets()));
     }
 
     @Test

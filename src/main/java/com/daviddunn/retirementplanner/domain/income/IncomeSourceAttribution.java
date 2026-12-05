@@ -10,6 +10,7 @@ import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.TaxTreatment;
 import com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition;
+import com.daviddunn.retirementplanner.domain.projection.TaxableAccountSuccession;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -38,7 +39,21 @@ public record IncomeSourceAttribution(
         @com.fasterxml.jackson.annotation.JsonIgnore Optional<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode,
         @com.fasterxml.jackson.annotation.JsonIgnore Optional<SuccessorRmd> successorRmd,
         @com.fasterxml.jackson.annotation.JsonIgnore Optional<SuccessorOrdinary> successorOrdinary,
-        @com.fasterxml.jackson.annotation.JsonIgnore Optional<RetirementOwnershipDisposition> successorConversion) {
+        @com.fasterxml.jackson.annotation.JsonIgnore Optional<RetirementOwnershipDisposition> successorConversion,
+        @com.fasterxml.jackson.annotation.JsonIgnore Optional<TaxableAccountSuccession> taxableSuccession) {
+
+    public IncomeSourceAttribution(Kind kind, Purpose purpose, Optional<AccountOwnership> owner,
+            Optional<AccountReference> account, Optional<AccountReference> destination, String description,
+            BigDecimal grossAmount, Optional<BigDecimal> modeledTaxableAmount, OptionalInt taxYear,
+            Optional<PensionFacts> pension, Optional<com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitReceipt> conditionalBenefit,
+            Optional<com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation> niit,
+            Optional<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode,
+            Optional<SuccessorRmd> successorRmd, Optional<SuccessorOrdinary> successorOrdinary,
+            Optional<RetirementOwnershipDisposition> successorConversion) {
+        this(kind, purpose, owner, account, destination, description, grossAmount, modeledTaxableAmount,
+                taxYear, pension, conditionalBenefit, niit, calculationMode, successorRmd, successorOrdinary,
+                successorConversion, Optional.empty());
+    }
 
     public IncomeSourceAttribution(Kind kind, Purpose purpose, Optional<AccountOwnership> owner,
             Optional<AccountReference> account, Optional<AccountReference> destination, String description,
@@ -209,9 +224,23 @@ public record IncomeSourceAttribution(
                 throw new IllegalArgumentException("Invalid survivor-owned IRA Roth conversion evidence.");
             }
         });
+        Objects.requireNonNull(taxableSuccession).ifPresent(authority -> {
+            var reference = account.orElseThrow();
+            if (kind != Kind.ORDINARY_WITHDRAWAL || (purpose != Purpose.CASH_FLOW && purpose != Purpose.TAX_FUNDING)
+                    || !authority.appliesTo(reference.type(), reference.owner())
+                    || owner.orElse(null) != authority.survivor()
+                    || taxYear.orElse(authority.deathYear()) < authority.deathYear()
+                    || grossAmount.signum() <= 0 || destination.isPresent()
+                    || successorRmd.isPresent() || successorOrdinary.isPresent() || successorConversion.isPresent()
+                    || pension.isPresent() || conditionalBenefit.isPresent() || niit.isPresent() || calculationMode.isPresent()
+                    || !modeledTaxableAmount.equals(reference.type().getTaxTreatment() == TaxTreatment.CASH
+                            ? Optional.of(BigDecimal.ZERO) : Optional.empty())) {
+                throw new IllegalArgumentException("Invalid taxable account survivor withdrawal authority.");
+            }
+        });
         account.ifPresent(reference -> {
             if (owner.orElse(null) != reference.owner() && successorRmd.isEmpty() && successorOrdinary.isEmpty()
-                    && successorConversion.isEmpty()) {
+                    && successorConversion.isEmpty() && taxableSuccession.isEmpty()) {
                 throw new IllegalArgumentException("Source account owner must match income owner.");
             }
         });
@@ -233,7 +262,13 @@ public record IncomeSourceAttribution(
     public IncomeSourceAttribution inYear(int year) {
         return new IncomeSourceAttribution(kind, purpose, owner, account, destination,
                 description, grossAmount, modeledTaxableAmount, OptionalInt.of(year), pension, conditionalBenefit, niit,
-                calculationMode, successorRmd, successorOrdinary, successorConversion);
+                calculationMode, successorRmd, successorOrdinary, successorConversion, taxableSuccession);
+    }
+
+    public IncomeSourceAttribution forTaxableSuccessor(TaxableAccountSuccession authority) {
+        return new IncomeSourceAttribution(kind, purpose, Optional.of(authority.survivor()), account, destination,
+                description, grossAmount, modeledTaxableAmount, taxYear, pension, conditionalBenefit, niit,
+                calculationMode, successorRmd, successorOrdinary, successorConversion, Optional.of(authority));
     }
 
     /** Reattributes one fully taxable ordinary debit using its resolved original position and recipient. */

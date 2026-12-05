@@ -60,6 +60,11 @@ final class AccountProjectionLedger {
         for (int yearIndex = 0; yearIndex < annual.years().size(); yearIndex++) {
             var year = annual.years().get(yearIndex);
             var closingBalances = balances(year);
+            var taxableSuccession = new java.util.HashMap<Integer,
+                    com.daviddunn.retirementplanner.domain.projection.TaxableAccountSuccession>();
+            for (var balance : year.balances()) {
+                if (balance.taxableSuccession() != null) taxableSuccession.put(balance.account(), balance.taxableSuccession());
+            }
             var priorBalances = yearIndex == 0 ? java.util.Map.<Integer, BigDecimal>of()
                     : balances(annual.years().get(yearIndex - 1));
             var movements = activities(year);
@@ -83,7 +88,12 @@ final class AccountProjectionLedger {
                             || yearIndex > 0 && years.getLast().get(index).status().equals("Depleted"));
                 Authority authority = closing == null ? Authority.UNAVAILABLE
                         : new Authority(account.owner().toString(), depleted ? "Depleted" : "Active");
-                if (account.owner() == deceased && death.getDeathYear() != null && year.year() >= death.getDeathYear()) {
+                var taxable = taxableSuccession.get(index);
+                if (taxable != null) {
+                    authority = new Authority(taxable.survivor().toString(), depleted ? "Depleted" : "Survivor owned",
+                            "Modeled survivor ownership since January 1, " + taxable.deathYear());
+                } else if (account.type().requiresIndividualOwnership() && account.owner() == deceased
+                        && death.getDeathYear() != null && year.year() >= death.getDeathYear()) {
                     authority = successor(index, year, death.getDeathYear(), dispositions);
                 }
                 yearRows.add(new Row(index, year.year(), account.name(), account.type().toString(), account.owner(),
@@ -200,9 +210,14 @@ final class AccountProjectionLedger {
                 case OPENING_RMD -> add(result, index,
                         new Activity("RMD paid before projection (" + receipt.gross().toPlainString() + ")",
                                 null, null, receipt.taxable()));
-                case ORDINARY_WITHDRAWAL, ORDINARY_RETIREMENT_WITHDRAWAL -> add(result, index,
-                        new Activity(receipt.purpose() == Purpose.TAX_FUNDING ? "Tax funding" : "Spending withdrawal",
-                                null, receipt.gross(), receipt.taxable()));
+                case ORDINARY_WITHDRAWAL, ORDINARY_RETIREMENT_WITHDRAWAL -> {
+                    String purpose = receipt.purpose() == Purpose.TAX_FUNDING ? "Tax funding" : "Spending withdrawal";
+                    if (receipt.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL
+                            && receipt.owner() != annual.accounts().get(index).owner()) {
+                        purpose += " (" + receipt.owner() + ")";
+                    }
+                    add(result, index, new Activity(purpose, null, receipt.gross(), receipt.taxable()));
+                }
                 default -> { }
             }
         }

@@ -39,6 +39,10 @@ import java.util.Objects;
         @JsonSubTypes.Type(
                 value = CheckingAccount.class,
                 name = "checking"),
+        @JsonSubTypes.Type(value = CertificateOfDepositAccount.class, name = "certificateOfDeposit"),
+        @JsonSubTypes.Type(value = MoneyMarketAccount.class, name = "moneyMarket"),
+        @JsonSubTypes.Type(value = TreasuryBillsAccount.class, name = "treasuryBills"),
+        @JsonSubTypes.Type(value = TaxableOtherAccount.class, name = "taxableOther"),
 
         @JsonSubTypes.Type(
                 value = SavingsAccount.class,
