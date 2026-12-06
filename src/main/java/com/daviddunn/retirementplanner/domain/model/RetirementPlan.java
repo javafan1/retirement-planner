@@ -13,6 +13,19 @@ import java.util.List;
 import java.util.Objects;
 
 public class RetirementPlan {
+    private volatile BasicStateTaxEstimatorAssumptions basicStateTaxEstimatorAssumptions;
+
+    /** Plan editing metadata. This is outside frozen financial projection inputs. */
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public BasicStateTaxEstimatorAssumptions getBasicStateTaxEstimatorAssumptions() {
+        return basicStateTaxEstimatorAssumptions;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonSetter(nulls = com.fasterxml.jackson.annotation.Nulls.FAIL)
+    public void setBasicStateTaxEstimatorAssumptions(BasicStateTaxEstimatorAssumptions assumptions) {
+        basicStateTaxEstimatorAssumptions = assumptions;
+    }
+
     private FinancialCalculationMode financialCalculationMode;
 
     /** Null is the preserved pre-mode wire contract, never an application preference. */

@@ -82,9 +82,9 @@ public final class AnalysisFingerprintService {
             if (!kind.isMonteCarlo()) {
                 com.daviddunn.retirementplanner.app.projection.DeterministicExpenseInputs.removeVolatility(f);
             }
-            var allowed = Set.of("planId", "household", "accountPortfolio", "planningAssumptions", "rothConversionRequest", "baseline", "nonInvestableAssets", "analyzerConfigurations", "projectionState", "conditionalBenefits", "financialCalculationMode");
+            var allowed = Set.of("planId", "household", "accountPortfolio", "planningAssumptions", "rothConversionRequest", "baseline", "nonInvestableAssets", "analyzerConfigurations", "projectionState", "conditionalBenefits", "financialCalculationMode", "basicStateTaxEstimatorAssumptions");
             f.fieldNames().forEachRemaining(name -> { if (!allowed.contains(name)) throw new IllegalArgumentException("Unclassified plan field: " + name); });
-            f.remove(List.of("planId", "baseline", "analyzerConfigurations", "projectionState"));
+            f.remove(List.of("planId", "baseline", "analyzerConfigurations", "projectionState", "basicStateTaxEstimatorAssumptions"));
             if (com.daviddunn.retirementplanner.domain.financial.ContractualPremiums.requiresCapability(plan)) plan.validateHouseholdReferences();
             com.daviddunn.retirementplanner.app.projection.ConditionalBenefitFinancialInputs.normalize(f);
             com.daviddunn.retirementplanner.app.projection.DeterministicExpenseInputs.normalizePremiums(f);

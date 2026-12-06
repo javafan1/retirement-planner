@@ -1,0 +1,174 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "synthetic-test-1",
+  "referenceTaxYear": 2025,
+  "publishedOn": "2026-10-02",
+  "rateMethodology": "Synthetic test values. No legal reference data.",
+  "maintenancePolicy": "Test fixture only.",
+  "states": [
+    {
+      "code": "FL",
+      "displayName": "Florida",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Synthetic deduction guidance."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://reference.invalid/FL",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-10-01",
+      "limitations": [
+        "Synthetic example only. State-base differences and conditional retirement rules are not represented by these data."
+      ]
+    },
+    {
+      "code": "MI",
+      "displayName": "Michigan",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.1250
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Synthetic deduction guidance."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://reference.invalid/MI",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-10-01",
+      "limitations": [
+        "Synthetic example only. State-base differences and conditional retirement rules are not represented by these data."
+      ]
+    },
+    {
+      "code": "CA",
+      "displayName": "California",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Synthetic deduction guidance."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://reference.invalid/CA",
+          "covers": [
+            "SOCIAL_SECURITY"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-10-01",
+      "limitations": [
+        "Synthetic example only. State-base differences and conditional retirement rules are not represented by these data."
+      ]
+    }
+  ]
+}

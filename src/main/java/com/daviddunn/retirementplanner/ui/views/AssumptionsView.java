@@ -131,6 +131,7 @@ public class AssumptionsView extends VBox {
     private RetirementPlan currentPlan;
     private final ComboBox<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode = new ComboBox<>();
     private final Label calculationModeHelp = new Label();
+    private final BasicStateTaxEstimatorPane basicStateEstimator = new BasicStateTaxEstimatorPane();
     private final Button establishCalculationMode = new Button("Use Selected Mode Explicitly");
     private boolean calculationModeEdited;
     private boolean lastApplyChangedCalculationMode;
@@ -732,6 +733,7 @@ public class AssumptionsView extends VBox {
                 inputRow(original, futureFederalMarginalRateEffectiveYearField));
         adjustment.getStyleClass().add("assumptions-rate-adjustment");
         tax.getChildren().addAll(adjustment, inputRow(original, stateIncomeTaxRateField), inputRow(original, localIncomeTaxRateField));
+        tax.getChildren().add(basicStateEstimator);
         VBox estate = section(original, "Estate & Heir Assumptions", estimatedHeirTaxRateField);
         List<VBox> sections = List.of(timeline, survivor, economic, socialSecurityBenefitsCard,
                 socialSecurityReductionCard, tax, estate);
@@ -1356,6 +1358,7 @@ public class AssumptionsView extends VBox {
 
         updateOpeningRmdButtonVisibility();
         loading = false;
+        if (!guidedCreation) basicStateEstimator.load(plan);
         updateDeathScenarioFields();
         updateDirty();
     }
@@ -1415,7 +1418,13 @@ public class AssumptionsView extends VBox {
         alabamaPensionNotice.update(List.of());
         if (currentPlan != null) {
             load(currentPlan);
+            if (!guidedCreation) basicStateEstimator.reset();
         }
+    }
+
+    public void setOnBasicStateEstimatorApply(java.util.function.BiConsumer<RetirementPlan,
+            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions> callback) {
+        basicStateEstimator.setOnApply(callback);
     }
 
     public void setOnReviewPension(java.util.function.Consumer<Pension> action) {

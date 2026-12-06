@@ -1,0 +1,3251 @@
+{
+  "schemaVersion": 1,
+  "catalogVersion": "2025.1",
+  "referenceTaxYear": 2025,
+  "publishedOn": "2026-12-06",
+  "rateMethodology": "Tax year 2025 resident guidance. Verified flat statutory rates and broad no-tax results are suggestions. Other state rate schedules require manual entry.",
+  "maintenancePolicy": "Review official sources before each release. Retain the reference year and never replace saved assumptions.",
+  "states": [
+    {
+      "code": "AK",
+      "displayName": "Alaska",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://treasury.dor.alaska.gov/docs/treasurydivisionlibraries/ambba/meeting-minutes/2025_05_15_ambba_packet.pdf#page=155",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Permanent Fund dividends remain subject to federal rules.",
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "AL",
+      "displayName": "Alabama",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.revenue.alabama.gov/wp-content/uploads/2026/01/25f40bk.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.revenue.alabama.gov/individual-corporate/income-exempt-from-alabama-income-taxation/",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Defined-benefit pensions and eligible distributions can be treated differently from other withdrawals.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "AR",
+      "displayName": "Arkansas",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.dfa.arkansas.gov/wp-content/uploads/2025_AR1000F_and_AR1000NR_Instructions.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.dfa.arkansas.gov/wp-content/uploads/2025_TaxBrackets.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Retirement exemptions depend on plan, age, and annual cap.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "AZ",
+      "displayName": "Arizona",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 2.5
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://azdor.gov/sites/default/files/document/FORMS_INDIVIDUAL_2025_140i.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://azdor.gov/forms/individual-income-tax-highlights",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Some public pensions receive a limited subtraction. Verify treatment of the particular plan.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "CA",
+      "displayName": "California",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.ftb.ca.gov/forms/2025/2025-540-booklet.html",
+          "covers": [
+            "RATE",
+            "DEDUCTION",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS"
+          ]
+        },
+        {
+          "url": "https://www.ftb.ca.gov/file/personal/income-types/social-security.html",
+          "covers": [
+            "SOCIAL_SECURITY"
+          ]
+        },
+        {
+          "url": "https://www.ftb.ca.gov/forms/2025/2025-1005-publication.pdf",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "California basis and conformity differences may affect taxable pension, IRA and conversion amounts.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "CO",
+      "displayName": "Colorado",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.4
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.colorado.gov/income-tax-topics-social-security-pensions-and-annuities",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://tax.colorado.gov/individual-income-tax-guide",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security and retirement subtractions depend on age, income and source. Review how the subtractions interact.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "CT",
+      "displayName": "Connecticut",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://portal.ct.gov/-/media/drs/forms/2025/income/2025-ct-1040-instructions_1225.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security and pension or IRA subtractions use separate eligibility rules and income thresholds.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "DE",
+      "displayName": "Delaware",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://revenue.delaware.gov/frequently-asked-questions/personal-income-tax-faqs/",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The retirement exclusion depends on age and eligible income. Wilmington local tax is outside this reference.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "FL",
+      "displayName": "Florida",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://floridarevenue.com/faq/Pages/FAQDetails.aspx?FAQID=1466",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "GA",
+      "displayName": "Georgia",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 5.19
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://dor.georgia.gov/retirees-faq",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://dor.georgia.gov/document/document/2025-it-511-individual-income-tax-booklet/download",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Retirement exclusions depend on age or disability and applicable limits.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "HI",
+      "displayName": "Hawaii",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.hawaii.gov/forms/d_25table-on/",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://tax.hawaii.gov/forms/a1_b1_1income/",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://files.hawaii.gov/tax/forms/current/n11ins-2025.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Public pensions and qualifying employer-funded benefits may differ from employee-funded benefits and IRA withdrawals.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "IA",
+      "displayName": "Iowa",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 3.8
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://revenue.iowa.gov/taxes/tax-guidance/individual-income-tax/retirement-income-tax-guidance",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS"
+          ]
+        },
+        {
+          "url": "https://revenue.iowa.gov/press-release/2024-10-16/idr-announces-2025-individual-income-tax-brackets-and-interest-rates",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://revenue.iowa.gov/taxes/frequently-asked-questions/individual-income",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Retirement exclusion depends on age, disability, or eligible survivor status and the type of distribution. Local surtaxes are outside this reference.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "ID",
+      "displayName": "Idaho",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 5.3
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.idaho.gov/taxes/income-tax/individual-income/specific-guidance-for-individual-income-tax/specific-guidance-for-individuals-seniors-and-retirees/",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY"
+          ]
+        },
+        {
+          "url": "https://tax.idaho.gov/pressrelease/whats-new-for-2025-income-tax-returns/",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The retirement-benefits deduction applies to specified plans subject to eligibility limits.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "IL",
+      "displayName": "Illinois",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.95
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.illinois.gov/individuals/pension.html",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://tax.illinois.gov/forms/incometax/currentyear/individual/il-1040-instr/what-is-new.html",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://tax.illinois.gov/questionsandanswers/answer.99.html",
+          "covers": [
+            "ROTH_CONVERSIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Illinois subtracts many federally taxed qualified retirement amounts. Verify plan qualification and conversion type before applying an exclusion to a combined category.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "IN",
+      "displayName": "Indiana",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 3
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://secure.in.gov/dor/i-am-a/individual/deductions/",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://secure.in.gov/dor/resources/tax-rates-and-reports/rates-fees-and-penalties/",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://secure.in.gov/dor/i-am-a/individual/individual-income-county-tax-rates-by-year/",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Some government retirement benefits use special deductions. County income tax is outside the suggested rate.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "KS",
+      "displayName": "Kansas",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.ksrevenue.gov/incomebook25.html",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.ksrevenue.gov/faqs-taxii.html",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Certain public pensions qualify for subtraction while other retirement income can remain taxable.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "KY",
+      "displayName": "Kentucky",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://revenue.ky.gov/Forms/740-NP%20Packet%20Instructions%20%282025%29.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://revenue.ky.gov/Forms/Schedule%20P%20%282025%29.pdf",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Pension and qualifying plan or IRA exclusions depend on source, service dates and caps.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "LA",
+      "displayName": "Louisiana",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 3
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://revenue.louisiana.gov/individuals/general-resources/individual-income-tax/",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://revenue.louisiana.gov/tax-education-and-faqs/faqs/income-tax-reform/did-the-annual-retirement-exemption-change/",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://revenue.louisiana.gov/tax-education-and-faqs/faqs/individual-income-tax/is-there-a-list-of-retirement-system-benefits-that-may-be-excluded-from-louisiana-income-tax/",
+          "covers": [
+            "PENSION_ANNUITY"
+          ]
+        },
+        {
+          "url": "https://revenue.louisiana.gov/tax-forms/individuals/it-540-1-1-25/",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://legis.la.gov/Legis/LawPrint.aspx?d=102134",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Certain retirement systems are exempt. The general retirement exemption has age and dollar limits.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "MA",
+      "displayName": "Massachusetts",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.mass.gov/doc/2025-form-1-instructions/download",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.mass.gov/info-details/differences-between-ma-and-federal-tax-law-for-personal-income",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The ordinary rate can be supplemented by a high-income surtax. Pension source and prior Massachusetts taxation of contributions can change treatment.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "MD",
+      "displayName": "Maryland",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.marylandcomptroller.gov/content/dam/mdcomp/tax/instructions/2025/resident-booklet.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://services.marylandcomptroller.gov/taxes/en/seniors-and-retirees?id=kb_article_view&sysparm_article=KB0010205",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The pension exclusion depends on age or disability, plan type, and Social Security benefits. County and Baltimore City tax are outside the reference rate.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "ME",
+      "displayName": "Maine",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www3.maine.gov/revenue/faq/individual-income-tax",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.maine.gov/revenue/sites/maine.gov.revenue/files/inline-files/ind_tax_rate_sched_2025.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The pension deduction has eligibility limits and can interact with Social Security. Review the source of retirement payments.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "MI",
+      "displayName": "Michigan",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.25
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.michigan.gov/taxes/iit/tax-guidance/tax-year-info/tax-year-2025-guidance",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.michigan.gov/taxes/iit/tax-guidance/tax-situations/retirement-and-pension-benefits/additions-and-subtractions",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Government, private and retirement-plan benefits can differ by birth year, plan qualification and deduction method.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "MN",
+      "displayName": "Minnesota",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.revenue.state.mn.us/social-security-benefit-subtraction",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.revenue.state.mn.us/public-pension-subtraction",
+          "covers": [
+            "PENSION_ANNUITY"
+          ]
+        },
+        {
+          "url": "https://www.revenue.state.mn.us/minnesota-income-tax-rates-and-brackets",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security subtraction depends on income and filing status. Some qualified public pensions receive a separate subtraction.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "MO",
+      "displayName": "Missouri",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://dor.mo.gov/forms/4711_2025.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://dor.mo.gov/forms/MO-A_2025.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://dor.mo.gov/faq/taxation/individual/pension.html",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Public and private retirement deduction eligibility and amounts differ by benefit type and income.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "MS",
+      "displayName": "Mississippi",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.4
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.dor.ms.gov/individual/individual-income-tax-frequently-asked-questions",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://www.dor.ms.gov/sites/default/files/tax-forms/individual/80100251%202.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The flat positive rate applies above an exempt band determined per taxpayer. Qualifying retirement benefits differ from early or excess distributions.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "MT",
+      "displayName": "Montana",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.revenue.mt.gov/files/forms/Montana-Individual-Income-Tax-Return-Form-2-Instructions/2025_Montana_Individual_Income_Tax_Return_Form_2_Instructions.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Montana has a separate Social Security worksheet. Consult current instructions for state retirement adjustments and conversion treatment.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NC",
+      "displayName": "North Carolina",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.25
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.ncdor.gov/taxes-forms/individual-income-tax/tax-rate-schedules",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://www.ncdor.gov/taxes-forms/individual-income-tax/filing-topics/social-security-and-railroad-retirement-benefits",
+          "covers": [
+            "SOCIAL_SECURITY"
+          ]
+        },
+        {
+          "url": "https://www.ncdor.gov/taxes-forms/individual-income-tax/filing-topics/bailey-decision-concerning-federal-state-and-local-retirement-benefits",
+          "covers": [
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The Bailey exclusion applies only to qualifying government retirement benefits and plans.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "ND",
+      "displayName": "North Dakota",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.tax.nd.gov/sites/www/files/documents/forms/individual/2025-iit/2025-individual-income-tax-booklet.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Certain public-service or military retirement income can be treated differently from other pensions.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NE",
+      "displayName": "Nebraska",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/f_Individual_Income_Tax_Booklet.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://revenue.nebraska.gov/sites/default/files/doc/tax-forms/2025/2025_Tax_Calculation_Schedule.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security included in federal AGI is excluded. Military retirement has separate treatment.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NH",
+      "displayName": "New Hampshire",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://www.revenue.nh.gov/taxes-glance/interest-dividends-tax/",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.revenue.nh.gov/news-and-media/repeal-nh-interest-and-dividends-tax-now-effect",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The interest and dividends tax repeal applies to periods beginning on or after January 1, 2025.",
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NJ",
+      "displayName": "New Jersey",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.nj.gov/treasury/taxation/pdf/current/1040i.pdf?os=0",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Retirement exclusion depends on age or disability, income, and basis. Previously taxed contributions can affect conversion amounts.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NM",
+      "displayName": "New Mexico",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.tax.newmexico.gov/individuals/online-services-overview/personal-income-tax-forms/",
+          "covers": [
+            "RATE",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.nmlegis.gov/handouts/RSTP%20121525%20Item%202%20B%20Tax%20Expenditure%20Report.pdf",
+          "covers": [
+            "SOCIAL_SECURITY"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security and age-related exemptions depend on income or filing status. Some public-service retirement has separate treatment.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NV",
+      "displayName": "Nevada",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://tax.nv.gov/about-nevada-department-of-taxation/income-tax-in-nevada/",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "NY",
+      "displayName": "New York",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.tax.ny.gov/pdf/2025/inc/it201i_2025.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Government pensions and qualifying other retirement income are treated differently. Age, limits and conversion qualifications matter. NYC and Yonkers taxes are outside the reference.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "OH",
+      "displayName": "Ohio",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.ohio.gov/individual/file-now/annual-tax-rates",
+          "covers": [
+            "RATE"
+          ]
+        },
+        {
+          "url": "https://tax.ohio.gov/individual/file-now/senior-citizens-and-ohio-income-tax",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Retirement credits depend on eligibility. School district and municipal income taxes are outside the reference.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "OK",
+      "displayName": "Oklahoma",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://oklahoma.gov/tax/helpcenter/income-tax.html",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://oklahoma.gov/tax/individuals/pay-taxes.html",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security is subtracted. Retirement exclusions vary by source, plan qualification and cap.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "OR",
+      "displayName": "Oregon",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.oregon.gov/dor/forms/FormsPubs/publication-or-17_101-431_2025.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Some federal pension amounts and previously taxed retirement amounts have separate treatment. Local Portland-area income taxes are outside the reference.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "PA",
+      "displayName": "Pennsylvania",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 3.07
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.pa.gov/content/dam/copapwp-pagov/en/revenue/documents/formsandpublications/formsforindividuals/pit/documents/2025/2025_pa-40in.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Qualified retirement and early distributions differ, and state basis and rollover rules can affect taxable amounts. Local earned-income taxes are outside the reference.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "RI",
+      "displayName": "Rhode Island",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.ri.gov/sites/g/files/xkgbur541/files/2025-11/2025%201040R%20Instructions_d.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://tax.ri.gov/sites/g/files/xkgbur541/files/2026-02/PUB_2026-01_Retirement_Income_Guide.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security and pension modifications depend on age and income. IRA distributions do not qualify for the pension modification.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "SC",
+      "displayName": "South Carolina",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.dor.sc.gov/sites/dor/files/forms/IITPacket_2025.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General and military retirement deductions have separate eligibility rules. Age and dollar limits matter.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "SD",
+      "displayName": "South Dakota",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://dor.sd.gov/individuals/taxes",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "TN",
+      "displayName": "Tennessee",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://revenue.support.tn.gov/hc/en-us/articles/360057371832-HIT-18-Pension-Income-Social-Security-401-k-and-IRA-Distributions",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.tn.gov/revenue/taxes/hall-income-tax/due-date-and-tax-rates.html",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The Hall income tax on certain dividends and interest was repealed effective January 1, 2021.",
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "TX",
+      "displayName": "Texas",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://tcss.legis.texas.gov/Docs/CN/htm/CN.8.htm#8.24-a",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "UT",
+      "displayName": "Utah",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "FLAT_STATUTORY_RATE",
+        "suggestedPercent": 4.5
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://files.tax.utah.gov/tax/train/webinars/2026-01-15-presentation.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY"
+          ]
+        },
+        {
+          "url": "https://files.tax.utah.gov/tax/forms/current/tc-40inst.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "The Social Security credit phases out by income and filing status. The retirement credit and other state credits have separate rules.",
+        "The statutory rate applies to the state tax base, which can differ from the Basic planning base. Review this rate."
+      ]
+    },
+    {
+      "code": "VA",
+      "displayName": "Virginia",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.tax.virginia.gov/news/virginia-taxes-and-your-retirement",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://www.tax.virginia.gov/subtractions",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS"
+          ]
+        },
+        {
+          "url": "https://www.tax.virginia.gov/sites/default/files/taxforms/individual-income-tax/2025/760-2025.pdf",
+          "covers": [
+            "RATE",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Age and military benefit subtractions can change taxable income. Verify the applicable eligibility and deduction limits.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "VT",
+      "displayName": "Vermont",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.vermont.gov/individuals/income-tax-returns/social-security-exemption",
+          "covers": [
+            "SOCIAL_SECURITY"
+          ]
+        },
+        {
+          "url": "https://tax.vermont.gov/sites/tax/files/documents/IN-112-Instr-2025.pdf",
+          "covers": [
+            "PENSION_ANNUITY",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://tax.vermont.gov/sites/tax/files/documents/TaxRateSched-2025.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Social Security and eligible public-service pension exemptions depend on income and benefit source.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "WA",
+      "displayName": "Washington",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://dor.wa.gov/taxes-rates/income-tax/frequently-asked-questions-about-income-tax",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://dor.wa.gov/about/statistics-reports/tax-manuals/tax-reference-manual/individual-income-tax",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Separate capital gains and local taxes are outside this reference. The state reports individual income tax legislation effective in 2028.",
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "WI",
+      "displayName": "Wisconsin",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://www.revenue.wi.gov/TaxForms2025/2025-ScheduleSB-inst.pdf",
+          "covers": [
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        },
+        {
+          "url": "https://www.revenue.wi.gov/TaxForms2025/2025-Form1-ES-inst.pdf",
+          "covers": [
+            "RATE"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "Certain public pensions are exempt. Other qualifying retirement amounts can receive an age- and income-dependent subtraction.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "WV",
+      "displayName": "West Virginia",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": true,
+      "rate": {
+        "type": "USER_ENTRY_REQUIRED",
+        "suggestedPercent": null
+      },
+      "socialSecurity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pensionAnnuity": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "pretaxDistributions": {
+        "treatment": "CONDITIONAL",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "rothConversions": {
+        "treatment": "NOT_VERIFIED",
+        "suggestedInclusionPercent": null,
+        "requiresUserReview": true
+      },
+      "deduction": {
+        "suggestedAmount": null,
+        "guidance": "Review the state taxable base and applicable deductions. Enter a planning deduction only if it represents your household."
+      },
+      "conditionalRules": true,
+      "confidence": "OFFICIAL_CONDITIONAL",
+      "requiredReviewFields": [
+        "RATE",
+        "SOCIAL_SECURITY",
+        "PENSION_ANNUITY",
+        "PRETAX_DISTRIBUTIONS",
+        "ROTH_CONVERSIONS",
+        "DEDUCTION"
+      ],
+      "officialReferences": [
+        {
+          "url": "https://tax.wv.gov/Documents/PIT/2025/it140.PersonalIncomeTaxFormsAndInstructions.2025.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "For 2025 the Social Security subtraction depends on income and filing status. Retirement modifications depend on source, age and other eligibility.",
+        "Enter a planning rate. State brackets, credits and local taxes are outside this reference."
+      ]
+    },
+    {
+      "code": "WY",
+      "displayName": "Wyoming",
+      "referenceTaxYear": 2025,
+      "incomeTaxApplies": false,
+      "rate": {
+        "type": "NO_INDIVIDUAL_INCOME_TAX",
+        "suggestedPercent": 0
+      },
+      "socialSecurity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pensionAnnuity": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "pretaxDistributions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "rothConversions": {
+        "treatment": "EXCLUDED",
+        "suggestedInclusionPercent": 0,
+        "requiresUserReview": false
+      },
+      "deduction": {
+        "suggestedAmount": 0,
+        "guidance": "Zero is a planning value because this reference has no general state individual income tax."
+      },
+      "conditionalRules": false,
+      "confidence": "VERIFIED_GENERAL",
+      "requiredReviewFields": [],
+      "officialReferences": [
+        {
+          "url": "https://sao.wyo.gov/wp-content/uploads/2026/01/2025-ACFR-12.22.25.pdf",
+          "covers": [
+            "RATE",
+            "SOCIAL_SECURITY",
+            "PENSION_ANNUITY",
+            "PRETAX_DISTRIBUTIONS",
+            "ROTH_CONVERSIONS",
+            "DEDUCTION"
+          ]
+        }
+      ],
+      "sourcesVerifiedOn": "2026-12-06",
+      "limitations": [
+        "General individual income tax only. Local, specialized and other taxes are outside this reference."
+      ]
+    }
+  ]
+}

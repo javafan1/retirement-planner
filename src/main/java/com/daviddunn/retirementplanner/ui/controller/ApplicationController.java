@@ -576,6 +576,7 @@ public class ApplicationController {
         if (!reason.isEmpty()) return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException(reason));
         if (modified) return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Save the plan before swapping projections."));
         var owner = currentPlan; var manifest = owner.getProjectionState(); var baseline = owner.getBaseline();
+        var basicEstimator = owner.getBasicStateTaxEstimatorAssumptions();
         var file = currentFile; long epoch = projectionEpoch.get(), revision = sourcePlanRevision, sequence = ++swapSequence;
         var components = owner.getProjectionComponents();
         cancelControlledProjection();
@@ -625,6 +626,7 @@ public class ApplicationController {
             var inputs = originalBaseline.restoreInputs();
             var target = new RetirementPlan(inputs.getHousehold(), inputs.getAccountPortfolio(), inputs.getPlanningAssumptions(),
                     inputs.getRothConversionRequest(), inputs.getNonInvestableAssets(), owner.getPlanId(), inputs.getConditionalBenefits());
+            target.setBasicStateTaxEstimatorAssumptions(basicEstimator);
             if (inputs.getFinancialCalculationMode() != null) target.setFinancialCalculationMode(inputs.getFinancialCalculationMode());
             target.setBaseline(new ProjectionBaseline(originalCurrent.restoreInputs(),
                     java.time.LocalDateTime.ofInstant(originalCurrent.acceptedAt(), java.time.ZoneId.systemDefault()),
@@ -692,6 +694,7 @@ public class ApplicationController {
                 throw new IllegalStateException("Choose a different filename; preserve the recovery backup.");
             diagnostics.stage(PlanSaveDiagnostics.Stage.OWNER_CAPTURE);
             var owner = currentPlan; var file = currentFile; var revision = sourcePlanRevision; var epoch = projectionEpoch.get();
+            var basicEstimator = owner.getBasicStateTaxEstimatorAssumptions();
             var inputs = CompleteProjectionSnapshot.freeze(owner); var baseline = owner.getBaseline();
             diagnostics.stage(PlanSaveDiagnostics.Stage.PLAN_COPY_RECONSTRUCTION);
             var baselineInputs = baseline == null ? null : CompleteProjectionSnapshot.freeze(baseline.getSnapshot());
@@ -711,6 +714,7 @@ public class ApplicationController {
                     var roots = CompleteProjectionSnapshot.restoreInputs(inputs);
                     var copy = new RetirementPlan(roots.getHousehold(), roots.getAccountPortfolio(), roots.getPlanningAssumptions(),
                             roots.getRothConversionRequest(), roots.getNonInvestableAssets(), identity, roots.getConditionalBenefits());
+                    copy.setBasicStateTaxEstimatorAssumptions(basicEstimator);
             if (roots.getFinancialCalculationMode() != null) copy.setFinancialCalculationMode(roots.getFinancialCalculationMode());
                     if (baseline != null) copy.setBaseline(new ProjectionBaseline(CompleteProjectionSnapshot.restoreInputs(baselineInputs),
                             baseline.getSavedAt(), baseline.getDescription(), baseline.getProjectionSnapshotId()));
@@ -741,7 +745,9 @@ public class ApplicationController {
                     || !java.util.Objects.equals(currentPlan.getPlanId(), saved.planId))
                 throw new IllegalStateException("The captured plan was saved, but the active plan changed; its state was not replaced.");
             boolean metadataMatches = currentPlan.getProjectionState() == saved.manifest
-                    && currentPlan.getBaseline() == saved.baseline && currentPlan.getAnalyzerConfigurations() == saved.configurations;
+                    && currentPlan.getBaseline() == saved.baseline && currentPlan.getAnalyzerConfigurations() == saved.configurations
+                    && java.util.Objects.equals(currentPlan.getBasicStateTaxEstimatorAssumptions(),
+                            saved.committed.getBasicStateTaxEstimatorAssumptions());
             boolean inputsMatch = sourcePlanRevision == saved.revision && projectionEpoch.get() == saved.epoch
                     && saved.inputs.equals(CompleteProjectionSnapshot.freeze(currentPlan));
             boolean identityChanges = !java.util.Objects.equals(saved.planId, saved.committed.getPlanId());
@@ -891,6 +897,7 @@ public class ApplicationController {
         if (planFileBusy) return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("A plan file operation is in progress."));
         if (currentFile == null) return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Save the plan explicitly first."));
         var owner = currentPlan; var file = currentFile; var revision = sourcePlanRevision; var epoch = projectionEpoch.get();
+        var basicEstimator = owner.getBasicStateTaxEstimatorAssumptions();
         var inputs = CompleteProjectionSnapshot.freeze(owner); var baseline = owner.getBaseline();
         var baselineInputs = baseline == null ? null : CompleteProjectionSnapshot.freeze(baseline.getSnapshot());
         var manifest = owner.getProjectionState(); var configurations = owner.getAnalyzerConfigurations();
@@ -903,6 +910,7 @@ public class ApplicationController {
             var roots = CompleteProjectionSnapshot.restoreInputs(inputs);
             var copy = new RetirementPlan(roots.getHousehold(), roots.getAccountPortfolio(), roots.getPlanningAssumptions(),
                     roots.getRothConversionRequest(), roots.getNonInvestableAssets(), identity, roots.getConditionalBenefits());
+            copy.setBasicStateTaxEstimatorAssumptions(basicEstimator);
             if (roots.getFinancialCalculationMode() != null) copy.setFinancialCalculationMode(roots.getFinancialCalculationMode());
             if (baseline != null) copy.setBaseline(new ProjectionBaseline(CompleteProjectionSnapshot.restoreInputs(baselineInputs),
                     baseline.getSavedAt(), baseline.getDescription(), baseline.getProjectionSnapshotId()));
@@ -928,6 +936,8 @@ public class ApplicationController {
                 || sourcePlanRevision != saved.revision || projectionEpoch.get() != saved.epoch
                 || currentPlan.getProjectionState() != saved.manifest || currentPlan.getBaseline() != saved.baseline
                 || currentPlan.getAnalyzerConfigurations() != saved.configurations
+                || !java.util.Objects.equals(currentPlan.getBasicStateTaxEstimatorAssumptions(),
+                        saved.committed.getBasicStateTaxEstimatorAssumptions())
                 || !saved.inputs.equals(CompleteProjectionSnapshot.freeze(currentPlan)))
             throw new IllegalStateException("The plan changed during Save. The original file operation completed, but nothing was swapped.");
         var committed = saved.committed;
@@ -2277,6 +2287,24 @@ public class ApplicationController {
                 .orElse(null);
     }
 
+
+    /** Configuration-only edits must leave accepted projection and analysis revisions intact. */
+    public synchronized void applyBasicStateTaxEstimatorAssumptions(RetirementPlan owner,
+            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions assumptions) {
+        java.util.Objects.requireNonNull(assumptions);
+        if (owner != currentPlan || planFileBusy || swapPreparing || isArkansasProjectionRunning()) {
+            throw new IllegalStateException("Finish the active plan operation before applying estimator assumptions.");
+        }
+        if (com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(owner)
+                != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                || assumptions.jurisdiction() != owner.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()) {
+            throw new IllegalStateException("Review assumptions for the active Basic plan and its saved residence.");
+        }
+        if (!assumptions.equals(owner.getBasicStateTaxEstimatorAssumptions())) {
+            owner.setBasicStateTaxEstimatorAssumptions(assumptions);
+            modified = true;
+        }
+    }
 
     public void markModified() {
 

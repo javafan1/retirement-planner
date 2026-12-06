@@ -136,6 +136,10 @@ public class MainWindow {
         projectionYearView = new ProjectionYearView();
         expensesView = new ExpensesView();
         assumptionsView = new AssumptionsView();
+        assumptionsView.setOnBasicStateEstimatorApply((plan, assumptions) -> {
+            controller.applyBasicStateTaxEstimatorAssumptions(plan, assumptions);
+            updateWindowTitle();
+        });
         assumptionsView.refreshResidenceChoices(controller.stateLocalIncomeTaxesEnabled());
         resultsView = new ResultsView();
         resultsSummaryView =

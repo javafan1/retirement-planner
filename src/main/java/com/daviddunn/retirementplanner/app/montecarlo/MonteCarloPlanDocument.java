@@ -29,6 +29,7 @@ public final class MonteCarloPlanDocument {
             byte[] bytes = JSON.writeValueAsBytes(plan);
             if (plan.getProjectionState() != null) bytes = com.daviddunn.retirementplanner.persistence.PlanConfigurationTransaction.replace(bytes, "projectionState", null);
             if (plan.getAnalyzerConfigurations() != null) bytes = com.daviddunn.retirementplanner.persistence.PlanConfigurationTransaction.replace(bytes, "analyzerConfigurations", null);
+            if (plan.getBasicStateTaxEstimatorAssumptions() != null) bytes = com.daviddunn.retirementplanner.persistence.PlanConfigurationTransaction.replace(bytes, "basicStateTaxEstimatorAssumptions", null);
             var json = new String(bytes, java.nio.charset.StandardCharsets.UTF_8); read(json); return json;
         }
         catch (Exception e) { throw new IllegalArgumentException("Cannot freeze Monte Carlo plan inputs.", e); }
