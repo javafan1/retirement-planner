@@ -1,0 +1,283 @@
+{
+  "version" : 2,
+  "id" : "da7a89b1-74e7-47e6-ba17-d5595319f346",
+  "owner" : "8efbc4a0-fde1-4dca-92ba-005b71a29f7e",
+  "sourcePlanId" : "8efbc4a0-fde1-4dca-92ba-005b71a29f7e",
+  "acceptedAt" : 1796560918.773239400,
+  "inputsDocument" : "{\"household\":{\"primaryPerson\":{\"firstName\":\"Synthetic\",\"lastName\":\"Participant\",\"birthDate\":\"1966-01-01\",\"mortalityCategory\":null,\"accounts\":[],\"incomeSources\":[]},\"spouse\":{\"firstName\":\"Synthetic\",\"lastName\":\"Spouse\",\"birthDate\":\"1967-01-01\",\"mortalityCategory\":null,\"accounts\":[],\"incomeSources\":[]},\"expenses\":[]},\"accountPortfolio\":{\"accounts\":[{\"accountType\":\"traditional\",\"name\":\"Original IRA\",\"ownership\":\"PRIMARY\",\"currentBalance\":500000,\"openingRmdAccountData\":null},{\"accountType\":\"roth\",\"name\":\"Roth IRA\",\"ownership\":\"PRIMARY\",\"currentBalance\":0,\"openingRmdAccountData\":null},{\"accountType\":\"checking\",\"name\":\"Cash reserve\",\"ownership\":\"PRIMARY\",\"currentBalance\":20000,\"openingRmdAccountData\":null}]},\"planningAssumptions\":{\"economicAssumptions\":{\"expectedAnnualInvestmentReturn\":0,\"expectedAnnualInflationRate\":0,\"generalInflationRate\":0,\"healthcareInflationRate\":0,\"socialSecurityColaRate\":0},\"taxAssumptions\":{\"federalTaxBracketGrowthRate\":0.025,\"standardDeductionGrowthRate\":0.025,\"stateIncomeTaxRate\":0,\"localIncomeTaxRate\":0,\"filingStatus\":\"MARRIED_FILING_JOINTLY\",\"estimatedHeirTaxRateOnTaxDeferredAssets\":0.25,\"futureFederalMarginalRateAdjustment\":null,\"futureFederalMarginalRateEffectiveYear\":null},\"withdrawalAssumptions\":{\"withdrawalStrategyType\":\"TAXABLE_FIRST\",\"rothConversionStrategy\":\"NONE\"},\"deathScenarioAssumptions\":{\"deathScenario\":\"BOTH_SURVIVE\",\"deathYear\":null,\"survivorClaimingAge\":null,\"postDeathExpenseFactor\":1},\"projectionLengthYears\":1,\"projectionStartDate\":\"2026-01-01\",\"stateTaxAssumptions\":{\"jurisdiction\":\"MI\",\"calculationMethod\":\"SIMPLIFIED_STATE_ESTIMATE\",\"effectiveRateOverride\":null}},\"rothConversionRequest\":{\"enabled\":true,\"startYear\":2026,\"annualAmount\":40000,\"stopRule\":\"NEVER\",\"strategy\":\"FIXED_AMOUNT\",\"frequency\":\"ONE_TIME\",\"customTargetTaxableIncome\":null},\"nonInvestableAssets\":[],\"financialCalculationMode\":\"BASIC\"}",
+  "inputDigest" : "89caaad3c7758219aab1b7e3ba5ebc892f0dfbe2fedb80f80ae194ae8f63c696",
+  "provenance" : "conditional-benefits=deterministic-basic-niit-not-modeled-v1; binding=cf759cf0acb9e95356be76721f73595fc5d24093ad374f7e6994f59a9b6013be; pension-selection=death-selected-v2; Accepted normal projection; retained schema 1; original build version not recorded",
+  "annual" : {
+    "schemaVersion" : 1,
+    "accounts" : [ {
+      "type" : "TRADITIONAL_IRA",
+      "name" : "Original IRA",
+      "owner" : "PRIMARY",
+      "currentBalance" : 500000,
+      "openingRmd" : null,
+      "participant" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      },
+      "inherited" : null
+    }, {
+      "type" : "ROTH_IRA",
+      "name" : "Roth IRA",
+      "owner" : "PRIMARY",
+      "currentBalance" : 0,
+      "openingRmd" : null,
+      "participant" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      },
+      "inherited" : null
+    }, {
+      "type" : "CHECKING",
+      "name" : "Cash reserve",
+      "owner" : "PRIMARY",
+      "currentBalance" : 20000,
+      "openingRmd" : null,
+      "participant" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      },
+      "inherited" : null
+    } ],
+    "years" : [ {
+      "index" : 0,
+      "year" : 2026,
+      "primaryAge" : 60,
+      "beginning" : 520000,
+      "growth" : 0.00,
+      "income" : 0,
+      "socialSecurity" : {
+        "primaryOwnBenefit" : 0,
+        "spouseOwnBenefit" : 0,
+        "primarySpousalExcessBenefit" : 0,
+        "spouseSpousalExcessBenefit" : 0,
+        "primarySurvivorCandidate" : 0,
+        "spouseSurvivorCandidate" : 0,
+        "primarySelection" : "NONE",
+        "spouseSelection" : "NONE",
+        "householdBenefit" : 0
+      },
+      "expenses" : 0.00,
+      "cashNeed" : 0.00,
+      "withdrawal" : 780.00,
+      "rmd" : 0.00,
+      "rmdBefore" : 0,
+      "rmdDuring" : 0,
+      "excessRmd" : 0.00,
+      "taxFunding" : 780.00,
+      "ending" : 519220.00,
+      "balances" : [ {
+        "account" : 0,
+        "endingBalance" : 460000.00000000000000
+      }, {
+        "account" : 1,
+        "endingBalance" : 40000.00000000000000
+      }, {
+        "account" : 2,
+        "endingBalance" : 19220.00000000000000
+      } ],
+      "agi" : 40000,
+      "taxableSocialSecurity" : 0,
+      "federalTaxable" : 7800,
+      "federalDeduction" : 32200,
+      "federalTax" : 780.00,
+      "stateTax" : 0,
+      "michiganRetirementIncome" : 40000,
+      "michiganDeduction" : 40000,
+      "michiganTaxable" : 0,
+      "effectiveRate" : 0.0195000000,
+      "state" : {
+        "jurisdiction" : "MI",
+        "method" : "SIMPLIFIED_STATE_ESTIMATE",
+        "status" : "CALCULATED",
+        "incomeTax" : 0,
+        "limitations" : [ ],
+        "michigan" : {
+          "retirementIncome" : 40000,
+          "deduction" : 40000,
+          "taxableIncome" : 0,
+          "incomeTax" : 0,
+          "ordinaryIncome" : 40000,
+          "exemption" : 11800,
+          "eligibleRetirementIncome" : 40000,
+          "decisions" : [ {
+            "source" : {
+              "kind" : "ROTH_CONVERSION",
+              "purpose" : "CONVERSION",
+              "owner" : "PRIMARY",
+              "account" : {
+                "account" : 0,
+                "participant" : {
+                  "separationStatus" : "UNKNOWN",
+                  "separationDate" : null,
+                  "retirementConditionsStatus" : "UNKNOWN",
+                  "retirementConditionsMetDate" : null
+                }
+              },
+              "destination" : {
+                "account" : 1,
+                "participant" : {
+                  "separationStatus" : "UNKNOWN",
+                  "separationDate" : null,
+                  "retirementConditionsStatus" : "UNKNOWN",
+                  "retirementConditionsMetDate" : null
+                }
+              },
+              "description" : "Original IRA",
+              "gross" : 40000,
+              "taxable" : 40000,
+              "taxYear" : 2026,
+              "pension" : null
+            },
+            "qualification" : "QUALIFYING",
+            "eligibleAmount" : 40000,
+            "reason" : "IRA_AGE_QUALIFIED_SHARED_RETIREMENT_LIMIT"
+          } ],
+          "limitations" : [ ]
+        },
+        "unavailableReasons" : [ ]
+      },
+      "medicare" : {
+        "magi" : 40000,
+        "bracket" : {
+          "filingStatus" : "MARRIED_FILING_JOINTLY",
+          "minimum" : 0,
+          "maximum" : 218000,
+          "minimumInclusive" : true,
+          "maximumInclusive" : true,
+          "monthlyB" : 202.90,
+          "monthlyD" : 0.00
+        },
+        "participants" : 0,
+        "monthlyB" : 0.00,
+        "annualB" : 0.00,
+        "monthlyD" : 0.00,
+        "annualD" : 0.00,
+        "total" : 0.00
+      },
+      "requestedRoth" : 40000,
+      "roth" : 40000,
+      "primaryRoth" : 40000,
+      "spouseRoth" : 0,
+      "retainedBeginning" : 0,
+      "retainedGrowth" : 0,
+      "retainedEnding" : 0,
+      "settlement" : {
+        "guaranteedIncome" : 0,
+        "projectedPeriodRmdCash" : 0,
+        "spendingWithdrawal" : 0.00,
+        "taxFundingWithdrawal" : 780.00,
+        "ordinaryExpenses" : 0.00,
+        "medicarePremiums" : 0.00,
+        "incomeTaxes" : 780.00,
+        "retainedHouseholdSurplus" : 0,
+        "retainedFromExcessRmd" : 0,
+        "retainedFromGuaranteedIncome" : 0
+      },
+      "heirTax" : 115000.0000000000000000,
+      "estate" : 404220.0000000000000000,
+      "sources" : [ {
+        "kind" : "ORDINARY_WITHDRAWAL",
+        "purpose" : "TAX_FUNDING",
+        "owner" : "PRIMARY",
+        "account" : {
+          "account" : 2,
+          "participant" : {
+            "separationStatus" : "UNKNOWN",
+            "separationDate" : null,
+            "retirementConditionsStatus" : "UNKNOWN",
+            "retirementConditionsMetDate" : null
+          }
+        },
+        "destination" : null,
+        "description" : "Cash reserve",
+        "gross" : 780.00,
+        "taxable" : 0,
+        "taxYear" : 2026,
+        "pension" : null
+      }, {
+        "kind" : "ROTH_CONVERSION",
+        "purpose" : "CONVERSION",
+        "owner" : "PRIMARY",
+        "account" : {
+          "account" : 0,
+          "participant" : {
+            "separationStatus" : "UNKNOWN",
+            "separationDate" : null,
+            "retirementConditionsStatus" : "UNKNOWN",
+            "retirementConditionsMetDate" : null
+          }
+        },
+        "destination" : {
+          "account" : 1,
+          "participant" : {
+            "separationStatus" : "UNKNOWN",
+            "separationDate" : null,
+            "retirementConditionsStatus" : "UNKNOWN",
+            "retirementConditionsMetDate" : null
+          }
+        },
+        "description" : "Original IRA",
+        "gross" : 40000,
+        "taxable" : 40000,
+        "taxYear" : 2026,
+        "pension" : null
+      }, {
+        "kind" : "FINANCIAL_CALCULATION_POLICY",
+        "purpose" : "INCOME",
+        "owner" : null,
+        "account" : null,
+        "destination" : null,
+        "description" : "Financial Calculation Mode: Basic",
+        "gross" : 0,
+        "taxable" : 0,
+        "taxYear" : 2026,
+        "pension" : null,
+        "calculationMode" : "BASIC"
+      } ]
+    } ],
+    "metrics" : null,
+    "strategy" : null,
+    "advancedSocialSecurityPathUsed" : null,
+    "warnings" : [ ]
+  },
+  "nonInvestable" : [ {
+    "year" : 2026,
+    "assets" : [ ],
+    "total" : 0.00
+  } ],
+  "summary" : {
+    "ending" : 519220.00,
+    "lowest" : 519220.00,
+    "primarySocialSecurity" : 0.00,
+    "spouseSocialSecurity" : 0.00,
+    "primaryPension" : 0.00,
+    "spousePension" : 0.00
+  },
+  "people" : {
+    "primary" : {
+      "name" : "Synthetic",
+      "birthDate" : [ 1966, 1, 1 ],
+      "retirementClaimingAge" : null,
+      "retirementClaimDate" : null,
+      "mortalityCategory" : null
+    },
+    "spouse" : {
+      "name" : "Synthetic",
+      "birthDate" : [ 1967, 1, 1 ],
+      "retirementClaimingAge" : null,
+      "retirementClaimDate" : null,
+      "mortalityCategory" : null
+    }
+  }
+}
