@@ -51,13 +51,15 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
             return refused(year, Status.FEDERAL_EVIDENCE_REQUIRED, Reason.FEDERAL_EVIDENCE_REQUIRED,
                     "Review the spousal inheritance election.");
         }
-        boolean rothEmployer = rothEmployerProfile && inventory.stream().anyMatch(account -> account.getType() == AccountType.ROTH_401K);
+        boolean rothEmployer = rothEmployerProfile && inventory.stream().anyMatch(account -> account.getType().isRothEmployerPlan());
         var otherFamily = inventory.stream().filter(account -> account.getType().requiresIndividualOwnership()
                 && account.getType() != AccountType.TRADITIONAL_IRA
+                && !(mixedIrasAllowed && account.getType().isSepOrSimpleIra())
                 && !(originalRolloverFamily && account.getType() == AccountType.ROLLOVER_IRA)
                 && !(employerProfile && account.getType() == AccountType.TRADITIONAL_401K)
+                && !(mixedIrasAllowed && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
                 && !(contractProfile && account.getType() == AccountType.TRADITIONAL_403B)
-                && !(rothEmployer && account.getType() == AccountType.ROTH_401K)
+                && !(rothEmployer && account.getType().isRothEmployerPlan())
                 && !(mixedIrasAllowed && account.getType() == AccountType.ROTH_IRA)).findFirst();
         if (otherFamily.isPresent()) {
             return refused(year, Status.FEDERAL_COMPOSITION_UNSUPPORTED, Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,

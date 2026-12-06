@@ -58,6 +58,7 @@ class ProductionExhaustiveInterningTest {
             var inherited = new InheritedAccountInformation(LocalDate.of(1930, 1, 1),
                     LocalDate.of(2018, 1, 1), BeneficiaryRelationship.CHILD);
             for (var type : AccountFactory.getSupportedTypes()) {
+                if (type.isSepOrSimpleIra() || type.requiresExpandedEmployerFederalProfile()) continue; // This fixture uses state-enabled integrated execution.
                 Account account = type == AccountType.INHERITED_ROTH_IRA || type == AccountType.INHERITED_TRADITIONAL_IRA
                         ? AccountFactory.createInherited(type, "Equal-looking account", AccountOwnership.PRIMARY, new BigDecimal("1000000.0000"), inherited)
                         : AccountFactory.create(type, "Equal-looking account", AccountOwnership.PRIMARY, new BigDecimal("1000000.0000"));

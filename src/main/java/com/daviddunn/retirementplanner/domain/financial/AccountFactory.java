@@ -31,6 +31,9 @@ public final class AccountFactory {
                             ownership,
                             balance);
 
+            case SEP_IRA -> new SepIRA(name, ownership, balance);
+            case SIMPLE_IRA -> new SimpleIRA(name, ownership, balance);
+
             case ROTH_IRA ->
                     new RothIRA(
                             name,
@@ -54,6 +57,11 @@ public final class AccountFactory {
                             name,
                             ownership,
                             balance);
+
+            case TRADITIONAL_GOVERNMENTAL_457B -> new TraditionalGovernmental457B(name, ownership, balance);
+
+            case ROTH_403B -> new Roth403B(name, ownership, balance);
+            case ROTH_GOVERNMENTAL_457B -> new RothGovernmental457B(name, ownership, balance);
 
             case ROTH_401K ->
                     new Roth401K(
@@ -136,11 +144,16 @@ public final class AccountFactory {
 
         return java.util.List.of(
                 AccountType.TRADITIONAL_IRA,
+                AccountType.SEP_IRA,
+                AccountType.SIMPLE_IRA,
                 AccountType.ROLLOVER_IRA,
                 AccountType.TRADITIONAL_401K,
                 AccountType.TRADITIONAL_403B,
+                AccountType.TRADITIONAL_GOVERNMENTAL_457B,
                 AccountType.ROTH_IRA,
                 AccountType.ROTH_401K,
+                AccountType.ROTH_403B,
+                AccountType.ROTH_GOVERNMENTAL_457B,
                 AccountType.BROKERAGE,
                 AccountType.CHECKING,
                 AccountType.SAVINGS,

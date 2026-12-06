@@ -7,7 +7,7 @@ import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 
-import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
 
 import java.math.BigDecimal;
@@ -115,7 +115,7 @@ public final class RothConversionDestinationService {
         return new ApplyResult(true, missingOwners);
     }
 
-    private record RolloverSetup(LocalDate death, AccountOwnership survivor, List<Roth401K> sources) {}
+    private record RolloverSetup(LocalDate death, AccountOwnership survivor, List<RothEmployerAccount> sources) {}
 
     public List<AccountOwnership> ownersRequiringRolloverDestination(RetirementPlan plan) {
         var setup = rolloverSetup(plan);
@@ -154,8 +154,8 @@ public final class RothConversionDestinationService {
         var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
         var death = LocalDate.of(scenario.getDeathYear(), 1, 1);
         var portfolio = plan.getAccountPortfolio();
-        var sources = portfolio.getAccounts(deceased).stream().filter(Roth401K.class::isInstance)
-                .map(Roth401K.class::cast)
+        var sources = portfolio.getAccounts(deceased).stream().filter(RothEmployerAccount.class::isInstance)
+                .map(RothEmployerAccount.class::cast)
                 .filter(account -> account.getCurrentBalance().signum() != 0 || account.getOpeningRmdAccountData() != null)
                 .toList();
         if (sources.isEmpty()) return null;

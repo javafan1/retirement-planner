@@ -117,6 +117,7 @@ public final class RetirementOwnershipResolver {
                 && deaths.state(SPOUSE, year.getValue()) != EffectiveHouseholdDeathView.PersonState.ABSENT) {
             for (var account : accounts) {
                 if (account.type() != AccountType.TRADITIONAL_IRA
+                        && !(account.type().isSepOrSimpleIra() && cleared.contains(account))
                         && (!originalRolloverFamily || account.type() != AccountType.ROLLOVER_IRA
                             || !cleared.contains(account))) continue;
                 var survivor = account.owner() == PRIMARY ? SPOUSE : PRIMARY;
@@ -313,8 +314,9 @@ public final class RetirementOwnershipResolver {
         }
         boolean retainedEmployer = (beneficiary || deathYearPolicy && deathView.deathDate(account.owner())
                 .filter(date -> date.getYear() == year.getValue()).isPresent())
-                && (account.type() == AccountType.TRADITIONAL_401K || account.type() == AccountType.TRADITIONAL_403B);
+                && account.type().isPretaxEmployerPlan();
         boolean originalIra = account.type() == AccountType.TRADITIONAL_IRA
+                || account.type().isSepOrSimpleIra() && (beneficiary || deathYearPolicy || assumption != null)
                 || account.type() == AccountType.ROLLOVER_IRA && verifiedOriginalRollover;
         if ((!retainedEmployer && !originalIra)
                 || account.inheritedInformation().isPresent()

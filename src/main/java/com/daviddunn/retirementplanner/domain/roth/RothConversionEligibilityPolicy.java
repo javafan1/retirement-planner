@@ -57,7 +57,7 @@ public final class RothConversionEligibilityPolicy {
 
     public static boolean isSupportedPretaxSource(AccountType type) {
         return switch (Objects.requireNonNull(type)) {
-            case TRADITIONAL_IRA, ROLLOVER_IRA, TRADITIONAL_401K, TRADITIONAL_403B -> true;
+            case TRADITIONAL_IRA, ROLLOVER_IRA, SEP_IRA, SIMPLE_IRA, TRADITIONAL_401K, TRADITIONAL_403B, TRADITIONAL_GOVERNMENTAL_457B -> true;
             default -> false;
         };
     }
@@ -67,7 +67,7 @@ public final class RothConversionEligibilityPolicy {
     }
 
     public static boolean isEmployerPretaxSource(AccountType type) {
-        return type == AccountType.TRADITIONAL_401K || type == AccountType.TRADITIONAL_403B;
+        return type != null && type.isPretaxEmployerPlan();
     }
 
     /** Existing account facts do not establish employer distribution availability. */
@@ -87,7 +87,11 @@ public final class RothConversionEligibilityPolicy {
         Objects.requireNonNull(source);
         if (!isEmployerPretaxSource(source.getType())) return EmployerDistributionAvailability.NOT_APPLICABLE;
         var configured = source.getRothConversionAvailability();
-        if (configured == null) return EmployerDistributionAvailability.UNKNOWN;
+        if (configured == null) {
+            // Bounded assumption for an eligible outbound direct rollover after mandatory payments.
+            return source.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B
+                    ? EmployerDistributionAvailability.ESTABLISHED : EmployerDistributionAvailability.UNKNOWN;
+        }
         if (calendarYear == null && configured.firstEligibleYear() != null)
             throw new IllegalArgumentException("A calendar year is required for future employer conversion availability.");
         boolean available = configured.status() == EmployerRothConversionAvailability.Status.AVAILABLE

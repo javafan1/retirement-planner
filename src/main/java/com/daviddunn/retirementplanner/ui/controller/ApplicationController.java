@@ -1526,6 +1526,9 @@ public class ApplicationController {
                     && com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.supportsTaxSources(executionPlan)
                     && engine.federalRetirementDecision(executionPlan).status()
                         == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+            boolean ownerAccessible = (federalOnly || appliedSpousal || originalRolloverFamily || combinedFamilies || rothSuccession)
+                    && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan);
+            if (ownerAccessible) engine = engine.withOwnerAccessibleSuccessors();
             var outcome = federalOnly ? engine.projectFederalOnly(executionPlan)
                     : federalTraditionalIra ? engine.projectFederalTraditionalIra(executionPlan)
                     : rothSuccession ? engine.projectSpousalRothEmployerSuccession(executionPlan)
@@ -1559,7 +1562,7 @@ public class ApplicationController {
                         : RetainedProjectionSnapshot.capture(projection);
                 complete = new CompleteProjectionSnapshot(CompleteProjectionSnapshot.TAXABLE_SURVIVORSHIP_VERSION, java.util.UUID.randomUUID(), ownerIdentity, ownerIdentity, java.time.Instant.now(),
                         inputDocument, CompleteProjectionSnapshot.digest(inputDocument),
-                        federalOnly ? CompleteProjectionSnapshot.federalOnlyStamp(executionPlan, done)
+                        (federalOnly ? CompleteProjectionSnapshot.federalOnlyStamp(executionPlan, done)
                         : com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence.completed(
                                 frozen.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance(), inputDocument, retained,
                                 com.daviddunn.retirementplanner.app.projection.ConditionalBenefitExecutionSemantics.completed(executionPlan,inputDocument,retained,
@@ -1568,7 +1571,8 @@ public class ApplicationController {
                                 + CompleteProjectionSnapshot.rothSchedulingStamp(frozen.getRothConversionRequest(), inputDocument, retained)
                                 + CompleteProjectionSnapshot.rothSuccessionStamp(retained)
                                 + CompleteProjectionSnapshot.authorizedSurvivorFundingStamp(retained)
-                                + (federalTraditionalIra ? CompleteProjectionSnapshot.federalTraditionalIraStamp(executionPlan) : ""))),
+                                + (federalTraditionalIra ? CompleteProjectionSnapshot.federalTraditionalIraStamp(executionPlan) : ""))))
+                                + (ownerAccessible ? CompleteProjectionSnapshot.OWNER_ACCESSIBLE_SUCCESSOR_STAMP : ""),
                         retained, nonInvestable.stream().map(CompleteProjectionSnapshot.NonInvestableYear::capture).toList(),
                         CompleteProjectionSnapshot.Summary.capture(completedSummary), BreakEvenPlanSummary.from(executionPlan));
                 completedChart = complete.chart(); // Validate/detach before publishing any accepted state.

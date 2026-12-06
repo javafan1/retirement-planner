@@ -79,11 +79,12 @@ class RetainedProjectionCodecTest {
         }
     }
 
-    @Test void allSupportedAccountTypesOwnersInheritedFactsAndIdentityLinksAreLossless() throws Exception {
+    @Test void stateEnabledAccountTypesOwnersInheritedFactsAndIdentityLinksAreLossless() throws Exception {
         var plan = FloridaProductionProjectionTest.plan(true, StateTaxJurisdiction.FL);
         var portfolio = plan.getAccountPortfolio();
+        var admittedTypes = AccountFactory.getSupportedTypes().stream().filter(type -> !type.isSepOrSimpleIra() && !type.requiresExpandedEmployerFederalProfile()).toList();
         int i = 0;
-        for (var type : AccountFactory.getSupportedTypes()) {
+        for (var type : admittedTypes) {
             var owner = i++ % 2 == 0 ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
             if (type.allowsOwnership(AccountOwnership.JOINT)) owner = AccountOwnership.JOINT;
             var balance = new BigDecimal("1000000.000000");
@@ -102,7 +103,7 @@ class RetainedProjectionCodecTest {
         var restored = codec.decode(codec.encode(frozen).bytes()).restoreProjection();
         assertGraph(original, restored, new IdentityHashMap<>(), "projection");
         assertYearGetters(original, restored);
-        assertEquals(new HashSet<>(AccountFactory.getSupportedTypes()), frozen.accounts().stream().map(RetainedProjectionSnapshot.AccountData::type).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(new HashSet<>(admittedTypes), frozen.accounts().stream().map(RetainedProjectionSnapshot.AccountData::type).collect(java.util.stream.Collectors.toSet()));
         var first = restored.getFirstYear();
         for (int index = 0; index < first.getEndingAccountSnapshots().size(); index++) {
             var account = first.getEndingAccountSnapshots().get(index).getAccount();

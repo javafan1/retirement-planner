@@ -184,6 +184,15 @@ public final class EmployerPlanRmdService {
      * supplied rather than read inside this
      * method from Account.getCurrentBalance().
      */
+    List<AccountRmd> calculateGovernmental457bRmds(AccountPortfolio portfolio,
+            java.util.function.Function<Account, BigDecimal> balance, AccountOwnership ownership,
+            LocalDate birthDate, int year, GovernmentRules rules) {
+        return portfolio.getAccounts(ownership).stream()
+                .filter(account -> account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
+                .map(account -> calculateAccountRmd(account, balance.apply(account), birthDate, year, rules))
+                .toList();
+    }
+
     AccountRmd calculateAccountRmd(
             Account account,
             BigDecimal balance,

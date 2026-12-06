@@ -217,6 +217,7 @@ public final class ProjectedWithdrawalAllocator {
                         updatedPortfolio,
                         ownerRmdResult
                                 .getTraditional403bRmds());
+        updatedPortfolio = applyAccountRmds(updatedPortfolio, ownerRmdResult.getGovernmental457bRmds());
 
         return updatedPortfolio;
     }

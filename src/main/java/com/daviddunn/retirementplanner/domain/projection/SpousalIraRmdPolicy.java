@@ -49,6 +49,7 @@ final class SpousalIraRmdPolicy {
     private final boolean employerRollovers;
     private final boolean contractProfile;
     private final boolean beneficiaryTreatment;
+    private final boolean federal;
     private final boolean beneficiary401k;
     final boolean ordinaryEnabled;
     private final boolean deathYearPolicy;
@@ -131,11 +132,12 @@ final class SpousalIraRmdPolicy {
     }
 
     private boolean includesEmployer(AccountType type) {
-        return type == AccountType.TRADITIONAL_401K || contractProfile && type == AccountType.TRADITIONAL_403B;
+        return type == AccountType.TRADITIONAL_401K || contractProfile && type == AccountType.TRADITIONAL_403B
+                || federal && type == AccountType.TRADITIONAL_GOVERNMENTAL_457B;
     }
 
     private boolean includesOriginalIra(AccountType type) {
-        return type == AccountType.TRADITIONAL_IRA || originalRolloverFamily && type == AccountType.ROLLOVER_IRA;
+        return type == AccountType.TRADITIONAL_IRA || federal && type.isSepOrSimpleIra() || originalRolloverFamily && type == AccountType.ROLLOVER_IRA;
     }
 
     static boolean originalRolloverRequested(RetirementPlan plan) {
@@ -194,7 +196,9 @@ final class SpousalIraRmdPolicy {
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession,
             boolean originalRolloverFamily, boolean employerProfile, boolean contractProfile) {
         boolean owner = election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
-        boolean employerSuccession = employerProfile && requestFailure(plan, AccountType.TRADITIONAL_401K, election, true)
+        boolean governmentalSuccession = requestFailure(plan, AccountType.TRADITIONAL_GOVERNMENTAL_457B, election, true)
+                == SpousalInheritanceAdmission.Prerequisite.NONE;
+        boolean employerSuccession = governmentalSuccession || employerProfile && requestFailure(plan, AccountType.TRADITIONAL_401K, election, true)
                 == SpousalInheritanceAdmission.Prerequisite.NONE
                 || contractProfile && requestFailure(plan, AccountType.TRADITIONAL_403B, election, true)
                         == SpousalInheritanceAdmission.Prerequisite.NONE;
@@ -202,7 +206,7 @@ final class SpousalIraRmdPolicy {
                 ? (owner ? Treatment.OWNER_ROLLOVER : Treatment.BENEFICIARY_401K)
                 : (owner ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA);
         return new SpousalIraRmdPolicy(plan, rules, treatment, true, deathYearPolicy, originalRolloverFamily,
-                employerSuccession, appliedRothSuccession, true, employerProfile || contractProfile, contractProfile);
+                employerSuccession, appliedRothSuccession, true, employerProfile || contractProfile || governmentalSuccession, contractProfile);
     }
 
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
@@ -215,6 +219,7 @@ final class SpousalIraRmdPolicy {
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
             boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
             boolean appliedRothSuccession, boolean federal, boolean simplifiedEmployer, boolean contractProfile) {
+        this.federal = federal;
         this.contractProfile = contractProfile;
         this.combinedFamilies = combinedFamilies;
         this.appliedRothSuccession = appliedRothSuccession;
@@ -233,7 +238,12 @@ final class SpousalIraRmdPolicy {
         var election = beneficiaryTreatment ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
                 : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
         boolean requested = federal ? simplifiedEmployer && (employerRollovers || beneficiary401k)
-                || appliedRothSuccession && requestFailure(plan, AccountType.ROTH_401K, election, true)
+                || appliedRothSuccession && java.util.stream.Stream.of(AccountType.values())
+                        .filter(AccountType::isRothEmployerPlan)
+                        .anyMatch(type -> requestFailure(plan, type, election, true) == SpousalInheritanceAdmission.Prerequisite.NONE)
+                || requestFailure(plan, AccountType.SEP_IRA, election, true)
+                        == SpousalInheritanceAdmission.Prerequisite.NONE
+                || requestFailure(plan, AccountType.SIMPLE_IRA, election, true)
                         == SpousalInheritanceAdmission.Prerequisite.NONE
                 || requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
                         == SpousalInheritanceAdmission.Prerequisite.NONE
@@ -311,7 +321,7 @@ final class SpousalIraRmdPolicy {
                         "The applied projection has an existing inherited-account obligation.");
             }
             if (account.getOwnership() != deceased) continue;
-            if (appliedRothSuccession && (account.getType() == AccountType.ROTH_IRA || account.getType() == AccountType.ROTH_401K)) continue;
+            if (appliedRothSuccession && (account.getType() == AccountType.ROTH_IRA || account.getType().isRothEmployerPlan())) continue;
             boolean ira = includesOriginalIra(account.getType());
             boolean employer = (employerRollovers || beneficiary401k) && includesEmployer(account.getType());
             if (originalRolloverFamily && !ira && !(combinedFamilies && employer) && account.getType().requiresIndividualOwnership()
@@ -427,7 +437,7 @@ final class SpousalIraRmdPolicy {
     boolean inSurvivorPeriod(int year) { return year >= death.getYear(); }
 
     SpousalIraRmdMembership membership(int year, ProjectedPortfolio portfolio, RmdBalanceSnapshot prior) {
-        return membership(year, portfolio, prior, Map.of());
+        return membership(year, portfolio, prior, Map.of(), false);
     }
 
     SpousalIraRmdMembership mandatoryBeforeRollover(int year, ProjectedPortfolio portfolio, RmdBalanceSnapshot prior) {
@@ -510,13 +520,18 @@ final class SpousalIraRmdPolicy {
 
     SpousalIraRmdMembership membership(int year, ProjectedPortfolio portfolio, RmdBalanceSnapshot prior,
             Map<AccountReference, Spousal401kRollover> rollovers) {
+        return membership(year, portfolio, prior, rollovers, false);
+    }
+
+    SpousalIraRmdMembership membership(int year, ProjectedPortfolio portfolio, RmdBalanceSnapshot prior,
+            Map<AccountReference, Spousal401kRollover> rollovers, boolean ownerAccessibleSuccessors) {
         if (!inSurvivorPeriod(year)) return null;
         for (var position : portfolio.getAccountBalances()) {
             var account = position.getAccount();
             var type = account.getType();
             if (position.getBalance().signum() == 0 || !type.requiresIndividualOwnership()) continue;
             if (appliedRothSuccession && account.getOwnership() == deceased
-                    && (type == AccountType.ROTH_IRA || type == AccountType.ROTH_401K)) continue;
+                    && (type == AccountType.ROTH_IRA || type.isRothEmployerPlan())) continue;
             if (type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA
                     || !originalRolloverFamily && account.getOwnership() == survivor && type == AccountType.ROLLOVER_IRA
                     || account.getOwnership() == deceased && !includesOriginalIra(type)
@@ -543,7 +558,7 @@ final class SpousalIraRmdPolicy {
                         && (!federalRothSuccession || ownership.accounts().values().stream().anyMatch(disposition ->
                                 disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SPOUSAL_BENEFICIARY))
                         ? Math.max(death.getYear() + 1, decedentFirstDistributionYear) : null,
-                deathYearPolicy && postRbd ? death.getYear() : null, originalRolloverFamily);
+                deathYearPolicy && postRbd ? death.getYear() : null, originalRolloverFamily, ownerAccessibleSuccessors);
     }
 
     com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership ownership(int year) {

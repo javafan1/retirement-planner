@@ -26,7 +26,7 @@ class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"live", "ira", "401k", "403b", "roth", "mixed", "state-on"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"live", "ira", "401k", "403b", "457b", "roth", "mixed", "state-on"})
     void resultsHandlerExportsSelectedAcceptedProjection(String profile, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
         var controller = pdfTestController(folder, profile.equals("state-on"));
@@ -34,13 +34,15 @@ class ProjectionPdfExportTest {
             var plan = switch (profile) {
                 case "live", "state-on" -> SpousalIraRmdExecutionTest.fixture(DeathScenario.BOTH_SURVIVE, 2034,
                         "100000", "100000", false);
-                case "ira" -> SpousalIraDeathYearExecutionTest.opening(false, true, 2040, "808000", "246000");
+                case "ira", "457b" -> SpousalIraDeathYearExecutionTest.opening(false, true, 2040, "808000", "246000");
                 case "401k", "403b" -> SpousalPostRbd401kExecutionTest.fixture(true, 2040, 1960, 1965, "808000", "0");
                 case "mixed" -> FederalOnlyExecutionTest.sixFamilyPostRbdPlan(false, false);
                 default -> SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "0", "0", 1980, 1981);
             };
             var portfolio = plan.getAccountPortfolio();
-            if (profile.equals("403b")) {
+            if (profile.equals("457b")) {
+                FederalOnlyExecutionTest.replaceIraProduct(plan, 0, AccountType.TRADITIONAL_GOVERNMENTAL_457B);
+            } else if (profile.equals("403b")) {
                 var original = portfolio.getAccounts().getFirst();
                 var contract = new com.daviddunn.retirementplanner.domain.financial.Traditional403B(
                         "Original contract", original.getOwnership(), original.getCurrentBalance());
@@ -84,6 +86,7 @@ class ProjectionPdfExportTest {
                 assertEquals(switch (profile) {
                     case "401k" -> 17;
                     case "403b" -> 18;
+                    case "457b" -> 20;
                     case "roth", "mixed" -> 19;
                     default -> 16;
                 }, accepted.annual().schemaVersion());
@@ -95,6 +98,7 @@ class ProjectionPdfExportTest {
             assertEquals(viewed, saved);
             if (profile.equals("live")) assertTrue(saved.replaceAll("\\s+", " ").contains("Taxable/cash survivorship: V1"));
             assertTrue(saved.contains(Integer.toString(projection.getFirstYear().getCalendarYear())));
+            if (profile.equals("457b")) assertTrue(saved.contains("Traditional Governmental 457(b)"));
             if (profile.equals("roth")) assertTrue(saved.contains("Original Roth employer"));
             if (profile.equals("mixed")) assertTrue(saved.contains("Decedent Roth 401(k)"));
             assertSame(accepted, controller.getAcceptedProjectionSnapshot());
@@ -114,11 +118,22 @@ class ProjectionPdfExportTest {
     }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
-    void resultsHandlerExportsReopenedAndSwappedFederalHistory(boolean cashProducts, @org.junit.jupiter.api.io.TempDir Path folder)
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"existing", "cash", "sep-simple", "expanded-employer", "owner-access", "owner-access-state"})
+    void resultsHandlerExportsReopenedAndSwappedFederalHistory(String profile, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
-        var controller = pdfTestController(folder, false);
-        var plan = FederalOnlyExecutionTest.sixFamilyPostRbdPlan(true, false);
+        boolean cashProducts = profile.equals("cash");
+        boolean iraProducts = profile.equals("sep-simple");
+        boolean expandedEmployer = profile.equals("expanded-employer");
+        boolean ownerAccess = profile.startsWith("owner-access");
+        boolean stateOn = profile.equals("owner-access-state");
+        var controller = pdfTestController(folder, stateOn);
+        var plan = ownerAccess ? FederalOnlyExecutionTest.youngSuccessorPlan(AccountType.TRADITIONAL_IRA, true, "40000")
+                : expandedEmployer ? FederalOnlyExecutionTest.expandedEmployerPlan(true, false)
+                : FederalOnlyExecutionTest.sixFamilyPostRbdPlan(true, false);
+        if (iraProducts) {
+            FederalOnlyExecutionTest.replaceIraProduct(plan, 0, AccountType.SEP_IRA);
+            FederalOnlyExecutionTest.replaceIraProduct(plan, 1, AccountType.SIMPLE_IRA);
+        }
         if (cashProducts) {
             var portfolio = plan.getAccountPortfolio();
             portfolio.addAccount(AccountFactory.create(AccountType.CERTIFICATE_OF_DEPOSIT,
@@ -139,6 +154,18 @@ class ProjectionPdfExportTest {
         controller.newPlan(plan);
         assertNotNullProjection(controller);
         var owner = controller.getAcceptedProjectionSnapshot();
+        if (ownerAccess) {
+            assertTrue(owner.hasOwnerAccessibleSuccessors());
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+            for (String suffix : List.of("", "; owner-accessible-successors=V999")) {
+                var invalid = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.valueToTree(owner);
+                invalid.put("provenance", owner.provenance().replace(
+                        com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.OWNER_ACCESSIBLE_SUCCESSOR_STAMP, suffix));
+                assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                        () -> mapper.treeToValue(invalid, owner.getClass()));
+            }
+        }
         controller.saveCurrentAsBaseline("Original owner result");
         var assumptions = plan.getPlanningAssumptions();
         plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
@@ -154,10 +181,34 @@ class ProjectionPdfExportTest {
         assertArrayEquals(previous, Files.readAllBytes(new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository()
                 .backupPath(file)));
 
-        var reopened = pdfTestController(folder.resolve("reopened"), false);
+        var reopened = pdfTestController(folder.resolve("reopened"), stateOn);
         reopened.finishPlanOpen(reopened.preparePlanOpen(file).toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS));
         reopened.getProjectionRestoration().toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(beneficiary.id(), reopened.getAcceptedProjectionSnapshot().id());
+        if (expandedEmployer) {
+            assertEquals(20, beneficiary.annual().schemaVersion());
+            var persisted = Files.readString(file);
+            for (var subtype : List.of("traditionalGovernmental457b", "roth403b", "rothGovernmental457b")) {
+                assertTrue(persisted.contains("\"" + subtype + "\""));
+            }
+            var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
+            var tampered = mapper.readTree(mapper.writeValueAsString(beneficiary));
+            var transfer = (com.fasterxml.jackson.databind.node.ObjectNode) tampered.path("annual")
+                    .path("rothSuccession").path("transfers").get(0);
+            transfer.put("amount", 1);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(tampered, beneficiary.getClass()));
+            var wrongSchema = mapper.readTree(mapper.writeValueAsString(beneficiary));
+            ((com.fasterxml.jackson.databind.node.ObjectNode) wrongSchema.path("annual")).put("schemaVersion", 19);
+            assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class,
+                    () -> mapper.treeToValue(wrongSchema, beneficiary.getClass()));
+        }
+        if (iraProducts) {
+            assertTrue(Files.readString(file).contains("\"sepIra\""));
+            assertTrue(Files.readString(file).contains("\"simpleIra\""));
+            assertEquals(AccountType.SEP_IRA, reopened.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().getType());
+        }
         if (cashProducts) {
             var expectedTypes = List.of(AccountType.CERTIFICATE_OF_DEPOSIT, AccountType.MONEY_MARKET,
                     AccountType.TREASURY_BILLS, AccountType.TAXABLE_OTHER);
@@ -234,12 +285,31 @@ class ProjectionPdfExportTest {
                 summary.load(reopened.getCurrentPlan(), reopened.peekCurrentProjection(), accepted.restoreNonInvestable());
                 var viewed = runResultsPdf(summary, folder, true);
                 assertEquals(viewed, runResultsPdf(summary, folder, false));
-                assertTrue(viewed.contains("Decedent Roth 401(k)"));
+                if (!ownerAccess) assertTrue(viewed.contains("Decedent Roth 401(k)"));
+                if (ownerAccess) {
+                    assertEquals(expected == owner, accepted.hasOwnerAccessibleSuccessors());
+                    assertEquals(expected == owner, viewed.replaceAll("\\s+", " ").contains("Ordinary successor withdrawals use Owner-Accessible V1"));
+                    var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(reopened);
+                    ledger.refreshProjections();
+                    assertEquals(expected == owner, ((javafx.scene.control.Label) ledger.lookup("#ledger-scope"))
+                            .getText().contains("Ordinary successor access: V1"));
+                }
+                if (iraProducts) {
+                    assertTrue(viewed.contains("SEP IRA"));
+                    assertTrue(viewed.contains("SIMPLE IRA"));
+                }
                 if (cashProducts) {
                     assertTrue(viewed.contains("TAXABLE AND CASH ACCOUNT OWNERSHIP"));
                     assertTrue(viewed.replaceAll("\\s+", " ").contains("Original owner: JOINT. Effective owner: SPOUSE"));
                 }
-                assertTrue(viewed.contains(expected == owner ? "8,220" : "10,494"));
+                if (expandedEmployer) {
+                    assertTrue(viewed.contains("Traditional Governmental 457(b)"));
+                    assertTrue(viewed.contains("Roth Governmental 457(b)"));
+                    assertTrue(viewed.contains("Roth 403(b)"));
+                    assertTrue(viewed.contains("Synthetic governmental Roth"));
+                } else if (!ownerAccess) {
+                    assertTrue(viewed.contains(expected == owner ? "8,220" : "10,494"));
+                }
                 priorTax.add(viewed);
                 assertSame(state, reopened.getCurrentPlan().getProjectionState());
                 assertSame(accepted, reopened.getAcceptedProjectionSnapshot());
@@ -248,6 +318,7 @@ class ProjectionPdfExportTest {
         }
         assertEquals(priorTax.getFirst(), priorTax.getLast());
         assertNotEquals(priorTax.get(0), priorTax.get(1));
+        if (ownerAccess) return;
 
         ProjectionChartViewTest.fx(() -> {
             var accepted = reopened.getAcceptedProjectionSnapshot();

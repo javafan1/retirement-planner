@@ -74,7 +74,7 @@ class EmployerRothAvailabilityTest {
         assertThrows(Exception.class, () -> json.readValue(document, EmployerRothConversionAvailability.class));
     }
 
-    @ParameterizedTest @EnumSource(value = AccountType.class, names = {"TRADITIONAL_401K", "TRADITIONAL_403B"}, mode = EnumSource.Mode.EXCLUDE)
+    @ParameterizedTest @EnumSource(value = AccountType.class, names = {"TRADITIONAL_401K", "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"}, mode = EnumSource.Mode.EXCLUDE)
     void unsupportedAccountTypesRejectProperty(AccountType type) {
         var account = RothEligibilityExecutionTest.account(type, AccountOwnership.PRIMARY, BigDecimal.ZERO);
         assertThrows(IllegalArgumentException.class, () -> account.setRothConversionAvailability(

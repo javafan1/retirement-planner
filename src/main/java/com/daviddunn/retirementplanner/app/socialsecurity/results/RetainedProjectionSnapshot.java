@@ -55,6 +55,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int FEDERAL_ONLY_EMPLOYER_SCHEMA = 17;
     public static final int FEDERAL_ONLY_403B_SCHEMA = 18;
     public static final int FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA = 19;
+    public static final int FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA = 20;
 
     private static boolean isContractSuccessor(RetirementOwnershipDisposition.Treatment treatment) {
         return treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
@@ -62,9 +63,16 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 || treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1;
     }
 
+    private static boolean isGovernmental457bSuccessor(RetirementOwnershipDisposition.Treatment treatment) {
+        return treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_457B_V1
+                || treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_457B_SINGLE_LIFE_V1
+                || treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_457B_DIRECT_ROLLOVER_V1;
+    }
+
     public static boolean isFederalOnlySchema(int schema) {
         return schema == FEDERAL_ONLY_SCHEMA || schema == FEDERAL_ONLY_EMPLOYER_SCHEMA
-                || schema == FEDERAL_ONLY_403B_SCHEMA || schema == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA;
+                || schema == FEDERAL_ONLY_403B_SCHEMA || schema == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA
+                || schema == FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA;
     }
 
     public RetainedProjectionSnapshot(int schemaVersion, List<AccountData> accounts, List<Annual> years,
@@ -126,8 +134,15 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public RetainedProjectionSnapshot {
         boolean roth = schemaVersion == ROTH_SUCCESSION_SCHEMA;
         boolean federalOnly = isFederalOnlySchema(schemaVersion);
+        if (!federalOnly && accounts.stream().anyMatch(account -> account.type().isSepOrSimpleIra())) {
+            throw new IllegalArgumentException("SEP and SIMPLE IRA history requires a federal-only profile.");
+        }
         boolean federalRothEmployer = schemaVersion == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA;
-        boolean contracts = schemaVersion == FEDERAL_ONLY_403B_SCHEMA || federalRothEmployer;
+        boolean expanded = schemaVersion == FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA;
+        if (expanded != accounts.stream().anyMatch(account -> account.type().requiresExpandedEmployerFederalProfile())) {
+            throw new IllegalArgumentException("Expanded employer account types require their federal-only schema.");
+        }
+        boolean contracts = schemaVersion == FEDERAL_ONLY_403B_SCHEMA || federalRothEmployer || expanded;
         boolean federalEmployer = schemaVersion == FEDERAL_ONLY_EMPLOYER_SCHEMA || contracts;
         boolean federalIra = schemaVersion == FEDERAL_TRADITIONAL_IRA_SCHEMA;
         if (federalOnly && (arkansas != null || years.stream().anyMatch(year -> year.state() != null
@@ -142,7 +157,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 || rothSuccession != null && !(federalOnly
                         ? RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY.equals(rothSuccession.policy())
                                 && rothSuccession.transfers().isEmpty()
-                                || federalRothEmployer
+                                || (federalRothEmployer || expanded)
                                     && ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(rothSuccession.policy())
                                     && !rothSuccession.transfers().isEmpty()
                         : RothSuccessionExecutionEvidence.POLICY.equals(rothSuccession.policy()))) {
@@ -203,7 +218,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 var original = at(accounts, event.source().account());
                 if (!occurrences.computeIfAbsent(event.year(), ignored -> new HashSet<>()).add(event.source().account())
                         || (original.type() != AccountType.TRADITIONAL_401K
-                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B)) || original.owner() == event.beneficiary()
+                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B)
+                            && !(expanded && original.type() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)) || original.owner() == event.beneficiary()
                         || original.owner() == AccountOwnership.JOINT
                         || !original.participant().equals(event.source().participant())) {
                     throw new IllegalArgumentException("A beneficiary obligation must bind one original 401(k) per year.");
@@ -216,7 +232,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             for (var event : spousal401kRollovers) {
                 var original = at(accounts, event.source().account());
                 if (!seen.add(event.source().account()) || (original.type() != AccountType.TRADITIONAL_401K
-                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B))
+                            && !(contracts && original.type() == AccountType.TRADITIONAL_403B)
+                            && !(expanded && original.type() == AccountType.TRADITIONAL_GOVERNMENTAL_457B))
                         || original.owner() == event.survivor() || original.owner() == AccountOwnership.JOINT
                         || !original.participant().equals(event.source().participant())) {
                     throw new IllegalArgumentException("Rollover evidence must identify one original employer-plan position.");
@@ -242,6 +259,12 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                             || authority != null && !Objects.equals(row.taxYear(), year.year())) {
                         throw new IllegalArgumentException("Retained withdrawal owner conflicts with its account authority.");
                     }
+                }
+                if ((isGovernmental457bSuccessor(row.successorRmdTreatment())
+                        || isGovernmental457bSuccessor(row.successorOrdinaryTreatment()))
+                        && (!expanded || row.account() == null
+                            || at(accounts, row.account().account()).type() != AccountType.TRADITIONAL_GOVERNMENTAL_457B)) {
+                    throw new IllegalArgumentException("Governmental 457(b) succession requires its original plan and schema.");
                 }
                 if (!contracts && (isContractSuccessor(row.successorRmdTreatment())
                         || isContractSuccessor(row.successorOrdinaryTreatment()))) {
@@ -357,6 +380,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         if (result.federalOnly() == null) throw new IllegalArgumentException("Missing applied federal-only policy.");
         int schema = ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
                 ? FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA
+                : ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
+                ? FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA
                 : ProjectionEngine.FEDERAL_ONLY_403B_POLICY.equals(result.federalOnly().executionPolicy())
                 ? FEDERAL_ONLY_403B_SCHEMA
                 : ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(result.federalOnly().executionPolicy())
@@ -754,6 +779,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         OpeningRmdAccountData restore() { return new OpeningRmdAccountData(year, priorBalance, alreadyDistributed); }
     }
     private static final Map<AccountType, Class<? extends Account>> ACCOUNT_CLASSES = Map.ofEntries(
+            Map.entry(AccountType.ROTH_403B, Roth403B.class),
+            Map.entry(AccountType.ROTH_GOVERNMENTAL_457B, RothGovernmental457B.class),
+            Map.entry(AccountType.TRADITIONAL_GOVERNMENTAL_457B, TraditionalGovernmental457B.class),
+            Map.entry(AccountType.SEP_IRA, SepIRA.class), Map.entry(AccountType.SIMPLE_IRA, SimpleIRA.class),
             Map.entry(AccountType.TRADITIONAL_IRA, TraditionalIRA.class), Map.entry(AccountType.ROLLOVER_IRA, RolloverIRA.class),
             Map.entry(AccountType.ROTH_IRA, RothIRA.class), Map.entry(AccountType.TRADITIONAL_401K, Traditional401K.class),
             Map.entry(AccountType.TRADITIONAL_403B, Traditional403B.class), Map.entry(AccountType.ROTH_401K, Roth401K.class),
@@ -1015,6 +1044,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1
                         && successorRmdTreatment != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1
+                        && !isGovernmental457bSuccessor(successorRmdTreatment)
                         || kind != IncomeSourceAttribution.Kind.RMD || purpose != IncomeSourceAttribution.Purpose.CASH_FLOW
                         || owner == null || owner == AccountOwnership.JOINT || account == null || destination != null
                         || taxYear == null || gross == null || gross.signum() <= 0 || !gross.equals(taxable)
@@ -1126,7 +1156,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             for (var treatment : List.of(
                     RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_403B_V1,
                     RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1,
-                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1)) {
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1,
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_457B_V1,
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_457B_SINGLE_LIFE_V1,
+                    RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_457B_DIRECT_ROLLOVER_V1)) {
                 if (treatment.name().equals(rmdTreatment)) successor = treatment;
             }
             if (node.has("successorRmdTreatment") && !successor.name().equals(node.get("successorRmdTreatment").textValue())) {

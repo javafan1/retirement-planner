@@ -358,7 +358,8 @@ public record IncomeSourceAttribution(
                 throw new IllegalArgumentException("A beneficiary IRA debit must match the verified payable obligation.");
             }
         } else if (disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1
-                || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1) {
+                || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1
+                || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_457B_SINGLE_LIFE_V1) {
             if (employerObligation == null || employerObligation.year() != taxYear.getAsInt()
                     || employerObligation.beneficiary() != recipient || !employerObligation.source().equals(reference)
                     || !employerObligation.source().participantFacts().equals(reference.participantFacts())
@@ -370,7 +371,8 @@ public record IncomeSourceAttribution(
                 && disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1)
                 || (employerObligation != null
                 && disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_401K_SINGLE_LIFE_V1
-                && disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1)) {
+                && disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1
+                && disposition.treatment() != RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_BENEFICIARY_457B_SINGLE_LIFE_V1)) {
             throw new IllegalArgumentException("The debit and beneficiary obligation treatments must agree.");
         }
         return new IncomeSourceAttribution(kind, purpose, Optional.of(recipient), account, destination,
@@ -389,6 +391,8 @@ public record IncomeSourceAttribution(
                     reference.type() == AccountType.TRADITIONAL_401K;
             case MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1, MODELED_SPOUSAL_BENEFICIARY_403B_SINGLE_LIFE_V1,
                     MODELED_SPOUSAL_DEATH_YEAR_403B_V1 -> reference.type() == AccountType.TRADITIONAL_403B;
+            case MODELED_SPOUSAL_457B_DIRECT_ROLLOVER_V1, MODELED_SPOUSAL_BENEFICIARY_457B_SINGLE_LIFE_V1, MODELED_SPOUSAL_DEATH_YEAR_457B_V1 ->
+                    reference.type() == AccountType.TRADITIONAL_GOVERNMENTAL_457B;
             default -> false;
         };
     }

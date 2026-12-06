@@ -17,7 +17,7 @@ public record Beneficiary401kRmd(AccountReference source, int year, int firstDis
         Objects.requireNonNull(priorBalance);
         Objects.requireNonNull(requiredAmount);
         boolean dueYear = year >= firstDistributionYear;
-        if ((source.type() != AccountType.TRADITIONAL_401K && source.type() != AccountType.TRADITIONAL_403B) || source.owner() == AccountOwnership.JOINT
+        if (!source.type().isPretaxEmployerPlan() || source.owner() == AccountOwnership.JOINT
                 || beneficiary == AccountOwnership.JOINT || source.owner() == beneficiary
                 || year <= 0 || firstDistributionYear <= 0 || priorBalance.signum() < 0
                 || (divisor != null) != dueYear || (dueYear && divisor.signum() <= 0)

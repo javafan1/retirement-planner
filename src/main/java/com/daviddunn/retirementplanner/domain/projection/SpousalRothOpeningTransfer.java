@@ -1,7 +1,7 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
-import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
@@ -11,19 +11,19 @@ import java.time.LocalDate;
 
 /** Applies an authorized internal opening transfer without creating a cash or income receipt. */
 record SpousalRothOpeningTransfer(
-        Roth401K source,
+        RothEmployerAccount source,
         RothIRA destination,
         LocalDate effectiveDate,
         BigDecimal amount,
         ProjectedPortfolio portfolio) {
 
     static SpousalRothOpeningTransfer apply(AccountPortfolio accounts, ProjectedPortfolio opening,
-            Roth401K source, LocalDate death, LocalDate openingDate, AccountOwnership survivor) {
+            RothEmployerAccount source, LocalDate death, LocalDate openingDate, AccountOwnership survivor) {
         return apply(accounts, opening, source, death, openingDate, survivor, false);
     }
 
     static SpousalRothOpeningTransfer apply(AccountPortfolio accounts, ProjectedPortfolio opening,
-            Roth401K source, LocalDate death, LocalDate openingDate, AccountOwnership survivor, boolean federalOnly) {
+            RothEmployerAccount source, LocalDate death, LocalDate openingDate, AccountOwnership survivor, boolean federalOnly) {
         RothIRA destination = SpousalRothRolloverLinkage.requireAuthorizedDestination(accounts, source, death, survivor, federalOnly);
         if (!death.plusYears(1).equals(openingDate)) {
             throw new IllegalArgumentException("The Roth rollover must use its confirmed January opening date.");

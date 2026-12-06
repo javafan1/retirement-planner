@@ -211,7 +211,8 @@ public final class AccountProjectionLedgerView extends VBox {
             year.setValue(ledger.years().get(yearIndex));
             slider.setValue(yearIndex);
             scope.setText("Projection year " + year.getValue() + " | Historical format: Schema "
-                    + displayed.annual().schemaVersion() + policySummary);
+                    + displayed.annual().schemaVersion() + policySummary
+                    + (displayed.hasOwnerAccessibleSuccessors() ? " | Ordinary successor access: V1" : ""));
         }
     }
 

@@ -109,14 +109,19 @@ public class FederalOnlyExecutionTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = RothConversionStrategy.class, names = {"FIXED_AMOUNT", "CUSTOM_TAXABLE_INCOME_TARGET"})
-    void ordinaryConversionFundsFederalTaxAndNeverPricesStateTax(RothConversionStrategy strategy) {
+    @CsvSource({"FIXED_AMOUNT,TRADITIONAL_IRA", "CUSTOM_TAXABLE_INCOME_TARGET,TRADITIONAL_IRA",
+            "FIXED_AMOUNT,SEP_IRA", "CUSTOM_TAXABLE_INCOME_TARGET,SEP_IRA",
+            "FIXED_AMOUNT,SIMPLE_IRA", "CUSTOM_TAXABLE_INCOME_TARGET,SIMPLE_IRA",
+            "FIXED_AMOUNT,TRADITIONAL_GOVERNMENTAL_457B", "CUSTOM_TAXABLE_INCOME_TARGET,TRADITIONAL_GOVERNMENTAL_457B"})
+    void ordinaryConversionFundsFederalTaxAndNeverPricesStateTax(RothConversionStrategy strategy, AccountType source) {
         var plan = ordinary(FinancialCalculationMode.BASIC);
+        if (source != AccountType.TRADITIONAL_IRA) replaceIraProduct(plan, 0, source);
         plan.setRothConversionRequest(new RothConversionRequest(true, 2026,
                 strategy == RothConversionStrategy.FIXED_AMOUNT ? new BigDecimal("50000") : BigDecimal.ZERO,
                 RothConversionStopRule.NEVER, strategy, RothConversionFrequency.ONE_TIME,
                 strategy == RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET ? new BigDecimal("60000") : null));
-        var row = compareAcrossStates(plan).getFirst();
+        var row = compareAcrossStates(plan, source.requiresExpandedEmployerFederalProfile()
+                ? ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY : ProjectionEngine.FEDERAL_ONLY_POLICY).getFirst();
         assertTrue(row.getRothConversion().signum() > 0);
         assertTrue(row.getFederalIncomeTax().signum() > 0);
         assertTrue(row.getTaxFundingWithdrawal().signum() > 0);
@@ -839,22 +844,24 @@ public class FederalOnlyExecutionTest {
         portfolio.replaceAccount(account, contract);
     }
 
-    @Test
-    void preRbdBeneficiaryContractDefersUntilDecedentApplicableAge() {
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void preRbdBeneficiaryContractDefersUntilDecedentApplicableAge(AccountType type) {
         var plan = SpousalPostRbd401kExecutionTest.fixture(true, 2030, 1960, 1965, "808000", "0");
-        replaceWithContract(plan, 0);
+        replaceIraProduct(plan, 0, type);
         var assumptions = plan.getPlanningAssumptions();
         plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
                 assumptions.getTaxAssumptions(), assumptions.getWithdrawalAssumptions(),
                 assumptions.getDeathScenarioAssumptions(), 6, assumptions.getProjectionStartDate(),
                 assumptions.getStateTaxAssumptions()));
-        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_403B_POLICY);
+        var rows = compareAcrossStates(plan, type.requiresExpandedEmployerFederalProfile()
+                ? ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY : ProjectionEngine.FEDERAL_ONLY_403B_POLICY);
         for (var deferred : rows.subList(0, 5)) money("0", deferred.getRequiredMinimumDistribution());
         var first = rows.getLast();
         assertEquals(2035, first.getCalendarYear());
         var obligation = first.beneficiary401kRmds().getFirst();
         assertEquals(AccountOwnership.SPOUSE, obligation.beneficiary());
-        assertEquals(AccountType.TRADITIONAL_403B, obligation.source().type());
+        assertEquals(type, obligation.source().type());
         money("18.8", obligation.divisor());
         money("42978.72", obligation.requiredAmount());
         money("42978.72", first.getAdjustedGrossIncome());
@@ -1390,6 +1397,367 @@ public class FederalOnlyExecutionTest {
             assertEquals(survivor, receipt.owner().orElseThrow());
             assertTrue(receipt.modeledTaxableAmount().isEmpty());
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"SEP_IRA", "SIMPLE_IRA", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void pretaxProductsFundEarlyExpensesAndFederalTax(AccountType type) {
+        var plan = ordinary(FinancialCalculationMode.BASIC);
+        replaceIraProduct(plan, 0, type);
+        plan.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1976, 1, 1));
+        plan.getHousehold().addExpense(new Expense("Synthetic expenses", new BigDecimal("40000")));
+        var year = compareAcrossStates(plan, type.requiresExpandedEmployerFederalProfile()
+                ? ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY : ProjectionEngine.FEDERAL_ONLY_POLICY).getFirst();
+        money("0", year.getRequiredMinimumDistribution());
+        // The fixture uses the $32,200 joint deduction. T = 10% × ($40,000 + T − $32,200).
+        money("866.67", year.getFederalIncomeTax().setScale(2, java.math.RoundingMode.HALF_UP));
+        money("40866.67", year.getAdjustedGrossIncome().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertTrue(year.getIncomeSources().stream().anyMatch(source ->
+                source.account().filter(account -> account.type() == type).isPresent()
+                        && source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING));
+        assertThrows(IllegalArgumentException.class, () -> new ProjectionEngine().project(plan));
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        assertThrows(IllegalArgumentException.class, () -> engine.projectFederalOnly(plan));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void pretaxIraProductsPreserveSeparateSurvivorAuthorityAcrossStates(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", "246000");
+        int decedent = 0;
+        replaceIraProduct(plan, decedent, AccountType.SEP_IRA);
+        replaceIraProduct(plan, 1 - decedent, AccountType.SIMPLE_IRA);
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY);
+        money("50000", rows.getFirst().getRequiredMinimumDistribution());
+        money("50000", rows.getFirst().getAdjustedGrossIncome());
+        money("1780", rows.getFirst().getFederalIncomeTax());
+        var cashPayee = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        assertTrue(rows.getFirst().getIncomeSources().stream().anyMatch(source ->
+                source.account().filter(account -> account.type() == AccountType.SEP_IRA).isPresent()
+                        && source.owner().orElseThrow() == cashPayee && source.successorRmd().isPresent()));
+        var next = rows.getLast();
+        money(beneficiary ? "64425.90" : "42362.87", next.getRequiredMinimumDistribution());
+        if (beneficiary) money("54468.09", next.beneficiaryIraRmd().requiredAmount());
+        else assertNull(next.beneficiaryIraRmd());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"SEP_IRA", "SIMPLE_IRA"})
+    void ownerSuccessorUsesOriginalPretaxProductForBracketConversion(AccountType type) {
+        var plan = survivorConversionPlan(true, false, 1970, "0");
+        replaceIraProduct(plan, 0, type);
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, true);
+        var annual = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY);
+        money("40000", annual.getFirst().getRequiredMinimumDistribution());
+        money("0", annual.getFirst().getRothConversion());
+        money("36100", annual.getLast().getRothConversion());
+        money("20000", annual.getLast().getFederalTaxableIncome());
+        var conversion = annual.getLast().getIncomeSources().stream()
+                .filter(source -> source.successorConversion().isPresent()).findFirst().orElseThrow();
+        assertEquals(type, conversion.account().orElseThrow().type());
+        assertEquals(AccountOwnership.PRIMARY, conversion.account().orElseThrow().owner());
+        assertEquals(AccountOwnership.SPOUSE, conversion.destination().orElseThrow().owner());
+    }
+
+    @Test
+    void allFourOwnerIraProductsShareTheSameObligationAndActualDebit() {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "808000", "246000");
+        var portfolio = plan.getAccountPortfolio();
+        for (var type : List.of(AccountType.ROLLOVER_IRA, AccountType.SEP_IRA, AccountType.SIMPLE_IRA)) {
+            var account = AccountFactory.create(type, "Same name", AccountOwnership.SPOUSE, new BigDecimal("246000"));
+            account.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                    2040, new BigDecimal("246000"), BigDecimal.ZERO, false));
+            portfolio.addAccount(account);
+        }
+        var year = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY).getFirst();
+        // $808,000 / 20.2 decedent and four $246,000 / 24.6 survivor balances.
+        money("80000", year.getRequiredMinimumDistribution());
+        money("206000", year.getEndingAccountSnapshots().get(1).getEndingBalance());
+        for (var type : List.of(AccountType.ROLLOVER_IRA, AccountType.SEP_IRA, AccountType.SIMPLE_IRA)) {
+            var balance = year.getEndingAccountSnapshots().stream()
+                    .filter(snapshot -> snapshot.getAccount().getType() == type).findFirst().orElseThrow();
+            money("246000", balance.getEndingBalance());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"SEP_IRA", "SIMPLE_IRA"})
+    void underAgeOwnerSuccessorCanFundOrdinarySpending(AccountType type) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2034, "100000", "0", 1969, 1980);
+        replaceIraProduct(plan, 0, type);
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().stream().filter(account -> account.getType() == AccountType.CHECKING)
+                .toList().forEach(portfolio::removeAccount);
+        for (var account : portfolio.getAccounts()) account.setOpeningRmdAccountData(null);
+        plan.getHousehold().addExpense(new Expense("Synthetic survivor expense", new BigDecimal("10000"),
+                GrowthCategory.GENERAL, LocalDate.of(2035, 1, 1), null, ExpenseType.ONE_TIME));
+        var annual = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY);
+        money("0", annual.getFirst().getRequiredMinimumDistribution());
+        var next = annual.getLast();
+        money("0", next.getRequiredMinimumDistribution());
+        money("10000", next.getAdjustedGrossIncome());
+        var debit = next.getIncomeSources().stream().filter(source -> source.successorOrdinary().isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(AccountOwnership.PRIMARY, debit.account().orElseThrow().owner());
+        assertEquals(AccountOwnership.SPOUSE, debit.owner().orElseThrow());
+        assertEquals(type, debit.account().orElseThrow().type());
+        money("10000", debit.modeledTaxableAmount().orElseThrow());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void governmental457bKeepsSeparatePlanMinimumsAcrossAllStates(boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", "246000");
+        replaceIraProduct(plan, 0, AccountType.TRADITIONAL_GOVERNMENTAL_457B);
+        var portfolio = plan.getAccountPortfolio();
+        var source = portfolio.getAccounts().getFirst();
+        var second = AccountFactory.create(AccountType.TRADITIONAL_GOVERNMENTAL_457B,
+                source.getName(), source.getOwnership(), new BigDecimal("202000"));
+        second.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2040, new BigDecimal("202000"), BigDecimal.ZERO, true));
+        portfolio.addAccount(second);
+        var years = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY);
+        var death = years.getFirst();
+        money("60000", death.getRequiredMinimumDistribution());
+        money("60000", death.getAdjustedGrossIncome());
+        money("2840", death.getFederalIncomeTax());
+        money("768000", death.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("192000", death.getEndingAccountSnapshots().getLast().getEndingBalance());
+        var next = years.getLast();
+        if (beneficiary) {
+            assertEquals(2, next.beneficiary401kRmds().size());
+            money("54468.09", next.beneficiary401kRmds().getFirst().requiredAmount());
+            money("13617.02", next.beneficiary401kRmds().getLast().requiredAmount());
+        } else {
+            assertEquals(2, next.spousal401kRollovers().size());
+            money("713531.91", next.spousal401kRollovers().getFirst().eligibleTransferredBalance());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ROTH_403B,true,false", "ROTH_403B,false,true",
+            "ROTH_GOVERNMENTAL_457B,true,true", "ROTH_GOVERNMENTAL_457B,false,false"})
+    void expandedDesignatedRothTransfersRemainTaxFreeAndIndependentOfTraditionalElection(
+            AccountType type, boolean primaryDies, boolean beneficiary) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "0", "0");
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().forEach(portfolio::removeAccount);
+        var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var source = AccountFactory.create(type, "Synthetic designated Roth", deceased, new BigDecimal("350000"));
+        portfolio.addAccount(source);
+        portfolio.addAccount(AccountFactory.create(AccountType.CHECKING,
+                "Synthetic reserve for death-year Medicare", AccountOwnership.JOINT, new BigDecimal("10000")));
+        assertTrue(new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService()
+                .applyRolloverDestinations(plan));
+        var years = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY);
+        money("0", years.getFirst().getRequiredMinimumDistribution());
+        money("0", years.getLast().getRequiredMinimumDistribution());
+        money("0", years.getLast().getAdjustedGrossIncome());
+        // Keep the rollover conservation oracle independent of annual Medicare cash funding.
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, engine.projectFederalOnly(plan));
+        var transfer = completed.rothSuccession().transfers().getFirst();
+        money("350000", transfer.amount());
+        assertEquals(type, transfer.source().type());
+        assertEquals(deceased, transfer.source().owner());
+        assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, transfer.destination().owner());
+        money("0", years.getLast().getEndingAccountSnapshots().getFirst().getEndingBalance());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"ROTH_403B", "ROTH_GOVERNMENTAL_457B"})
+    void designatedRothCanFundEarlySpendingWithNoTaxOrLifetimeRmd(AccountType type) {
+        var plan = ordinary(FinancialCalculationMode.BASIC);
+        plan.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1976, 1, 1));
+        replaceIraProduct(plan, 0, type);
+        plan.getHousehold().addExpense(new Expense("Synthetic expenses", new BigDecimal("25000")));
+        var year = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY).getFirst();
+        money("0", year.getRequiredMinimumDistribution());
+        money("0", year.getAdjustedGrossIncome());
+        money("25000", year.getPortfolioWithdrawal());
+        money("475000", year.getEndingInvestableAssets());
+        assertThrows(IllegalArgumentException.class, () -> new ProjectionEngine().project(plan));
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        assertThrows(IllegalArgumentException.class, () -> engine.projectFederalOnly(plan));
+    }
+
+    public static RetirementPlan expandedEmployerPlan(boolean primaryDies, boolean beneficiary) {
+        var plan = sixFamilyPostRbdPlan(primaryDies, beneficiary);
+        var portfolio = plan.getAccountPortfolio();
+        var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        for (var type : List.of(AccountType.TRADITIONAL_GOVERNMENTAL_457B, AccountType.SEP_IRA, AccountType.SIMPLE_IRA)) {
+            var balance = new BigDecimal(type == AccountType.TRADITIONAL_GOVERNMENTAL_457B ? "202000" : "20200");
+            var account = AccountFactory.create(type, "Synthetic mixed retirement", deceased, balance);
+            account.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                    2040, balance, BigDecimal.ZERO, true));
+            portfolio.addAccount(account);
+        }
+        portfolio.addAccount(AccountFactory.create(AccountType.ROTH_403B, "Synthetic Roth 403(b)", deceased, new BigDecimal("50000")));
+        portfolio.addAccount(AccountFactory.create(AccountType.ROTH_GOVERNMENTAL_457B,
+                "Synthetic governmental Roth", deceased, new BigDecimal("75000")));
+        for (var type : List.of(AccountType.BROKERAGE, AccountType.CHECKING, AccountType.SAVINGS,
+                AccountType.CERTIFICATE_OF_DEPOSIT, AccountType.MONEY_MARKET, AccountType.TREASURY_BILLS,
+                AccountType.TAXABLE_OTHER)) {
+            portfolio.addAccount(AccountFactory.create(type, "Synthetic mixed taxable or cash",
+                    AccountOwnership.JOINT, BigDecimal.ZERO));
+        }
+        assertTrue(new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService()
+                .applyRolloverDestinations(plan));
+        return plan;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void expandedEmployerMixKeepsMandatoryFamiliesAndRothTransfersAcrossStates(boolean primaryDies, boolean beneficiary) {
+        var plan = expandedEmployerPlan(primaryDies, beneficiary);
+        var years = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY);
+        var death = years.getFirst();
+        // $60,000 predecessor total, plus $10,000 governmental plan and $1,000 per new IRA.
+        money("72000", death.getRequiredMinimumDistribution());
+        money("72000", death.getAdjustedGrossIncome());
+        money("4280", death.getFederalIncomeTax());
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, engine.projectFederalOnly(plan));
+        assertEquals(3, completed.rothSuccession().transfers().size());
+        money("475000", completed.rothSuccession().transfers().stream()
+                .map(RothSuccessionExecutionEvidence.Transfer::amount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertTrue(death.getIncomeSources().stream().anyMatch(receipt -> receipt.successorRmd().isPresent()
+                && receipt.account().orElseThrow().type() == AccountType.TRADITIONAL_GOVERNMENTAL_457B
+                && receipt.owner().orElseThrow() == (primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY)));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(WithdrawalStrategyType.class)
+    void mixedCategoriesConserveCashAndAssetsAcrossStates(WithdrawalStrategyType strategy) {
+        var plan = expandedEmployerPlan(true, false);
+        var assumptions = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
+                assumptions.getTaxAssumptions(), new WithdrawalAssumptions(strategy),
+                assumptions.getDeathScenarioAssumptions(), assumptions.getProjectionLengthYears(),
+                assumptions.getProjectionStartDate(), assumptions.getStateTaxAssumptions()));
+        plan.getAccountPortfolio().getAccounts().stream()
+                .filter(account -> account.getTaxTreatment() == TaxTreatment.TAXABLE
+                        || account.getTaxTreatment() == TaxTreatment.CASH)
+                .forEach(account -> account.setCurrentBalance(new BigDecimal("10000")));
+        var rows = compareAcrossStates(plan, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY);
+        var first = rows.getFirst();
+        money("1628400", endingByTreatment(first, TaxTreatment.TAX_DEFERRED));
+        money("575000", endingByTreatment(first, TaxTreatment.ROTH));
+        money("70000", endingByTreatment(first, TaxTreatment.TAXABLE).add(endingByTreatment(first, TaxTreatment.CASH)));
+        for (var row : rows) {
+            var cash = row.getHouseholdCashSettlement();
+            var endingAssets = row.getEndingAccountSnapshots().stream()
+                    .map(ProjectedAccountSnapshot::getEndingBalance)
+                    .reduce(row.getEndingRetainedNonQualifiedAssets(), BigDecimal::add);
+            assertEquals(0, row.getEndingInvestableAssets().compareTo(endingAssets.setScale(2, java.math.RoundingMode.HALF_UP)));
+            assertEquals(0, row.getPortfolioWithdrawal().compareTo(cash.projectedPeriodRmdCash()
+                    .add(cash.spendingWithdrawal()).add(cash.taxFundingWithdrawal())));
+            assertEquals(0, row.getEndingRetainedNonQualifiedAssets().compareTo(row.getBeginningRetainedNonQualifiedAssets()
+                    .add(row.getRetainedNonQualifiedAssetGrowth()).add(cash.retainedHouseholdSurplus())));
+            assertEquals(0, cash.guaranteedIncome().add(cash.projectedPeriodRmdCash()).add(cash.spendingWithdrawal())
+                    .add(cash.taxFundingWithdrawal()).compareTo(cash.ordinaryExpenses().add(cash.medicarePremiums())
+                            .add(cash.incomeTaxes()).add(cash.retainedHouseholdSurplus())));
+            assertTrue(row.getAfterTaxEstateValue().compareTo(row.getEndingInvestableAssets()) <= 0);
+        }
+    }
+
+    private static BigDecimal endingByTreatment(ProjectionYear row, TaxTreatment treatment) {
+        return row.getEndingAccountSnapshots().stream()
+                .filter(snapshot -> snapshot.getAccount().getTaxTreatment() == treatment)
+                .map(ProjectedAccountSnapshot::getEndingBalance).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    @Test
+    void governmental457bRmdHasPriorityOverConversionAndNeedsItsOwnAvailableBalance() {
+        var plan = ordinary(FinancialCalculationMode.BASIC);
+        plan.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1951, 1, 1));
+        replaceIraProduct(plan, 0, AccountType.TRADITIONAL_GOVERNMENTAL_457B);
+        var source = plan.getAccountPortfolio().getAccounts().getFirst();
+        source.setCurrentBalance(new BigDecimal("20000"));
+        source.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2026, new BigDecimal("246000"), BigDecimal.ZERO, false));
+        plan.setRothConversionRequest(new RothConversionRequest(true, 2026, new BigDecimal("30000"),
+                RothConversionStopRule.NEVER, RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null));
+        var year = engine.projectFederalOnly(plan).completedYears().getFirst();
+        money("10000", year.getRequiredMinimumDistribution());
+        money("10000", year.getRothConversion());
+        money("20000", year.getAdjustedGrossIncome());
+        source.setRothConversionAvailability(new com.daviddunn.retirementplanner.domain.roth.EmployerRothConversionAvailability(
+                com.daviddunn.retirementplanner.domain.roth.EmployerRothConversionAvailability.Status.NOT_YET_AVAILABLE, null));
+        money("0", engine.projectFederalOnly(plan).completedYears().getFirst().getRothConversion());
+        source.setCurrentBalance(new BigDecimal("1000"));
+        plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.CHECKING,
+                "Synthetic cash cannot pay a plan RMD", AccountOwnership.PRIMARY, new BigDecimal("100000")));
+        var refusal = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, engine.projectFederalOnly(plan));
+        assertEquals(FundingFailure.Stage.ACCOUNT_RMD, refusal.fundingFailure().stage());
+        money("9000", refusal.fundingFailure().shortfallAmount());
+    }
+
+    @Test
+    void governmental457bRmdRunsAfterOtherEmployerFamiliesWithoutReorderingPositions() {
+        var plan = ordinary(FinancialCalculationMode.BASIC);
+        plan.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1951, 1, 1));
+        replaceIraProduct(plan, 0, AccountType.TRADITIONAL_GOVERNMENTAL_457B);
+        var portfolio = plan.getAccountPortfolio();
+        var governmental = portfolio.getAccounts().getFirst();
+        governmental.setCurrentBalance(BigDecimal.ONE);
+        governmental.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2026, new BigDecimal("246000"), BigDecimal.ZERO, false));
+        var contract = AccountFactory.create(AccountType.TRADITIONAL_403B,
+                "Synthetic later position", AccountOwnership.PRIMARY, BigDecimal.ONE);
+        contract.setOpeningRmdAccountData(new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(
+                2026, new BigDecimal("123000"), BigDecimal.ZERO, false));
+        portfolio.addAccount(contract);
+        var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, engine.projectFederalOnly(plan));
+        assertEquals(FundingFailure.Stage.ACCOUNT_RMD, failure.fundingFailure().stage());
+        money("5000", failure.fundingFailure().requiredAmount());
+        assertSame(governmental, portfolio.getAccounts().getFirst());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"TRADITIONAL_IRA,true", "ROLLOVER_IRA,false", "TRADITIONAL_401K,true",
+            "TRADITIONAL_403B,false", "SEP_IRA,false", "SIMPLE_IRA,true",
+            "TRADITIONAL_GOVERNMENTAL_457B,true"})
+    void currentOwnerAccessFundsSpendingAndTaxesWhileLegacyRemainsReproducible(AccountType type, boolean primaryDies) {
+        var plan = youngSuccessorPlan(type, primaryDies, "40000");
+        var current = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                engine.withOwnerAccessibleSuccessors().projectFederalOnly(plan));
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var year = current.completedYears().getLast();
+        money("0", year.getRequiredMinimumDistribution());
+        money("40000", year.getIncomeSources().stream()
+                .filter(source -> source.successorOrdinary().isPresent()
+                        && source.purpose() == IncomeSourceAttribution.Purpose.CASH_FLOW)
+                .map(IncomeSourceAttribution::grossAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
+        // Single standard deduction $16,100, 10% on $12,400 and 12% thereafter.
+        // T = 1240 + .12 * (40000 + T - 16100 - 12400).
+        money("2977.27", year.getFederalIncomeTax().setScale(2, java.math.RoundingMode.HALF_UP));
+        money("2977.27", year.getTaxFundingWithdrawal().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertTrue(year.getIncomeSources().stream().filter(source -> source.successorOrdinary().isPresent())
+                .allMatch(source -> source.owner().orElseThrow() == survivor
+                        && source.account().orElseThrow().type() == type));
+        assertEquals(!type.isSepOrSimpleIra() && !type.requiresExpandedEmployerFederalProfile(),
+                engine.projectFederalOnly(plan) instanceof ProjectionExecutionResult.InsufficientFunds);
+    }
+
+    public static RetirementPlan youngSuccessorPlan(AccountType type, boolean primaryDies, String spending) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, false, 2034, "100000", "0", 1969, 1980);
+        replaceIraProduct(plan, 0, type);
+        var portfolio = plan.getAccountPortfolio();
+        for (var account : portfolio.getAccounts()) {
+            account.setOpeningRmdAccountData(null);
+            if (account.getType() == AccountType.CHECKING) account.setCurrentBalance(BigDecimal.ZERO);
+        }
+        plan.getHousehold().addExpense(new Expense("Synthetic successor spending", new BigDecimal(spending),
+                GrowthCategory.GENERAL, LocalDate.of(2035, 1, 1), null, ExpenseType.ONE_TIME));
+        return plan;
+    }
+
+    public static void replaceIraProduct(RetirementPlan plan, int index, AccountType type) {
+        var portfolio = plan.getAccountPortfolio();
+        var old = portfolio.getAccounts().get(index);
+        var product = AccountFactory.create(type, old.getName(), old.getOwnership(), old.getCurrentBalance());
+        product.setOpeningRmdAccountData(old.getOpeningRmdAccountData());
+        portfolio.replaceAccount(old, product);
     }
 
     private List<ProjectionYear> compareAcrossStates(RetirementPlan plan) {

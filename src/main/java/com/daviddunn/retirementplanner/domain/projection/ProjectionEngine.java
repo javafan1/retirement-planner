@@ -61,6 +61,18 @@ public class ProjectionEngine {
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy) {
+        if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> account.getType().isSepOrSimpleIra() || account.getType().requiresExpandedEmployerFederalProfile())
+                && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
+                    || com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
+                        != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)) {
+            throw new IllegalArgumentException("SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.");
+        }
+        if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                account.getType().isRothEmployerPlan() && account.getType().requiresExpandedEmployerFederalProfile()
+                && (plan.getPlanningAssumptions().getProjectionStartDate().getYear() < 2024
+                    || account.getOpeningRmdAccountData() != null))) {
+            throw new IllegalArgumentException("The expanded designated Roth profile requires 2024 or later and no unresolved opening RMD evidence.");
+        }
         if (policy == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED) {
             com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
         } else {
@@ -100,6 +112,7 @@ public class ProjectionEngine {
     private final GovernmentRules governmentRules;
     private final boolean authorizedSurvivorFunding;
     private final boolean legacyTaxableOwnership;
+    private final boolean ownerAccessibleSuccessors;
     private final ProjectedWithdrawalAllocator withdrawalAllocator;
 
     private final TaxFundingCalculator taxFundingCalculator;
@@ -256,6 +269,14 @@ public class ProjectionEngine {
 
     private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
             boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership) {
+        this(taxFundingCalculator, arkansasValidation, arkansasProduction, authorizedSurvivorFunding,
+                legacyTaxableOwnership, false);
+    }
+
+    private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
+            boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
+            boolean ownerAccessibleSuccessors) {
+        this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.legacyTaxableOwnership = legacyTaxableOwnership;
         this.arkansasValidation = arkansasValidation;
         this.arkansasProduction = arkansasProduction;
@@ -417,6 +438,9 @@ public class ProjectionEngine {
     public static final String FEDERAL_ONLY_EMPLOYER_POLICY =
             "FEDERAL-ONLY-TRADITIONAL-401K-SIMPLIFIED-PLAN-V1";
 
+    public static final String FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY =
+            "FEDERAL-ONLY-EXPANDED-EMPLOYER-ACCOUNTS-V1";
+
     public static final String FEDERAL_ONLY_403B_POLICY =
             "FEDERAL-ONLY-TRADITIONAL-403B-SEPARATE-CONTRACTS-V1";
 
@@ -425,7 +449,7 @@ public class ProjectionEngine {
 
     private static boolean hasOriginalRothEmployer(RetirementPlan plan) {
         return plan.getAccountPortfolio().getAccounts().stream()
-                .anyMatch(account -> account.getType() == AccountType.ROTH_401K);
+                .anyMatch(account -> account.getType().isRothEmployerPlan());
     }
 
     public static boolean supportsFederalOnlyRothEmployerSetup(RetirementPlan plan) {
@@ -464,6 +488,37 @@ public class ProjectionEngine {
                         == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
     }
 
+    /** The live profile and its identified replay use the same successor debit rule. */
+    public ProjectionEngine withOwnerAccessibleSuccessors() {
+        return new ProjectionEngine(taxFundingCalculator, arkansasValidation, arkansasProduction,
+                authorizedSurvivorFunding, legacyTaxableOwnership, true);
+    }
+
+    /** Identifies inputs for which the legacy ordinary age gate could affect a live result. */
+    public static boolean needsOwnerAccessibleSuccessorPolicy(RetirementPlan plan) {
+        var assumptions = plan.getPlanningAssumptions();
+        var election = assumptions.getEconomicAssumptions().getSpousalInheritance();
+        if (!plan.getHousehold().hasSpouse() || election == null
+                || election.treatment() != com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER) return false;
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
+                Optional.empty());
+        var death = deaths.firstDeathYear().orElse(null);
+        if (death == null || death.getValue() >= SpousalIraRmdPolicy.finalRequestYear(plan)) return false;
+        var firstSuccessorYear = death.getValue() + 1;
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            var type = account.getType();
+            if ((type.isSubjectToOwnerRmd() && !type.isSepOrSimpleIra()
+                    && !type.requiresExpandedEmployerFederalProfile())
+                    && deaths.deathDate(account.getOwnership()).filter(date -> date.getYear() == death.getValue()).isPresent()) {
+                var survivor = account.getOwnership() == AccountOwnership.PRIMARY
+                        ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+                var birth = plan.getHousehold().peopleByOwner().get(survivor).getBirthDate();
+                if (birth != null && birth.plusYears(59).plusMonths(6).isAfter(java.time.LocalDate.of(firstSuccessorYear, 1, 1))) return true;
+            }
+        }
+        return false;
+    }
+
     /** Historical replay only. Earlier receipts attributed ordinary assets to the input owner. */
     public static ProjectionEngine forLegacyTaxableOwnership(boolean authorizedSurvivorFunding) {
         return new ProjectionEngine(new TaxFundingCalculator(), null, false, authorizedSurvivorFunding, true);
@@ -472,7 +527,7 @@ public class ProjectionEngine {
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
         var decision = federalOnlyRetirementDecision(plan);
-        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true, legacyTaxableOwnership);
+        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true, legacyTaxableOwnership, ownerAccessibleSuccessors);
         SpousalIraRmdPolicy retirement = null;
         RothEmployerSuccession roth = null;
         boolean mixedIras = false;
@@ -500,7 +555,10 @@ public class ProjectionEngine {
                     hasOriginal401k(plan), hasOriginal403b(plan));
         }
         boolean survivorConversion = retirement != null && RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest());
-        String policy = retirement != null && hasOriginalRothEmployer(plan) ? FEDERAL_ONLY_ROTH_EMPLOYER_POLICY
+        String policy = plan.getAccountPortfolio().getAccounts().stream()
+                .anyMatch(account -> account.getType().requiresExpandedEmployerFederalProfile())
+                ? FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY
+                : retirement != null && hasOriginalRothEmployer(plan) ? FEDERAL_ONLY_ROTH_EMPLOYER_POLICY
                 : retirement != null && hasOriginal403b(plan) ? FEDERAL_ONLY_403B_POLICY
                 : retirement != null && hasOriginal401k(plan) ? FEDERAL_ONLY_EMPLOYER_POLICY
                 : retirement != null && originalRolloverFamily
@@ -521,7 +579,7 @@ public class ProjectionEngine {
     public ProjectionExecutionResult projectFederalTraditionalIra(RetirementPlan plan) {
         var decision = federalRetirementDecision(plan);
         FederalRetirementIntegration.requireFloridaBasic(plan, decision);
-        var engine = new ProjectionEngine(taxFundingCalculator.withCanonicalTrialReceipts(), null, false, true, legacyTaxableOwnership);
+        var engine = new ProjectionEngine(taxFundingCalculator.withCanonicalTrialReceipts(), null, false, true, legacyTaxableOwnership, ownerAccessibleSuccessors);
         var retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
                 decision.election(), decision.deathYearMinimumPolicy());
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
@@ -1177,7 +1235,7 @@ public class ProjectionEngine {
                         : spousalIra.membership(calendarYear, afterOpeningPayment,
                                 priorYearEndSnapshot == null && spousalIra.inSurvivorPeriod(calendarYear)
                                         ? RmdBalanceSnapshot.fromOpeningRmdData(plan.getAccountPortfolio(), calendarYear)
-                                        : priorYearEndSnapshot, rollovers);
+                                        : priorYearEndSnapshot, rollovers, ownerAccessibleSuccessors);
                 var annualWithdrawalStrategy = rothSuccession == null
                         ? withdrawalStrategy : rothSuccession.restrict(withdrawalStrategy, calendarYear);
                 if (authorizedSurvivorFunding && spousalIra != null) {
@@ -1575,7 +1633,8 @@ public class ProjectionEngine {
                 ? annualHouseholdRmdResult.ownerResults().entrySet().stream()
                         .filter(entry -> entry.getValue().getIraRmd().signum() > 0
                                 || employerCutoff && entry.getValue().getTraditional401kRmdTotal().signum() > 0
-                                || contractCutoff && entry.getValue().getTraditional403bRmdTotal().signum() > 0)
+                                || contractCutoff && entry.getValue().getTraditional403bRmdTotal().signum() > 0
+                                || entry.getValue().getGovernmental457bRmdTotal().signum() > 0)
                         .map(java.util.Map.Entry::getKey).collect(java.util.stream.Collectors.toUnmodifiableSet())
                 : java.util.Set.<AccountOwnership>of();
         boolean useSurvivorEvents = attributableCutoff && spousalIra.inSurvivorPeriod(calendarYear);
@@ -1790,7 +1849,7 @@ public class ProjectionEngine {
                 && (openingPayment != null || taxFundingResult.getIncomeSources().stream().anyMatch(source -> source.successorOrdinary().isPresent()
                         || source.successorRmd().map(row -> switch (row.treatment()) {
                             case MODELED_SPOUSAL_DEATH_YEAR_IRA_V1, MODELED_SPOUSAL_DEATH_YEAR_401K_V1,
-                                    MODELED_SPOUSAL_DEATH_YEAR_403B_V1 -> true;
+                                    MODELED_SPOUSAL_DEATH_YEAR_403B_V1, MODELED_SPOUSAL_DEATH_YEAR_457B_V1 -> true;
                             default -> false;
                         }).orElse(false)));
         MedicarePremiumCalculation medicarePremiumCalculation =

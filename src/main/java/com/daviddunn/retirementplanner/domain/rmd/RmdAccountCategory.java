@@ -8,5 +8,7 @@ public enum RmdAccountCategory {
 
     TRADITIONAL_403B,
 
+    GOVERNMENTAL_457B,
+
     NOT_APPLICABLE
 }

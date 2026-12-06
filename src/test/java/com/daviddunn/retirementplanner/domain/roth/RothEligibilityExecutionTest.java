@@ -25,7 +25,9 @@ class RothEligibilityExecutionTest {
         Account destination = account(AccountType.ROTH_IRA, AccountOwnership.PRIMARY, BigDecimal.ZERO);
         var portfolio = portfolio(source, destination);
         boolean supported = Set.of(AccountType.TRADITIONAL_IRA, AccountType.ROLLOVER_IRA,
-                AccountType.TRADITIONAL_401K, AccountType.TRADITIONAL_403B).contains(type);
+                AccountType.SEP_IRA, AccountType.SIMPLE_IRA,
+                AccountType.TRADITIONAL_401K, AccountType.TRADITIONAL_403B,
+                AccountType.TRADITIONAL_GOVERNMENTAL_457B).contains(type);
         assertEquals(supported, source.isEligibleForRothConversion());
         assertEquals(0, converter.getMaximumConvertibleAmount(portfolio)
                 .compareTo(supported ? source.getCurrentBalance() : BigDecimal.ZERO));

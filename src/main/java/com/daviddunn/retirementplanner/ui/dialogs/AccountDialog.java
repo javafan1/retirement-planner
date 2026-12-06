@@ -420,7 +420,9 @@ public class AccountDialog extends Dialog<Account> {
                 result.setRetirementParticipantFacts(participantFactsEditor.value());
             }
             if (com.daviddunn.retirementplanner.domain.roth.RothConversionEligibilityPolicy.isEmployerPretaxSource(type)) {
-                result.setRothConversionAvailability(availabilityEditor.value());
+                result.setRothConversionAvailability(type.requiresExpandedEmployerFederalProfile()
+                        ? account != null && account.getType() == type ? account.getRothConversionAvailability() : null
+                        : availabilityEditor.value());
             }
             return result;
         });
@@ -550,6 +552,11 @@ public class AccountDialog extends Dialog<Account> {
 
         AccountType type = typeCombo.getValue();
         String typeHelp = switch (type) {
+            case TRADITIONAL_GOVERNMENTAL_457B -> "Governmental plans only. Fully pretax, with taxable modeled withdrawals and separate employer RMDs. Eligible direct Roth IRA rollover is assumed after required payments. Real plan permissions and penalties are outside the model.";
+            case ROTH_403B -> "Designated Roth employer balance. Withdrawals are modeled as qualified and tax-free. No lifetime owner RMD. Eligible spouse direct Roth IRA rollover is assumed. Qualification clocks and nonqualified earnings are outside the model.";
+            case ROTH_GOVERNMENTAL_457B -> "Governmental designated Roth plans only. Withdrawals are modeled as qualified and tax-free. No lifetime owner RMD. Eligible spouse direct Roth IRA rollover is assumed. Plan access and qualification are not verified.";
+            case SEP_IRA -> "Traditional SEP IRA modeled as fully pretax. Withdrawals are taxable. IRA RMD, eligible Roth conversion and spouse inheritance rules apply. Early-distribution penalties are outside the model.";
+            case SIMPLE_IRA -> "Traditional SIMPLE IRA modeled as fully pretax with the initial two-year participation period complete. Withdrawals are taxable. IRA RMD, eligible Roth conversion and spouse inheritance rules apply. Early-distribution penalties are outside the model.";
             case CERTIFICATE_OF_DEPOSIT -> "Liquid modeled balance. Maturity dates and early withdrawal penalties are outside the model. Uses the plan's annual return.";
             case MONEY_MARKET -> "Money market deposit account. Keep mutual funds held in Brokerage in that account. Uses the plan's annual return.";
             case TREASURY_BILLS -> "Liquid modeled balance. Maturity, discount accrual and special interest-tax treatment are outside the model. Uses the plan's annual return.";
@@ -564,7 +571,7 @@ public class AccountDialog extends Dialog<Account> {
         participantFactsEditor.setManaged(employer && !guidedCreation);
         participantFactsEditor.showPostRbdConfirmation(type == AccountType.TRADITIONAL_401K && !guidedCreation);
         boolean traditionalEmployer = com.daviddunn.retirementplanner.domain.roth.RothConversionEligibilityPolicy
-                .isEmployerPretaxSource(type);
+                .isEmployerPretaxSource(type) && !type.requiresExpandedEmployerFederalProfile();
         availabilityEditor.setVisible(traditionalEmployer);
         availabilityEditor.setManaged(traditionalEmployer);
 

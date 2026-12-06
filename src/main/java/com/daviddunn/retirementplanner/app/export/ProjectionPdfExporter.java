@@ -191,6 +191,13 @@ public class ProjectionPdfExporter {
                 writeKeyValue("Applied account policy", report.taxableSurvivorshipDisclosure(), GRAY);
             }
             writeTaxableSuccession(projection);
+            for (var balance : firstYear.getEndingAccountSnapshots()) {
+                var account = balance.getAccount();
+                if (account.getType().isSepOrSimpleIra() || account.getType().requiresExpandedEmployerFederalProfile()) {
+                    writeKeyValue(account.getType().toString(), account.getName()
+                            + " (original owner: " + account.getOwnership() + ")", GRAY);
+                }
+            }
             writeRetirementSuccessionReceipts(projection);
             writeConditionalBenefits(plan,projection);
             finishPage();
@@ -236,6 +243,8 @@ public class ProjectionPdfExporter {
                 var account = source.account().orElse(null);
                 if (account == null || (!combinedDeathYear
                         && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
+                        && !account.type().isSepOrSimpleIra()
+                        && !account.type().requiresExpandedEmployerFederalProfile()
                         && !(year.stateLocalTaxesDisabled()
                             && account.type() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_403B))
                         || (source.successorRmd().isEmpty() && source.successorOrdinary().isEmpty()

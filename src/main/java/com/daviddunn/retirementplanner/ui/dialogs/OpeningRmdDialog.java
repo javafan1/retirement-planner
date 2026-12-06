@@ -288,7 +288,7 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
 
         return List.of(
                         result.getTraditional401kRmds(),
-                        result.getTraditional403bRmds())
+                        result.getTraditional403bRmds(), result.getGovernmental457bRmds())
                 .stream()
                 .flatMap(List::stream)
                 .filter(accountRmd -> accountRmd.getAccount() == account)

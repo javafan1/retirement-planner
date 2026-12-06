@@ -86,7 +86,8 @@ public class AccountPortfolio {
                         newRoth.bindRothRolloverLinkage(oldRoth.getRothRolloverLinkageId());
                     }
                 }
-                if (oldAccount instanceof Roth401K oldRoth && newAccount instanceof Roth401K newRoth
+                if (oldAccount instanceof RothEmployerAccount oldRoth && newAccount instanceof RothEmployerAccount newRoth
+                        && oldRoth.getType() == newRoth.getType()
                         && oldRoth.getRothRolloverLinkageId() != null) {
                     newRoth.bindRothRolloverLinkage(oldRoth.getRothRolloverLinkageId());
                     if (Objects.equals(oldRoth.getOpeningRmdAccountData(), newRoth.getOpeningRmdAccountData())) {

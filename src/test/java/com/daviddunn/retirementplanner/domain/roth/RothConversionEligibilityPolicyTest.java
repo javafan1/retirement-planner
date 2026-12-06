@@ -25,7 +25,9 @@ class RothConversionEligibilityPolicyTest {
         var source = account(type, AccountOwnership.PRIMARY, BigDecimal.ZERO);
         var result = policy.assessUnderLegacyEmployerAssumption(source, destination(), OWNERS, BigDecimal.ZERO);
         boolean expected = Set.of(AccountType.TRADITIONAL_IRA, AccountType.ROLLOVER_IRA,
-                AccountType.TRADITIONAL_401K, AccountType.TRADITIONAL_403B).contains(type);
+                AccountType.SEP_IRA, AccountType.SIMPLE_IRA,
+                AccountType.TRADITIONAL_401K, AccountType.TRADITIONAL_403B,
+                AccountType.TRADITIONAL_GOVERNMENTAL_457B).contains(type);
         assertEquals(expected, result.supportedPretaxSource());
         assertTrue(result.reasons().contains(Reason.NO_AVAILABLE_BALANCE));
         assertFalse(result.executableUnderLegacyEmployerAssumption());

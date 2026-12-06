@@ -21,11 +21,11 @@ public record SpousalRothRolloverAuthorization(
 
     public static final int FEDERAL_ASSUMPTION_VERSION = 2;
 
-    public boolean authorizes(Roth401K source, RothIRA destination, LocalDate modeledDeath) {
+    public boolean authorizes(RothEmployerAccount source, RothIRA destination, LocalDate modeledDeath) {
         return authorizes(source, destination, modeledDeath, false);
     }
 
-    boolean authorizes(Roth401K source, RothIRA destination, LocalDate modeledDeath, boolean federalOnly) {
+    boolean authorizes(RothEmployerAccount source, RothIRA destination, LocalDate modeledDeath, boolean federalOnly) {
         boolean explicit = version == 1 && spouseEntitlementConfirmed && directRolloverPermitted
                 && distributionAvailable && fullBalanceEligible;
         boolean modeled = federalOnly && version == FEDERAL_ASSUMPTION_VERSION && !spouseEntitlementConfirmed && !directRolloverPermitted

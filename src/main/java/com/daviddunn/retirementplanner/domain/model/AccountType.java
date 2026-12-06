@@ -17,6 +17,10 @@ public enum AccountType {
             true,
             true),
 
+    SEP_IRA("SEP IRA", TaxTreatment.TAX_DEFERRED, true, true),
+
+    SIMPLE_IRA("SIMPLE IRA", TaxTreatment.TAX_DEFERRED, true, true),
+
     TRADITIONAL_401K(
             "Traditional 401(k)",
             TaxTreatment.TAX_DEFERRED,
@@ -29,6 +33,8 @@ public enum AccountType {
             true,
             true),
 
+    TRADITIONAL_GOVERNMENTAL_457B("Traditional Governmental 457(b)", TaxTreatment.TAX_DEFERRED, true, true),
+
     ROTH_IRA(
             "Roth IRA",
             TaxTreatment.ROTH,
@@ -40,6 +46,10 @@ public enum AccountType {
             TaxTreatment.ROTH,
             false,
             true),
+
+    ROTH_403B("Roth 403(b)", TaxTreatment.ROTH, false, true),
+
+    ROTH_GOVERNMENTAL_457B("Roth Governmental 457(b)", TaxTreatment.ROTH, false, true),
 
     INHERITED_TRADITIONAL_IRA(
             "Inherited Traditional IRA",
@@ -133,11 +143,29 @@ public enum AccountType {
     }
 
 
+    public boolean isSepOrSimpleIra() {
+        return this == SEP_IRA || this == SIMPLE_IRA;
+    }
+
+    public boolean requiresExpandedEmployerFederalProfile() {
+        return this == TRADITIONAL_GOVERNMENTAL_457B || this == ROTH_403B || this == ROTH_GOVERNMENTAL_457B;
+    }
+
+    public boolean isRothEmployerPlan() {
+        return this == ROTH_401K || this == ROTH_403B || this == ROTH_GOVERNMENTAL_457B;
+    }
+
+    public boolean isPretaxEmployerPlan() {
+        return this == TRADITIONAL_401K || this == TRADITIONAL_403B || this == TRADITIONAL_GOVERNMENTAL_457B;
+    }
+
     public RmdAccountCategory getRmdAccountCategory() {
 
         return switch (this) {
 
             case TRADITIONAL_IRA,
+                 SEP_IRA,
+                 SIMPLE_IRA,
                  ROLLOVER_IRA ->
                     RmdAccountCategory.IRA;
 
@@ -146,6 +174,8 @@ public enum AccountType {
 
             case TRADITIONAL_403B ->
                     RmdAccountCategory.TRADITIONAL_403B;
+
+            case TRADITIONAL_GOVERNMENTAL_457B -> RmdAccountCategory.GOVERNMENTAL_457B;
 
             default ->
                     RmdAccountCategory.NOT_APPLICABLE;
@@ -167,13 +197,18 @@ public enum AccountType {
 
             case TRADITIONAL_IRA,
                  ROLLOVER_IRA,
+                 SEP_IRA,
+                 SIMPLE_IRA,
                  TRADITIONAL_401K,
                  TRADITIONAL_403B,
+                 TRADITIONAL_GOVERNMENTAL_457B,
                  INHERITED_TRADITIONAL_IRA ->
                     ProjectionAssetType.TAX_DEFERRED;
 
             case ROTH_IRA,
                  ROTH_401K,
+                 ROTH_403B,
+                 ROTH_GOVERNMENTAL_457B,
                  INHERITED_ROTH_IRA ->
                     ProjectionAssetType.ROTH;
         };

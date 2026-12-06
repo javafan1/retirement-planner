@@ -1,7 +1,7 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
-import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
@@ -18,7 +18,7 @@ import java.util.List;
 import java.util.Optional;
 
 /** Scope and annual source access for the Roth employer opening-transfer route. */
-record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
+record RothEmployerSuccession(AccountPortfolio accounts, List<RothEmployerAccount> sources,
         List<RothIRA> inheritedIras, boolean traditionalIras, boolean traditionalEmployers,
         AccountOwnership deceased, AccountOwnership survivor, LocalDate death) {
 
@@ -54,7 +54,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
                 ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
         var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
         var accounts = plan.getAccountPortfolio();
-        var sources = new ArrayList<Roth401K>();
+        var sources = new ArrayList<RothEmployerAccount>();
         var inheritedIras = new ArrayList<RothIRA>();
         boolean traditionalIras = false;
         boolean traditionalEmployers = false;
@@ -64,9 +64,10 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
                 continue;
             }
             switch (account.getType()) {
-                case ROTH_401K -> {
+                case ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B -> {
+                    if (!federalOnly && account.getType().requiresExpandedEmployerFederalProfile()) throw unsupportedAccount(account);
                     if (iraOnly) throw new IllegalArgumentException("Federal-only succession excludes employer Roth accounts.");
-                    var source = (Roth401K) account;
+                    var source = (RothEmployerAccount) account;
                     SpousalRothRolloverLinkage.requireAuthorizedDestination(accounts, source, death, survivor, federalOnly);
                     sources.add(source);
                 }
@@ -77,8 +78,12 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
                     inheritedIras.add((RothIRA) account);
                 }
                 case TRADITIONAL_IRA, ROLLOVER_IRA -> traditionalIras = true;
+                case SEP_IRA, SIMPLE_IRA -> {
+                    if (!federalOnly) throw unsupportedAccount(account);
+                    traditionalIras = true;
+                }
                 case TRADITIONAL_401K -> traditionalEmployers = true;
-                case TRADITIONAL_403B -> {
+                case TRADITIONAL_403B, TRADITIONAL_GOVERNMENTAL_457B -> {
                     if (!federalOnly) throw unsupportedAccount(account);
                     traditionalEmployers = true;
                 }
@@ -144,7 +149,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<Roth401K> sources,
         return portfolio -> strategy.orderAccounts(portfolio).stream()
                 .filter(balance -> balance.getAccount().getOwnership() != deceased
                         || switch (balance.getAccount().getType()) {
-                            case ROTH_401K -> false;
+                            case ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B -> false;
                             case ROTH_IRA -> year > death.getYear() && inheritedIras.contains(balance.getAccount());
                             default -> true;
                         })

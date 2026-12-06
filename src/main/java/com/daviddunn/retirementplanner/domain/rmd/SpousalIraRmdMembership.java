@@ -26,6 +26,7 @@ public final class SpousalIraRmdMembership {
     private final Map<AccountReference, BigDecimal> deathYearBalances;
     private final Map<Account, BigDecimal> deathYearEmployerBalances;
     private final Integer postRbdDeathYear;
+    private final boolean ownerAccessibleSuccessors;
     private final Map<AccountReference, BigDecimal> priorBalances;
     private final List<Spousal401kRollover> openingRollovers;
     private final Set<AccountReference> beneficiaryAccounts;
@@ -60,6 +61,15 @@ public final class SpousalIraRmdMembership {
     public SpousalIraRmdMembership(AnnualRetirementOwnership ownership, AccountOwnership survivor,
             RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
             Integer firstBeneficiaryYear, Integer postRbdDeathYear, boolean originalRolloverFamily) {
+        this(ownership, survivor, prior, opening, rollovers, firstBeneficiaryYear, postRbdDeathYear,
+                originalRolloverFamily, false);
+    }
+
+    public SpousalIraRmdMembership(AnnualRetirementOwnership ownership, AccountOwnership survivor,
+            RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
+            Integer firstBeneficiaryYear, Integer postRbdDeathYear, boolean originalRolloverFamily,
+            boolean ownerAccessibleSuccessors) {
+        this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.postRbdDeathYear = postRbdDeathYear;
         this.ownership = java.util.Objects.requireNonNull(ownership);
         this.survivor = java.util.Objects.requireNonNull(survivor);
@@ -86,7 +96,7 @@ public final class SpousalIraRmdMembership {
             if (disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SPOUSAL_BENEFICIARY) {
                 var balance = balances.get(original);
                 if (balance == null || disposition.effectiveRmdRecipient().orElse(null) != survivor) throw invalidSource();
-                if (original.type() == AccountType.TRADITIONAL_401K || original.type() == AccountType.TRADITIONAL_403B) {
+                if (original.type().isPretaxEmployerPlan()) {
                     employer.put(original, balance);
                 } else if (original.type().getRmdAccountCategory() == RmdAccountCategory.IRA) {
                     inherited.put(original, balance);
@@ -97,8 +107,9 @@ public final class SpousalIraRmdMembership {
             }
             boolean rolledOver = disposition.treatment()
                     == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_401K_DIRECT_ROLLOVER_V1
-                    || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1;
-            if ((original.type() == AccountType.TRADITIONAL_IRA || rolledOver
+                    || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
+                    || disposition.treatment() == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_457B_DIRECT_ROLLOVER_V1;
+            if ((original.type() == AccountType.TRADITIONAL_IRA || original.type().isSepOrSimpleIra() || rolledOver
                     || originalRolloverFamily && original.type() == AccountType.ROLLOVER_IRA)
                     && disposition.effectiveRmdCategory() == RmdAccountCategory.IRA
                     && disposition.effectiveRmdOwner().orElse(null) == survivor) {
@@ -128,7 +139,7 @@ public final class SpousalIraRmdMembership {
         for (var position : opening.getAccountBalances()) {
             var ref = AccountReference.capture(position.getAccount());
             if (!positions.add(ref)) throw invalidSource();
-            if ((ref.type() == AccountType.TRADITIONAL_401K || ref.type() == AccountType.TRADITIONAL_403B)
+            if (ref.type().isPretaxEmployerPlan()
                     && deceasedMembers.containsKey(ref)) {
                 deathYearEmployer.put(position.getAccount(), deceasedMembers.get(ref));
             }
@@ -201,7 +212,8 @@ public final class SpousalIraRmdMembership {
                 .toList();
         return living.withDeathYearRequirement(decedent, new OwnerRmdResult(amount,
                 employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_401K).toList(),
-                employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_403B).toList()));
+                employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_403B).toList(),
+                employers.stream().filter(rmd -> rmd.getAccount().getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B).toList()));
     }
 
     private AccountOwnership decedent() {
@@ -226,7 +238,7 @@ public final class SpousalIraRmdMembership {
         var disposition = ownership.accounts().get(account);
         return hasSuccessorAuthority(account, disposition)
                 && switch (disposition.status()) {
-                    case ELIGIBLE_SUCCESSOR_OWNERSHIP -> !firstPossibleDate.isBefore(ordinaryOwnerAgeThreshold());
+                    case ELIGIBLE_SUCCESSOR_OWNERSHIP -> ordinaryOwnerDebitAllowed(account, firstPossibleDate);
                     case ELIGIBLE_SPOUSAL_BENEFICIARY -> true;
                     default -> false;
                 };
@@ -236,6 +248,12 @@ public final class SpousalIraRmdMembership {
         return disposition != null && disposition.effectiveRmdRecipient().orElse(null) == survivor
                 && (priorBalances.containsKey(account) || beneficiaryAccounts.contains(account)
                     || employerObligationsBySource.containsKey(account));
+    }
+
+    private boolean ordinaryOwnerDebitAllowed(AccountReference account, LocalDate firstPossibleDate) {
+        return ownerAccessibleSuccessors || account.type().isSepOrSimpleIra()
+                || account.type() == AccountType.TRADITIONAL_GOVERNMENTAL_457B
+                || !firstPossibleDate.isBefore(ordinaryOwnerAgeThreshold());
     }
 
     private LocalDate ordinaryOwnerAgeThreshold() {
@@ -250,14 +268,13 @@ public final class SpousalIraRmdMembership {
             throw new SpousalIraRmdUnavailable(year(), SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                     "The selected retirement position lacks effective successor treatment.");
         }
-        if (disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SUCCESSOR_OWNERSHIP) {
+        if (disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SUCCESSOR_OWNERSHIP
+                && !ordinaryOwnerDebitAllowed(account, firstPossibleDate)) {
             var threshold = ordinaryOwnerAgeThreshold();
-            if (firstPossibleDate.isBefore(threshold)) {
-                var detail = threshold.getYear() == year()
+            var detail = threshold.getYear() == year()
                         ? "The annual withdrawal date cannot establish that the survivor has reached age 59½."
                         : "The owner IRA distribution could require the federal early-distribution additional tax.";
-                throw new SpousalIraRmdUnavailable(year(), SpousalIraRmdUnavailable.Reason.UNSUPPORTED_EARLY_DISTRIBUTION, detail);
-            }
+            throw new SpousalIraRmdUnavailable(year(), SpousalIraRmdUnavailable.Reason.UNSUPPORTED_EARLY_DISTRIBUTION, detail);
         }
         return debit.inYear(year()).forSuccessorOrdinary(disposition);
     }

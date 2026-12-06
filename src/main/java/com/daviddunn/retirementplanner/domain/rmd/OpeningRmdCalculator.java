@@ -90,6 +90,7 @@ public final class OpeningRmdCalculator {
                         .toList());
                 entry.getValue().getTraditional401kRmds().forEach(rmd -> accounts.add(rmd.getAccount()));
                 entry.getValue().getTraditional403bRmds().forEach(rmd -> accounts.add(rmd.getAccount()));
+                entry.getValue().getGovernmental457bRmds().forEach(rmd -> accounts.add(rmd.getAccount()));
                 for (Account account : accounts) {
                     BigDecimal amount = getDistributedBeforeProjection(account);
                     if (amount.signum() > 0) {
@@ -203,15 +204,17 @@ public final class OpeningRmdCalculator {
                 annualResult.getTraditional401kRmds());
         AccountRmdRemaining traditional403b = remainingAccountRmds(
                 annualResult.getTraditional403bRmds());
+        var governmental457b = remainingAccountRmds(annualResult.getGovernmental457bRmds());
 
         return new OwnerRemainingRmd(
                 new OwnerRmdResult(
                         remainingIraRmd,
                         traditional401k.accountRmds(),
-                        traditional403b.accountRmds()),
+                        traditional403b.accountRmds(), governmental457b.accountRmds()),
                 iraDistributedBeforeProjection
                         .add(traditional401k.distributedBeforeProjection())
-                        .add(traditional403b.distributedBeforeProjection()));
+                        .add(traditional403b.distributedBeforeProjection())
+                        .add(governmental457b.distributedBeforeProjection()));
     }
 
     private AccountRmdRemaining remainingAccountRmds(

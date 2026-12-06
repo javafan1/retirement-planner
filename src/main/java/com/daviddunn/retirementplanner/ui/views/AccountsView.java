@@ -2,7 +2,7 @@ package com.daviddunn.retirementplanner.ui.views;
 
 import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
-import com.daviddunn.retirementplanner.domain.financial.Roth401K;
+import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
@@ -75,7 +75,7 @@ public class AccountsView extends BorderPane {
         removeButton = new Button("Remove");
         Button confirmRothRollover = new Button("Confirm Roth 401(k) rollover");
         var selection = table.getSelectionModel().selectedItemProperty();
-        confirmRothRollover.visibleProperty().bind(selection.map(account -> account instanceof Roth401K)
+        confirmRothRollover.visibleProperty().bind(selection.map(account -> account instanceof RothEmployerAccount)
                 .orElse(false));
         confirmRothRollover.managedProperty().bind(confirmRothRollover.visibleProperty());
         confirmRothRollover.setOnAction(event -> onConfirmRothRollover());
@@ -270,7 +270,7 @@ public class AccountsView extends BorderPane {
     }
 
     private void onConfirmRothRollover() {
-        if (!(getSelectedAccount() instanceof Roth401K source) || currentPlan == null) {
+        if (!(getSelectedAccount() instanceof RothEmployerAccount source) || currentPlan == null) {
             return;
         }
         var admission = SpousalInheritanceAdmission.inspect(currentPlan);
@@ -280,7 +280,7 @@ public class AccountsView extends BorderPane {
             default -> null;
         };
         if (!admission.spousePresent() || deceased != source.getOwnership() || admission.effectiveDeathYear() == null) {
-            showRothRolloverError("Set a modeled death for this Roth 401(k)'s original owner first.");
+            showRothRolloverError("Set a modeled death for the original owner of this " + source.getType() + " first.");
             return;
         }
         var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
@@ -306,7 +306,7 @@ public class AccountsView extends BorderPane {
                     This is a planning attestation. Aledrix cannot verify plan-administrator rules.
                     """.formatted(source.getName(), deceased, destination.getName(), survivor,
                     death.plusYears(1)), confirm, ButtonType.CANCEL);
-            dialog.setTitle("Confirm Roth 401(k) direct rollover");
+            dialog.setTitle("Confirm " + source.getType() + " direct rollover");
             dialog.setHeaderText("Confirm the source and receiving Roth IRA");
             if (getScene() != null) {
                 dialog.initOwner(getScene().getWindow());

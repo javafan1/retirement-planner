@@ -51,6 +51,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
         boolean federalOnly = RetainedProjectionSnapshot.isFederalOnlySchema(annual.schemaVersion());
+        boolean ownerAccessible = usesOwnerAccessibleSuccessors(provenance);
+        if (ownerAccessible && (!ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan(restoreInputs(inputsDocument)))
+                || !(federalOnly || SpousalInheritancePlanningEvidence.applied(annual) || annual.rothSuccession() != null))) {
+            throw new IllegalArgumentException("Owner-accessible successor policy requires compatible frozen succession evidence.");
+        }
         if (federalOnly) {
             var frozen = executionPlan(restoreInputs(inputsDocument));
             var projection = replayFederalOnly(frozen, annual, provenance);
@@ -67,12 +72,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         } else if (provenance.startsWith(OFF_KEY)) {
             throw new IllegalArgumentException("Federal-only policy requires its retained schema.");
         }
-        boolean authorizedFunding = !federalOnly && usesAuthorizedSurvivorFunding(annual, provenance);
+        String baseProvenance = ownerAccessible
+                ? provenance.substring(0, provenance.length() - OWNER_ACCESSIBLE_SUCCESSOR_STAMP.length()) : provenance;
+        boolean authorizedFunding = !federalOnly && usesAuthorizedSurvivorFunding(annual, baseProvenance);
         boolean versionedRoth = !federalOnly && validateRothScheduling(inputsDocument, annual, provenance);
         boolean federalIra = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA;
-        validateFederalExecution(inputsDocument, provenance, federalIra);
-        if (!federalOnly) SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, provenance);
-        String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
+        validateFederalExecution(inputsDocument, baseProvenance, federalIra);
+        if (!federalOnly) SpousalInheritancePlanningEvidence.validate(inputsDocument, annual, baseProvenance);
+        String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(baseProvenance);
         if (!federalOnly) {
             ConditionalBenefitExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
             ContractualPremiumExecutionSemantics.validate(inputsDocument,annual,calculationProvenance);
@@ -106,17 +113,33 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                     || rothMarker != provenance.lastIndexOf(ROTH_INHERITANCE_KEY)) {
                 throw new IllegalArgumentException("Missing or mismatched Roth succession provenance.");
             }
-            replayRothSuccession(inputsDocument, annual, authorizedFunding);
+            replayRothSuccession(inputsDocument, annual, authorizedFunding, ownerAccessible);
         } else if (rothMarker >= 0) {
             throw new IllegalArgumentException("Roth succession provenance requires its retained schema.");
         } else if (federalIra) {
-            replayFederalTraditionalIra(inputsDocument, annual);
+            replayFederalTraditionalIra(inputsDocument, annual, ownerAccessible);
         } else if (!federalOnly && (versionedRoth || SpousalInheritancePlanningEvidence.applied(annual))) {
-            validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding);
+            validateSpousalIraRmd(inputsDocument, annual, versionedRoth, authorizedFunding, ownerAccessible);
         }
         if (version == TAXABLE_SURVIVORSHIP_VERSION || hasTaxableSuccession(annual)) {
             validateTaxableSuccession(restoreInputs(inputsDocument), annual);
         }
+    }
+
+    private static final String OWNER_ACCESS_KEY = "; owner-accessible-successors=";
+    public static final String OWNER_ACCESSIBLE_SUCCESSOR_STAMP = OWNER_ACCESS_KEY + "V1";
+
+    private static boolean usesOwnerAccessibleSuccessors(String provenance) {
+        int offset = provenance.indexOf(OWNER_ACCESS_KEY);
+        if (offset < 0) return false;
+        if (!provenance.substring(offset).equals(OWNER_ACCESSIBLE_SUCCESSOR_STAMP)) {
+            throw new IllegalArgumentException("Unsupported or malformed successor ordinary access policy.");
+        }
+        return true;
+    }
+
+    public boolean hasOwnerAccessibleSuccessors() {
+        return usesOwnerAccessibleSuccessors(provenance);
     }
 
     private static final String OFF_KEY = "federal-only=";
@@ -169,9 +192,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
     }
 
-    private static ProjectionEngine historicalEngine(RetainedProjectionSnapshot annual, boolean authorizedFunding) {
-        if (!hasTaxableSuccession(annual)) return ProjectionEngine.forLegacyTaxableOwnership(authorizedFunding);
-        return authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+    private static ProjectionEngine historicalEngine(RetainedProjectionSnapshot annual, boolean authorizedFunding,
+            boolean ownerAccessible) {
+        var engine = !hasTaxableSuccession(annual) ? ProjectionEngine.forLegacyTaxableOwnership(authorizedFunding)
+                : authorizedFunding ? ProjectionEngine.forAuthorizedSurvivorFunding() : new ProjectionEngine();
+        return ownerAccessible ? engine.withOwnerAccessibleSuccessors() : engine;
     }
 
     public static String federalOnlyStamp(RetirementPlan plan,
@@ -183,7 +208,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())
                 || (ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
                     || ProjectionEngine.FEDERAL_ONLY_403B_POLICY.equals(evidence.executionPolicy())
-                    || ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(evidence.executionPolicy()))
+                    || ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(evidence.executionPolicy())
+                    || ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY.equals(evidence.executionPolicy()))
                     && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
                             plan.getRothConversionRequest())) {
             var request = plan.getRothConversionRequest();
@@ -196,9 +222,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalOnly(
             RetirementPlan frozen, RetainedProjectionSnapshot annual, String provenance) {
-        var outcome = historicalEngine(annual, false).projectFederalOnly(frozen);
+        boolean ownerAccessible = usesOwnerAccessibleSuccessors(provenance);
+        var outcome = historicalEngine(annual, false, ownerAccessible).projectFederalOnly(frozen);
         if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
-                && federalOnlyStamp(frozen, completed).equals(provenance)
+                && (federalOnlyStamp(frozen, completed) + (ownerAccessible ? OWNER_ACCESSIBLE_SUCCESSOR_STAMP : "")).equals(provenance)
                 && RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
             return completed.projection();
         }
@@ -232,8 +259,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalTraditionalIra(
-            String inputs, RetainedProjectionSnapshot annual) {
-        var outcome = historicalEngine(annual, false).projectFederalTraditionalIra(executionPlan(restoreInputs(inputs)));
+            String inputs, RetainedProjectionSnapshot annual, boolean ownerAccessible) {
+        var outcome = historicalEngine(annual, false, ownerAccessible).projectFederalTraditionalIra(executionPlan(restoreInputs(inputs)));
         if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
                 && RetainedProjectionSnapshot.captureFederalTraditionalIra(completed.projection()).equals(annual)) {
             return completed.projection();
@@ -283,9 +310,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private static Projection replayRothSuccession(String inputsDocument, RetainedProjectionSnapshot annual,
-            boolean authorizedFunding) {
+            boolean authorizedFunding, boolean ownerAccessible) {
         var plan = executionPlan(restoreInputs(inputsDocument));
-        var engine = historicalEngine(annual, authorizedFunding);
+        var engine = historicalEngine(annual, authorizedFunding, ownerAccessible);
         var replay = engine.projectSpousalRothEmployerSuccession(plan);
         if (replay instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
                 && RetainedProjectionSnapshot.captureRothSuccession(completed).equals(annual)) {
@@ -341,14 +368,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private static com.daviddunn.retirementplanner.domain.projection.Projection validateSpousalIraRmd(
-            String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth, boolean authorizedFunding) {
+            String inputsDocument, RetainedProjectionSnapshot annual, boolean versionedRoth, boolean authorizedFunding, boolean ownerAccessible) {
         var frozen = executionPlan(restoreInputs(inputsDocument));
         int year = annual.years().getFirst().year();
         var mismatch = com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.HISTORICAL_EVIDENCE_MISMATCH;
         try {
             // The accepted rows cannot prove their own debits. Independently reproduce the scoped calculation
             // from the frozen opening graph and compare every retained field, including years without a debit.
-            var engine = historicalEngine(annual, authorizedFunding);
+            var engine = historicalEngine(annual, authorizedFunding, ownerAccessible);
             if (versionedRoth && !matchesVersionedRoute(frozen, annual)) {
                 throw new IllegalArgumentException("Retained inheritance policy differs from normal execution.");
             }
@@ -598,7 +625,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/")
                 || (provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY + "/")
                     || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_403B_POLICY + "/")
-                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY + "/"))
+                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY + "/")
+                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY + "/"))
                     && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
                             restoreInputs().getRothConversionRequest());
         if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
@@ -621,6 +649,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String inheritancePlanningDisclosure() {
+        var disclosure = recordedInheritancePlanningDisclosure();
+        return hasOwnerAccessibleSuccessors()
+                ? (disclosure.isEmpty() ? "" : disclosure + " ")
+                    + "Ordinary successor withdrawals use Owner-Accessible V1. Early-distribution penalties are outside the model."
+                : disclosure;
+    }
+
+    private String recordedInheritancePlanningDisclosure() {
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             return "Traditional 403(b) federal-only assumptions. " + election.treatment().label()
@@ -642,6 +678,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             fundingDisclosure += " Original rollover IRAs retain their account identity under the federal-only "
                     + election.treatment().label() + " election. Successor authority begins the following January.";
+        }
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA) {
+            fundingDisclosure += " Governmental 457(b) pretax plans pay separate minimums. "
+                    + "The profile assumes eligible direct rollovers and models designated Roth withdrawals as qualified. "
+                    + "Actual plan access and Roth qualification are not verified.";
         }
         if (annual.rothSuccession() == null) {
             return SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual) + fundingDisclosure;
@@ -680,19 +721,21 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
+        boolean ownerAccessible = hasOwnerAccessibleSuccessors();
         if (federalOnly()) return replayFederalOnly(executionPlan(restoreInputs(inputsDocument)), annual, provenance);
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
-            return replayFederalTraditionalIra(inputsDocument, annual);
+            return replayFederalTraditionalIra(inputsDocument, annual, ownerAccessible);
         }
         boolean authorizedFunding = usesAuthorizedSurvivorFunding(annual, provenance);
-        if (annual.rothSuccession() != null) return replayRothSuccession(inputsDocument, annual, authorizedFunding);
+        if (annual.rothSuccession() != null) return replayRothSuccession(inputsDocument, annual, authorizedFunding, ownerAccessible);
         if (authorizedFunding || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA
                 || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_COMBINED_IRA_401K_SCHEMA) {
             return validateSpousalIraRmd(inputsDocument, annual, validateRothScheduling(inputsDocument, annual, provenance),
-                    authorizedFunding);
+                    authorizedFunding, ownerAccessible);
         }
-        if (provenance.contains(ROTH_SOURCE_POLICY)) {
-            return validateSpousalIraRmd(inputsDocument, annual, true, false);
+        if (provenance.contains(ROTH_SOURCE_POLICY) || ownerAccessible) {
+            return validateSpousalIraRmd(inputsDocument, annual, validateRothScheduling(inputsDocument, annual, provenance),
+                    false, ownerAccessible);
         }
         return spousalIraRmdApplied() ? annual.restoreSpousalIraRmd(this) : annual.restoreProjection();
     }

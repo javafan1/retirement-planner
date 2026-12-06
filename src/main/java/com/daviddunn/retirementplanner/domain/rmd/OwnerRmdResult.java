@@ -10,10 +10,18 @@ public final class OwnerRmdResult {
     private final List<AccountRmd> traditional401kRmds;
     private final List<AccountRmd> traditional403bRmds;
 
+    private final List<AccountRmd> governmental457bRmds;
+
     public OwnerRmdResult(
             BigDecimal iraRmd,
             List<AccountRmd> traditional401kRmds,
             List<AccountRmd> traditional403bRmds) {
+        this(iraRmd, traditional401kRmds, traditional403bRmds, List.of());
+    }
+
+    public OwnerRmdResult(BigDecimal iraRmd, List<AccountRmd> traditional401kRmds,
+            List<AccountRmd> traditional403bRmds, List<AccountRmd> governmental457bRmds) {
+        this.governmental457bRmds = List.copyOf(governmental457bRmds);
 
         this.iraRmd =
                 Objects.requireNonNull(
@@ -70,11 +78,20 @@ public final class OwnerRmdResult {
                         BigDecimal::add);
     }
 
+    public List<AccountRmd> getGovernmental457bRmds() {
+        return governmental457bRmds;
+    }
+
+    public BigDecimal getGovernmental457bRmdTotal() {
+        return governmental457bRmds.stream().map(AccountRmd::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
     public BigDecimal getTotalRmd() {
 
         return iraRmd
                 .add(getTraditional401kRmdTotal())
-                .add(getTraditional403bRmdTotal());
+                .add(getTraditional403bRmdTotal())
+                .add(getGovernmental457bRmdTotal());
     }
 
     public static OwnerRmdResult zero() {

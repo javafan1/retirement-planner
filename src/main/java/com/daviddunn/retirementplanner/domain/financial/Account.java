@@ -21,6 +21,11 @@ import java.util.Objects;
         property = "accountType"
 )
 @JsonSubTypes({
+        @JsonSubTypes.Type(value = Roth403B.class, name = "roth403b"),
+        @JsonSubTypes.Type(value = RothGovernmental457B.class, name = "rothGovernmental457b"),
+        @JsonSubTypes.Type(value = TraditionalGovernmental457B.class, name = "traditionalGovernmental457b"),
+        @JsonSubTypes.Type(value = SepIRA.class, name = "sepIra"),
+        @JsonSubTypes.Type(value = SimpleIRA.class, name = "simpleIra"),
         @JsonSubTypes.Type(value = TraditionalIRA.class, name = "traditional"),
         @JsonSubTypes.Type(value = RothIRA.class, name = "roth"),
         @JsonSubTypes.Type(value = Traditional401K.class, name = "traditional401k"),
@@ -74,7 +79,7 @@ public abstract class Account {
             com.daviddunn.retirementplanner.domain.roth.EmployerRothConversionAvailability availability) {
         if (availability != null && !com.daviddunn.retirementplanner.domain.roth.RothConversionEligibilityPolicy
                 .isEmployerPretaxSource(getType())) {
-            throw new IllegalArgumentException("Rollover/conversion availability applies only to traditional 401(k) and 403(b) accounts.");
+            throw new IllegalArgumentException("Rollover/conversion availability applies only to supported pretax employer accounts.");
         }
         rothConversionAvailability = availability;
     }
