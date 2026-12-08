@@ -8,6 +8,8 @@ import java.util.Objects;
 
 public final class FederalTaxCalculator {
 
+    private final NiitCalculationMode explicitNiitMode;
+
     private final SocialSecurityTaxCalculator
             socialSecurityTaxCalculator;
 
@@ -18,7 +20,11 @@ public final class FederalTaxCalculator {
             incomeTaxCalculator;
 
     public FederalTaxCalculator() {
+        this(null);
+    }
 
+    FederalTaxCalculator(NiitCalculationMode explicitNiitMode) {
+        this.explicitNiitMode = explicitNiitMode;
         this.socialSecurityTaxCalculator =
                 new SocialSecurityTaxCalculator();
 
@@ -99,7 +105,10 @@ public final class FederalTaxCalculator {
                         filingStatus,
                         projectedGovernmentRules);
 
-        if (FinancialCalculationPolicy.modelsNiit(taxIncome.getIncomeSources())) {
+        boolean modelsNiit = explicitNiitMode == null
+                ? FinancialCalculationPolicy.modelsNiit(taxIncome.getIncomeSources())
+                : explicitNiitMode == NiitCalculationMode.ON;
+        if (modelsNiit) {
             if (projectedGovernmentRules.getTaxYear() < NetInvestmentIncomeTaxRules.firstTaxYear())
                 throw new NiitUnsupportedInputException("NIIT rules do not apply before their statutory effective tax year.");
             var niit = new NetInvestmentIncomeTaxCalculator().calculate(taxIncome, filingStatus, adjustedGrossIncome);

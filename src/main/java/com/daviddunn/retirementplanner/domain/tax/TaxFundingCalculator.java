@@ -52,35 +52,47 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator(ProductionStateTaxService stateTaxService) {
-        this(stateTaxService, false, StateLocalTaxPolicy.ENABLED);
+        this(stateTaxService, false, StateLocalTaxPolicy.ENABLED, null);
     }
 
     private final boolean canonicalTrialReceipts;
 
     private final StateLocalTaxPolicy stateLocalTaxPolicy;
+    private final NiitCalculationMode explicitNiitMode;
+
+    public Optional<NiitCalculationMode> explicitNiitMode() {
+        return Optional.ofNullable(explicitNiitMode);
+    }
+
+    /** Detached trial and final prices both use this immutable federal choice. */
+    public TaxFundingCalculator withNiitMode(NiitCalculationMode mode) {
+        return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
+                Objects.requireNonNull(mode));
+    }
 
     public StateLocalTaxPolicy stateLocalTaxPolicy() {
         return stateLocalTaxPolicy;
     }
 
     public TaxFundingCalculator withCanonicalTrialReceipts() {
-        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy);
+        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy, explicitNiitMode);
     }
 
     public TaxFundingCalculator withoutStateLocalTax() {
-        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED);
+        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED, explicitNiitMode);
     }
 
     private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts,
-            StateLocalTaxPolicy stateLocalTaxPolicy) {
+            StateLocalTaxPolicy stateLocalTaxPolicy, NiitCalculationMode explicitNiitMode) {
         this.canonicalTrialReceipts = canonicalTrialReceipts;
         this.stateLocalTaxPolicy = stateLocalTaxPolicy;
+        this.explicitNiitMode = explicitNiitMode;
 
         this.taxIncomeCalculator =
                 new TaxIncomeCalculator();
 
         this.federalTaxCalculator =
-                new FederalTaxCalculator();
+                new FederalTaxCalculator(explicitNiitMode);
 
         this.stateTaxService =
                 Objects.requireNonNull(stateTaxService);

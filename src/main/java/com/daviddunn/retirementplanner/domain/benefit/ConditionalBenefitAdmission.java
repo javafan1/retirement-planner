@@ -34,6 +34,12 @@ public final class ConditionalBenefitAdmission {
 
     public static void requireDeterministicSupported(RetirementPlan plan) {
         Objects.requireNonNull(plan);
+        requireDeterministicSupported(plan,
+                com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan));
+    }
+
+    public static void requireDeterministicSupported(RetirementPlan plan, boolean modelsNiit) {
+        Objects.requireNonNull(plan);
         if (usesArkansasRegularTaxOnly(plan) && plan.getFinancialCalculationMode() == FinancialCalculationMode.ADVANCED) {
             throw new NiitUnsupportedInputException("Arkansas Regular Tax Only is available only in Basic mode.");
         }
@@ -42,7 +48,7 @@ public final class ConditionalBenefitAdmission {
             requireArkansasLifePrincipal(plan.getHousehold(), plan.getConditionalBenefits(),
                     plan.getFinancialCalculationMode());
         }
-        NonqualifiedAnnuityAdmission.requireSupported(plan);
+        NonqualifiedAnnuityAdmission.requireSupported(plan, true, modelsNiit);
         if (plan.getConditionalBenefits().isEmpty() || arkansas) return;
         plan.validateHouseholdReferences();
         var state = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();

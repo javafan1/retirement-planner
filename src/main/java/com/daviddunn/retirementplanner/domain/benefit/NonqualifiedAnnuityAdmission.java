@@ -17,6 +17,11 @@ public final class NonqualifiedAnnuityAdmission {
     }
 
     private static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled) {
+        requireSupported(plan, stateTaxEnabled,
+                com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan));
+    }
+
+    public static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit) {
         boolean annuities = ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits());
         if (annuities) {
         var opening = plan.getPlanningAssumptions().getProjectionStartDate();
@@ -32,7 +37,7 @@ public final class NonqualifiedAnnuityAdmission {
             }
         }
         }
-        if (!com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan)) return;
+        if (!modelsNiit) return;
         requireOpening(plan.getPlanningAssumptions().getProjectionStartDate());
         for (var definition : plan.getConditionalBenefits()) {
             if (definition.annuityTerms() != null && definition.annuityTerms().qualification()

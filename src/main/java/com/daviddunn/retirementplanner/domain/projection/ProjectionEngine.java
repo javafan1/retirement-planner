@@ -58,11 +58,12 @@ public class ProjectionEngine {
 
     /** Shared admission checks, including runs ending at opening without annual execution. */
     public static void validateSinglePersonProjection(RetirementPlan plan, ProjectionEvaluationContext context) {
-        validateProjectionInputs(plan, context, com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.ENABLED);
+        validateProjectionInputs(plan, context, com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.ENABLED,
+                com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan));
     }
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
-            com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy) {
+            com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit) {
         if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> account.getType().isSepOrSimpleIra() || account.getType().requiresExpandedEmployerFederalProfile())
                 && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
                     || com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
@@ -76,12 +77,12 @@ public class ProjectionEngine {
             throw new IllegalArgumentException("The expanded designated Roth profile requires 2024 or later and no unresolved opening RMD evidence.");
         }
         if (policy == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED) {
-            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireSupported(plan, false, modelsNiit);
         } else {
             if (!plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().productionAdmitted()) {
                 throw new IllegalArgumentException("Unsupported production state tax jurisdiction.");
             }
-            ConditionalBenefitAdmission.requireDeterministicSupported(plan);
+            ConditionalBenefitAdmission.requireDeterministicSupported(plan, modelsNiit);
         }
         if (plan.getHousehold().hasSpouse()) return;
         if (context.survivorClaimingAge().isPresent()
@@ -249,6 +250,13 @@ public class ProjectionEngine {
         if (stateLocalTaxesDisabled()) {
             throw new IllegalArgumentException("Use the federal-only entry point for state and local tax bypass.");
         }
+        if (taxFundingCalculator.explicitNiitMode().isPresent()) {
+            throw new IllegalArgumentException("Explicit NIIT requires the bounded independent tax entry point.");
+        }
+    }
+
+    static ProjectionEngine forIndependentTaxPolicy(TaxFundingCalculator calculator) {
+        return new ProjectionEngine(calculator, null, false);
     }
 
     ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation) {
@@ -344,7 +352,8 @@ public class ProjectionEngine {
 //                new RothConversionBracketFillStrategy();
 
         this.rothConversionBracketFillCalculator =
-                stateLocalTaxesDisabled() ? new RothConversionBracketFillCalculator(taxFundingCalculator)
+                stateLocalTaxesDisabled() || taxFundingCalculator.explicitNiitMode().isPresent()
+                        ? new RothConversionBracketFillCalculator(taxFundingCalculator)
                         : new RothConversionBracketFillCalculator();
 
 
@@ -495,6 +504,12 @@ public class ProjectionEngine {
         return taxFundingCalculator.stateLocalTaxPolicy() == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED;
     }
 
+    private boolean modelsNiit(RetirementPlan plan) {
+        return taxFundingCalculator.explicitNiitMode()
+                .map(mode -> mode == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
+                .orElseGet(() -> com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan));
+    }
+
     public static final String FEDERAL_ONLY_MIXED_IRAS_POLICY = "FEDERAL-ONLY-STATE-LOCAL-OFF-MIXED-IRAS-V1";
 
     public static final String FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY =
@@ -598,7 +613,9 @@ public class ProjectionEngine {
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
         var decision = federalOnlyRetirementDecision(plan);
-        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true, legacyTaxableOwnership, ownerAccessibleSuccessors);
+        var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true,
+                legacyTaxableOwnership, ownerAccessibleSuccessors,
+                taxFundingCalculator.explicitNiitMode().isPresent() ? governmentRules : null);
         SpousalIraRmdPolicy retirement = null;
         RothEmployerSuccession roth = null;
         boolean mixedIras = false;
@@ -642,7 +659,7 @@ public class ProjectionEngine {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
                     new ProjectionExecutionResult.FederalOnlyEvidence(policy,
                             plan.getFinancialCalculationMode(),
-                            com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan), decision));
+                            modelsNiit(plan), decision));
         }
         return outcome;
     }
@@ -1177,7 +1194,8 @@ public class ProjectionEngine {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
-        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy());
+        boolean modelsNiit = modelsNiit(plan);
+        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy(), modelsNiit);
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,
@@ -1246,8 +1264,9 @@ public class ProjectionEngine {
 
         boolean lifetimeRun = evaluationContext.householdLifetimeScenario().isPresent();
         var benefitDefinitions = plan.getConditionalBenefits();
-        var financialMode = plan.getFinancialCalculationMode();
-        boolean annuityExecution = com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan);
+        // Independent results are ephemeral and must not claim a legacy mode in annual evidence.
+        var financialMode = taxFundingCalculator.explicitNiitMode().isPresent() ? null : plan.getFinancialCalculationMode();
+        boolean annuityExecution = modelsNiit;
         boolean annuityOpeningCash = annuityExecution && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
         var benefitPrimaryBirth = plan.getHousehold().getPrimaryPerson().getBirthDate();
         var benefitSpouseBirth = plan.getHousehold().spouse().map(Person::getBirthDate);
