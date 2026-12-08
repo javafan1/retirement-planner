@@ -219,7 +219,29 @@ public final class AnalysisSnapshotCodec {
         return compress(raw);
     }
     <T> T decodeDocument(byte[] compressed, Class<T> explicitlyAllowedType) throws IOException {
-        return mapper.readValue(readDocument(compressed), explicitlyAllowedType);
+        var raw = readDocument(compressed);
+        if (explicitlyAllowedType == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class) {
+            var root = exactTrees.readTree(raw);
+            if (root.path("version").isIntegralNumber() && root.path("version").intValue() ==
+                    com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.INDEPENDENT_FEDERAL_NIIT_VERSION) {
+                var input = root.path("inputsDocument");
+                var digest = root.path("inputDigest");
+                if (!input.isTextual() || !digest.isTextual() ||
+                        !com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest(input.textValue()).equals(digest.textValue())) {
+                    throw new IOException("Independent projection input digest mismatch.");
+                }
+                try {
+                    var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
+                            .FrozenFederalNiitInputs.decode(input.textValue());
+                    return mapper.readerFor(explicitlyAllowedType)
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
+                            .readValue(raw);
+                } catch (IllegalArgumentException invalid) {
+                    throw new IOException("Invalid frozen independent NIIT projection.", invalid);
+                }
+            }
+        }
+        return mapper.readValue(raw, explicitlyAllowedType);
     }
     private Encoded compress(byte[] raw) throws IOException {
         var output = new ByteArrayOutputStream();

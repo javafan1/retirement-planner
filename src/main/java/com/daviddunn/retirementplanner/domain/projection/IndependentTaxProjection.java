@@ -12,10 +12,22 @@ import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 import java.util.Objects;
 
 /** Bounded deterministic execution. No controller, history or analyzer publication route. */
-final class IndependentTaxProjection {
+public final class IndependentTaxProjection {
     private IndependentTaxProjection() { }
 
     record Result(TaxCalculationOptions options, StateTaxJurisdiction residence, ProjectionExecutionResult outcome) { }
+
+    public static ProjectionExecutionResult executeFrozenFederalNiit(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.GovernmentRules governmentRules,
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
+        var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
+        policy.requireFederalNiit();
+        if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
+            throw new UnsupportedOperationException("Independent execution requires the certified Advanced retirement capability.");
+        }
+        return ProjectionEngine.forFrozenFederalNiit(new TaxFundingCalculator().withFrozenNiitRules(niitRules),
+                governmentRules).projectFederalOnly(plan);
+    }
 
     static Result execute(RetirementPlan plan, TaxCalculationOptions options) {
         Objects.requireNonNull(plan, "Retirement plan is required.");

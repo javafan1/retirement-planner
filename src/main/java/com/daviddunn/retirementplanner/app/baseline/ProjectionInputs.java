@@ -37,6 +37,7 @@ public record ProjectionInputs(Fields root) {
         var snapshot = new RetirementPlanSnapshot(plan.getHousehold(), plan.getAccountPortfolio(),
                 plan.getPlanningAssumptions(), plan.getRothConversionRequest(), plan.getNonInvestableAssets(), plan.getConditionalBenefits());
         if (plan.getFinancialCalculationMode() != null) snapshot.setFinancialCalculationMode(plan.getFinancialCalculationMode());
+        if (plan.getIndependentTaxPolicy() != null) snapshot.setIndependentTaxPolicy(plan.getIndependentTaxPolicy());
         return capture(snapshot);
     }
     public static ProjectionInputs capture(RetirementPlanSnapshot snapshot) {

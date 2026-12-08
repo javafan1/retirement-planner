@@ -182,8 +182,10 @@ public class ProjectionPdfExporter {
             if (firstYear.stateLocalTaxesDisabled()) {
                 writeKeyValue("State and local income taxes", "Disabled ($0)", GRAY);
                 writeKeyValue("Selected residence", firstYear.getStateTaxJurisdiction().displayName(), GRAY);
-                writeKeyValue("Federal calculation mode",
-                        com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.completedMode(projection).label(), GRAY);
+                if (report.independentTaxDisclosure().isEmpty()) {
+                    writeKeyValue("Federal calculation mode",
+                            com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.completedMode(projection).label(), GRAY);
+                }
             }
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
@@ -200,6 +202,16 @@ public class ProjectionPdfExporter {
                 }
             }
             writeRetirementSuccessionReceipts(projection);
+            if (!report.independentTaxDisclosure().isEmpty()) {
+                writeSectionHeading("INDEPENDENT TAX POLICY", BLUE);
+                writeKeyValue("Accepted source", report.independentTaxDisclosure(), GRAY);
+                for (var year : projection.getYears()) for (var source : year.getIncomeSources()) {
+                    if (source.niit().isPresent()) {
+                        writeKeyValue(year.getCalendarYear() + " / Federal NIIT",
+                                conditionalMoney(source.niit().orElseThrow().tax()), GRAY);
+                    }
+                }
+            }
             writeConditionalBenefits(plan,projection);
             finishPage();
             addPageNumbers();
@@ -259,7 +271,7 @@ public class ProjectionPdfExporter {
 
     /** Original supplied frozen inputs plus completed receipts only; no evaluator or projection. */
     private void writeConditionalBenefits(RetirementPlan plan, Projection projection) throws IOException {
-        if (plan.getFinancialCalculationMode() != null) {
+        if (plan.getIndependentTaxPolicy() == null && plan.getFinancialCalculationMode() != null) {
             ensureSpace(55);
             writeSectionHeading("FINANCIAL CALCULATION MODE", BLUE);
             writeKeyValue("Original mode", plan.getFinancialCalculationMode().label(), GRAY);

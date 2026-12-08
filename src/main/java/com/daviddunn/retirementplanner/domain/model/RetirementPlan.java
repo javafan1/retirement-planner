@@ -28,11 +28,25 @@ public class RetirementPlan {
 
     private FinancialCalculationMode financialCalculationMode;
 
+    private com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy independentTaxPolicy;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy getIndependentTaxPolicy() {
+        return independentTaxPolicy;
+    }
+
+    public void setIndependentTaxPolicy(com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy policy) {
+        independentTaxPolicy = Objects.requireNonNull(policy);
+    }
+
     /** Null is the preserved pre-mode wire contract, never an application preference. */
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public FinancialCalculationMode getFinancialCalculationMode() { return financialCalculationMode; }
 
     public void setFinancialCalculationMode(FinancialCalculationMode mode) {
+        if (independentTaxPolicy != null && financialCalculationMode != null && financialCalculationMode != mode) {
+            throw new IllegalStateException("Legacy calculation mode cannot edit an independent tax policy.");
+        }
         financialCalculationMode = Objects.requireNonNull(mode, "Calculation mode is required.");
     }
 

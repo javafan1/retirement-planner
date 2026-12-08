@@ -248,7 +248,11 @@ public class ResultsSummaryView extends BorderPane {
         return new com.daviddunn.retirementplanner.app.export.ProjectionPdfReport(
                 name, pdfChartModel, pdfAverageTaxRate, pdfHeirValue, pdfBaselineComparison,
                 frozenInheritanceDisclosure(currentProjection), displayedSnapshot == null
-                        ? "" : displayedSnapshot.taxableSurvivorshipDisclosure());
+                        ? "" : displayedSnapshot.taxableSurvivorshipDisclosure(),
+                displayedSnapshot != null && displayedSnapshot.independentFederalNiit()
+                        ? "State income tax: OFF | NIIT: CALCULATED | " + displayedSnapshot.provenance()
+                                + " | Projection " + displayedSnapshot.id() + " | Source " + displayedSnapshot.sourcePlanId()
+                        : "");
     }
 
     private final PdfExportWorkflowCoordinator<ProjectionPdfExportCapture> projectionPdfWorkflow =
@@ -2663,6 +2667,11 @@ public class ResultsSummaryView extends BorderPane {
                         + (first.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL ? ": $0" : ""));
         if (first.basicEstimatedStateTax().isPresent()) {
             projectionRangeLabel.setText("Estimated State Income Tax (Basic) | " + first.getStateTaxJurisdiction());
+            projectionRangeLabel.setTooltip(null);
+        } else if (displayedSnapshot != null && displayedSnapshot.independentFederalNiit()) {
+            var niit = first.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                    .map(result -> result.tax()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+            projectionRangeLabel.setText("State income tax: OFF | NIIT: CALCULATED ($" + niit.toPlainString() + ")");
             projectionRangeLabel.setTooltip(null);
         } else if (first.stateLocalTaxesDisabled()) {
             projectionRangeLabel.setText("State and local income taxes: Disabled ($0) | Residence: "

@@ -6,6 +6,16 @@ import java.math.RoundingMode;
 
 /** All admitted recognized investment sources; never an AGI-percentage approximation. */
 public final class NetInvestmentIncomeTaxCalculator {
+    private final FrozenNiitRules frozenRules;
+
+    public NetInvestmentIncomeTaxCalculator() {
+        this(null);
+    }
+
+    public NetInvestmentIncomeTaxCalculator(FrozenNiitRules frozenRules) {
+        this.frozenRules = frozenRules;
+    }
+
     public NetInvestmentIncomeTaxCalculation calculate(TaxIncome income, FilingStatus status, BigDecimal magi) {
         BigDecimal annuities = BigDecimal.ZERO;
         BigDecimal interest = BigDecimal.ZERO;
@@ -54,11 +64,11 @@ public final class NetInvestmentIncomeTaxCalculator {
             if (amount == null || amount.signum() < 0 || amount.precision() > 4096 || amount.scale() < -1024 || amount.scale() > 4096)
                 throw new IllegalArgumentException("NIIT amount exceeds supported numeric bounds.");
         }
-        var threshold = NetInvestmentIncomeTaxRules.threshold(status);
-        var rate = NetInvestmentIncomeTaxRules.rate();
+        var threshold = frozenRules == null ? NetInvestmentIncomeTaxRules.threshold(status) : frozenRules.threshold(status);
+        var rate = frozenRules == null ? NetInvestmentIncomeTaxRules.rate() : frozenRules.rate();
         var tax = taxableAnnuities.add(taxableInterest).min(magi.subtract(threshold).max(BigDecimal.ZERO))
                 .multiply(rate).setScale(2, RoundingMode.HALF_UP);
         return new NetInvestmentIncomeTaxCalculation(NetInvestmentIncomeTaxCalculation.MODEL, status, magi,
-                taxableAnnuities, taxableInterest, BigDecimal.ZERO, BigDecimal.ZERO, threshold, rate, tax);
+                taxableAnnuities, taxableInterest, BigDecimal.ZERO, BigDecimal.ZERO, threshold, rate, tax, frozenRules);
     }
 }

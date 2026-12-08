@@ -1219,11 +1219,29 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     value(context,node,"description",String.class),value(context,node,"gross",BigDecimal.class),value(context,node,"taxable",BigDecimal.class),
                     value(context,node,"taxYear",Integer.class),value(context,node,"pension",PensionFacts.class),
                     value(context,node,"conditionalBenefit",com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitReceipt.class),
-                    value(context,node,"niit",com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation.class),
+                    readNiit(context, node),
                     value(context,node,"calculationMode",FinancialCalculationMode.class),
                     node.has("successorRmdTreatment") ? successor : null,
                     value(context, node, "successorOrdinaryTreatment", RetirementOwnershipDisposition.Treatment.class));
         }
+        private record NiitReceipt(String model, FilingStatus filingStatus, BigDecimal magi,
+                BigDecimal taxableAnnuities, BigDecimal taxableInterest, BigDecimal deductions,
+                BigDecimal magiAdjustment, BigDecimal threshold, BigDecimal rate, BigDecimal tax) { }
+
+        private static com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation readNiit(
+                com.fasterxml.jackson.databind.DeserializationContext context, com.fasterxml.jackson.databind.JsonNode node)
+                throws java.io.IOException {
+            var rules = context.getAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class);
+            if (!(rules instanceof com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules frozen)) {
+                return value(context, node, "niit", com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation.class);
+            }
+            var receipt = value(context, node, "niit", NiitReceipt.class);
+            if (receipt == null) return null;
+            return new com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation(receipt.model(),
+                    receipt.filingStatus(), receipt.magi(), receipt.taxableAnnuities(), receipt.taxableInterest(),
+                    receipt.deductions(), receipt.magiAdjustment(), receipt.threshold(), receipt.rate(), receipt.tax(), frozen);
+        }
+
         private static <T> T value(com.fasterxml.jackson.databind.DeserializationContext context, com.fasterxml.jackson.databind.JsonNode node,
                 String name, Class<T> type) throws java.io.IOException {
             return !node.hasNonNull(name) ? null : context.readTreeAsValue(node.get(name),type);

@@ -8,7 +8,8 @@ import java.util.Objects;
 /** PDF-only result-time presentation inputs; no JavaFX nodes or calculations. */
 public record ProjectionPdfReport(String planName, ProjectionChartModel charts,
         BigDecimal averageEffectiveTaxRate, BigDecimal afterTaxEstateHeirValue,
-        ProjectionComparison baselineComparison, String inheritancePlanningDisclosure, String taxableSurvivorshipDisclosure) {
+        ProjectionComparison baselineComparison, String inheritancePlanningDisclosure, String taxableSurvivorshipDisclosure,
+        String independentTaxDisclosure) {
     public ProjectionPdfReport(String planName, ProjectionChartModel charts, BigDecimal averageEffectiveTaxRate,
             BigDecimal afterTaxEstateHeirValue, ProjectionComparison baselineComparison) {
         this(planName, charts, averageEffectiveTaxRate, afterTaxEstateHeirValue, baselineComparison, "");
@@ -18,7 +19,15 @@ public record ProjectionPdfReport(String planName, ProjectionChartModel charts,
         this(planName, charts, averageEffectiveTaxRate, afterTaxEstateHeirValue, baselineComparison,
                 inheritancePlanningDisclosure, "");
     }
+    public ProjectionPdfReport(String planName, ProjectionChartModel charts, BigDecimal averageEffectiveTaxRate,
+            BigDecimal afterTaxEstateHeirValue, ProjectionComparison baselineComparison, String inheritancePlanningDisclosure,
+            String taxableSurvivorshipDisclosure) {
+        this(planName, charts, averageEffectiveTaxRate, afterTaxEstateHeirValue, baselineComparison,
+                inheritancePlanningDisclosure, taxableSurvivorshipDisclosure, "");
+    }
+
     public ProjectionPdfReport {
+        Objects.requireNonNull(independentTaxDisclosure);
         Objects.requireNonNull(taxableSurvivorshipDisclosure);
         Objects.requireNonNull(planName);
         Objects.requireNonNull(charts);

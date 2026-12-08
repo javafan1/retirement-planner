@@ -255,6 +255,10 @@ public class ProjectionEngine {
         }
     }
 
+    static ProjectionEngine forFrozenFederalNiit(TaxFundingCalculator calculator, GovernmentRules rules) {
+        return new ProjectionEngine(calculator, null, false, false, false, false, java.util.Objects.requireNonNull(rules));
+    }
+
     static ProjectionEngine forIndependentTaxPolicy(TaxFundingCalculator calculator) {
         return new ProjectionEngine(calculator, null, false);
     }

@@ -15,6 +15,17 @@ import java.util.Objects;
 public class RetirementPlanSnapshot {
     private com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode financialCalculationMode;
 
+    private com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy independentTaxPolicy;
+
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    public com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy getIndependentTaxPolicy() {
+        return independentTaxPolicy;
+    }
+
+    public void setIndependentTaxPolicy(com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy policy) {
+        independentTaxPolicy = Objects.requireNonNull(policy);
+    }
+
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode getFinancialCalculationMode() { return financialCalculationMode; }
 
@@ -138,6 +149,7 @@ public class RetirementPlanSnapshot {
                 plan.getRothConversionRequest(),
                 plan.getNonInvestableAssets(), plan.getConditionalBenefits());
         if (plan.getFinancialCalculationMode() != null) snapshot.setFinancialCalculationMode(plan.getFinancialCalculationMode());
+        if (plan.getIndependentTaxPolicy() != null) snapshot.setIndependentTaxPolicy(plan.getIndependentTaxPolicy());
         // Preserve the existing JSON shape while isolating mutable household/accounts.
         // Copy only the snapshot, never the plan's previous baseline recursively.
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper()

@@ -8,8 +8,24 @@ import java.util.Objects;
 /** Bounded domestic standard-deduction evidence, not a complete Form 8960. */
 public record NetInvestmentIncomeTaxCalculation(String model, FilingStatus filingStatus,
         BigDecimal magi, BigDecimal taxableAnnuities, BigDecimal taxableInterest,
-        BigDecimal deductions, BigDecimal magiAdjustment, BigDecimal threshold, BigDecimal rate, BigDecimal tax) {
+        BigDecimal deductions, BigDecimal magiAdjustment, BigDecimal threshold, BigDecimal rate, BigDecimal tax,
+        @com.fasterxml.jackson.annotation.JsonIgnore FrozenNiitRules frozenRules) {
     public static final String MODEL = "DOMESTIC_RECOGNIZED_INVESTMENT_INCOME_1411_V1";
+    @com.fasterxml.jackson.annotation.JsonCreator
+    public NetInvestmentIncomeTaxCalculation(
+            @com.fasterxml.jackson.annotation.JsonProperty("model") String model,
+            @com.fasterxml.jackson.annotation.JsonProperty("filingStatus") FilingStatus filingStatus,
+            @com.fasterxml.jackson.annotation.JsonProperty("magi") BigDecimal magi,
+            @com.fasterxml.jackson.annotation.JsonProperty("taxableAnnuities") BigDecimal taxableAnnuities,
+            @com.fasterxml.jackson.annotation.JsonProperty("taxableInterest") BigDecimal taxableInterest,
+            @com.fasterxml.jackson.annotation.JsonProperty("deductions") BigDecimal deductions,
+            @com.fasterxml.jackson.annotation.JsonProperty("magiAdjustment") BigDecimal magiAdjustment,
+            @com.fasterxml.jackson.annotation.JsonProperty("threshold") BigDecimal threshold,
+            @com.fasterxml.jackson.annotation.JsonProperty("rate") BigDecimal rate,
+            @com.fasterxml.jackson.annotation.JsonProperty("tax") BigDecimal tax) {
+        this(model, filingStatus, magi, taxableAnnuities, taxableInterest, deductions, magiAdjustment, threshold, rate, tax, null);
+    }
+
     public NetInvestmentIncomeTaxCalculation {
         Objects.requireNonNull(filingStatus);
         for (var value : new BigDecimal[]{magi, taxableAnnuities, taxableInterest, deductions, magiAdjustment, threshold, rate, tax}) {
@@ -18,8 +34,8 @@ public record NetInvestmentIncomeTaxCalculation(String model, FilingStatus filin
                 throw new IllegalArgumentException("Invalid NIIT amount.");
         }
         if (!MODEL.equals(model) || deductions.signum() != 0 || magiAdjustment.signum() != 0
-                || threshold.compareTo(NetInvestmentIncomeTaxRules.threshold(filingStatus)) != 0
-                || rate.compareTo(NetInvestmentIncomeTaxRules.rate()) != 0
+                || threshold.compareTo(frozenRules == null ? NetInvestmentIncomeTaxRules.threshold(filingStatus) : frozenRules.threshold(filingStatus)) != 0
+                || rate.compareTo(frozenRules == null ? NetInvestmentIncomeTaxRules.rate() : frozenRules.rate()) != 0
                 || tax.compareTo(taxableAnnuities.add(taxableInterest).min(magi.subtract(threshold).max(BigDecimal.ZERO))
                     .multiply(rate).setScale(2, RoundingMode.HALF_UP)) != 0)
             throw new IllegalArgumentException("Unsupported or inconsistent NIIT evidence.");
