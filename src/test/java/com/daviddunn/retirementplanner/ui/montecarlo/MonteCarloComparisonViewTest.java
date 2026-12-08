@@ -34,12 +34,18 @@ class MonteCarloComparisonViewTest {
             controller.getCurrentPlan().setSpouse(new com.daviddunn.retirementplanner.domain.model.Person("", "", null));
             controller.getCurrentPlan().setBaseline(null);
             var menu = ((MenuBar) scene.lookup(".menu-bar")).getMenus().stream().filter(m -> m.getText().equals("Analysis")).findFirst().orElseThrow();
+            controller.getCurrentPlan().setFinancialCalculationMode(
+                    com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
             menu.getOnShowing().handle(new javafx.event.Event(Menu.ON_SHOWING));
             var action = menu.getItems().stream().filter(i -> "monte-carlo-comparison-menu".equals(i.getId())).findFirst().orElseThrow();
             assertTrue(action.isDisable());
             assertTrue(menu.getItems().stream().anyMatch(i -> i.isVisible() && i.getText().equals(MonteCarloStrategyComparisonRunService.MISSING_BASELINE)));
             controller.getCurrentPlan().setBaseline(com.daviddunn.retirementplanner.domain.baseline.ProjectionBaselineFactory.create(controller.getCurrentPlan(), "Legacy inputs")); menu.getOnShowing().handle(new javafx.event.Event(Menu.ON_SHOWING));
             assertFalse(action.isDisable());
+            controller.getCurrentPlan().setFinancialCalculationMode(
+                    com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC);
+            menu.getOnShowing().handle(new javafx.event.Event(Menu.ON_SHOWING));
+            assertTrue(action.isDisable());
             assertTrue(menu.getItems().stream().anyMatch(i -> "monte-carlo-analysis-menu".equals(i.getId())));
             return null;
         });

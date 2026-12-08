@@ -61,24 +61,27 @@ public class RothSchedulingConfigurationTest {
     }
 
     @Test
-    void enabledVersionCannotExecuteOrReplaceLastAcceptedProjection() {
+    void detailedSchedulingRefusalKeepsLastAcceptedProjection(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kOwnerExecutionTest.fixture(true, true);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
+        var edited = controller.getCurrentPlan();
         var accepted = controller.getAcceptedProjectionSnapshot();
         var versioned = request(true, 2040, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD);
-        plan.setRothConversionRequest(versioned);
+        edited.setRothConversionRequest(versioned);
         controller.invalidateProjection();
-        var assumptions = plan.getPlanningAssumptions();
-        plan.setPlanningAssumptions(assumptions.withStateTaxAssumptions(
+        var assumptions = edited.getPlanningAssumptions();
+        edited.setPlanningAssumptions(assumptions.withStateTaxAssumptions(
                 com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions.simplified(
                         com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI)));
-        assertThrows(RothConversionRequest.SchedulingUnavailable.class, controller::getCurrentProjection);
-        assertThrows(RothConversionRequest.SchedulingUnavailable.class, () -> new ProjectionEngine().projectWithOutcome(plan));
+        assertThrows(RothConversionRequest.SchedulingUnavailable.class,
+                () -> new ProjectionEngine().projectNormalWithRothScheduling(edited));
+        assertThrows(RothConversionRequest.SchedulingUnavailable.class, () -> new ProjectionEngine().projectWithOutcome(edited));
         assertThrows(RothConversionRequest.SchedulingUnavailable.class,
                 () -> new ScheduledRothConversionPolicy().shouldExecuteConvert(versioned, 2041, false));
-        assertSame(versioned, plan.getRothConversionRequest());
+        assertSame(versioned, edited.getRothConversionRequest());
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -121,15 +124,14 @@ public class RothSchedulingConfigurationTest {
         plan.setRothConversionRequest(new RothConversionRequest(true, 2043, new BigDecimal("20000"), null,
                 RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
                 new RothConversionRequest.Scheduling(1, 2043, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var projection = controller.getCurrentProjection();
+        var frozen = com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .capture(plan, java.util.UUID.randomUUID());
+        var projection = frozen.restoreProjection();
         var year = projection.getYearAt(1);
         assertEquals(0, new BigDecimal("45496.77").compareTo(year.getRequiredMinimumDistribution()));
         assertEquals(0, new BigDecimal("20000").compareTo(year.getRothConversion()));
         assertEquals(0, new BigDecimal("392503.23").compareTo(year.getEndingAccountSnapshots().getFirst().getEndingBalance()));
         assertEquals(0, new BigDecimal("155000").compareTo(year.getEndingAccountSnapshots().get(1).getEndingBalance()));
-        var frozen = controller.getAcceptedProjectionSnapshot();
         assertTrue(frozen.provenance().contains("FL-BASIC-ROTH-SCHEDULING-V1/CONTINUE_THROUGH_END_YEAR"));
         assertEquals(year.getRothConversion(), frozen.restoreProjection().getYearAt(1).getRothConversion());
     }

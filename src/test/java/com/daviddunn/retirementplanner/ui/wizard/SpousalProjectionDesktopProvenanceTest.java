@@ -35,7 +35,8 @@ class SpousalProjectionDesktopProvenanceTest {
             "FL,SPOUSE_AS_OWNER,true", "FL,SPOUSE_AS_BENEFICIARY,true", "MI,SPOUSE_AS_OWNER,false"})
     void newWizardAndDesktopRecalculatePublishTheDisplayedFrozenResult(StateTaxJurisdiction state,
             SpousalInheritanceAssumption.Treatment election, boolean primaryDies, @TempDir Path directory) throws Exception {
-        var controller = controller(directory);
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller(new JsonRetirementPlanRepository(),
+                new JsonApplicationSettingsRepository(directory.resolve("synthetic-settings.json")));
         var file = directory.resolve("synthetic-routing.json");
         var saved = new AtomicReference<CompleteProjectionSnapshot>();
         fx(() -> {
@@ -117,7 +118,8 @@ class SpousalProjectionDesktopProvenanceTest {
             }
         });
 
-        var reopened = controller(directory);
+        var reopened = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller(new JsonRetirementPlanRepository(),
+                new JsonApplicationSettingsRepository(directory.resolve("synthetic-settings.json")));
         var window = new AtomicReference<MainWindow>();
         var root = new AtomicReference<Parent>();
         fx(() -> {

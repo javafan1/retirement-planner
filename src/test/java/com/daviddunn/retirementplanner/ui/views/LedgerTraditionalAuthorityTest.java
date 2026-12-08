@@ -47,7 +47,8 @@ class LedgerTraditionalAuthorityTest {
 
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
         var snapshot = controller.getAcceptedProjectionSnapshot();
         var planBefore = CompleteProjectionSnapshot.freeze(plan);
         var ledger = new AccountProjectionLedger(snapshot);
@@ -81,7 +82,8 @@ class LedgerTraditionalAuthorityTest {
         if (!primaryDies && owner && !rollover) {
             controller.saveCurrentAsBaseline("Traditional owner baseline");
             controller.invalidateProjection();
-            assertNotNull(controller.getCurrentProjection());
+            assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                    .produceAndOpen(controller, directory));
             var current = controller.getAcceptedProjectionSnapshot();
             Path path = directory.resolve("synthetic-authority.json");
             controller.saveAs(path);

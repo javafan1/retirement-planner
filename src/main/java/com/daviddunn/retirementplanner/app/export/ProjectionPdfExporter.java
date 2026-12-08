@@ -177,7 +177,8 @@ public class ProjectionPdfExporter {
             finishPage();
             startPage();
             var firstYear = projection.getYears().getFirst();
-            writeKeyAssumptions(plan, firstYear.stateLocalTaxesDisabled() ? null : firstYear.getStateTaxJurisdiction());
+            writeKeyAssumptions(plan, firstYear.stateLocalTaxesDisabled() ? null : firstYear.getStateTaxJurisdiction(),
+                    firstYear.basicEstimatedStateTax().isPresent());
             if (firstYear.stateLocalTaxesDisabled()) {
                 writeKeyValue("State and local income taxes", "Disabled ($0)", GRAY);
                 writeKeyValue("Selected residence", firstYear.getStateTaxJurisdiction().displayName(), GRAY);
@@ -499,7 +500,7 @@ public class ProjectionPdfExporter {
 
     private void writeKeyAssumptions(
             RetirementPlan plan,
-            com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction resultJurisdiction)
+            com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction resultJurisdiction, boolean basicEstimate)
             throws IOException {
 
         writeSectionHeading(
@@ -639,7 +640,10 @@ public class ProjectionPdfExporter {
                 || resultJurisdiction == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MS
                 || resultJurisdiction == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AL
                 ? resultJurisdiction : assumptions.getStateTaxAssumptions().jurisdiction();
-        if (resultJurisdiction != null) {
+        if (basicEstimate) {
+            writeKeyValue("State of Residence", resultJurisdiction.displayName(), GRAY);
+            writeKeyValue("State Tax Calculation", "Estimated State Income Tax (Basic)", GRAY);
+        } else if (resultJurisdiction != null) {
             writeKeyValue("State of Residence", jurisdiction.displayName(), GRAY);
         writeKeyValue("State Tax Calculation", "Simplified state estimate; full-year resident", GRAY);
         if (jurisdiction.usesNoGeneralIndividualIncomeTaxModel()) {
@@ -809,6 +813,11 @@ public class ProjectionPdfExporter {
     private void writeStateTaxTable(Projection projection) throws IOException {
         if (projection.getYears().getFirst().stateLocalTaxesDisabled()) return;
         currentY -= 12;
+        if (projection.getFirstYear().basicEstimatedStateTax().isPresent()) {
+            writeSectionHeading("ESTIMATED STATE INCOME TAX (BASIC)", BLUE);
+            writeStateTaxRows(projection, "Basic estimate");
+            return;
+        }
         writeSectionHeading("STATE INCOME TAX - FULL-YEAR RESIDENCY", BLUE);
         var iowa = projection.getYears().stream()
                 .filter(year -> year.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.IA)
@@ -968,6 +977,10 @@ public class ProjectionPdfExporter {
         writeText("State personal income tax only; local taxes and some credits/relief are outside the estimate.",
                 MARGIN, currentY, FONT_NORMAL, FONT_SIZE, GRAY);
         currentY -= ROW_HEIGHT;
+        writeStateTaxRows(projection, "Simplified estimate");
+    }
+
+    private void writeStateTaxRows(Projection projection, String calculation) throws IOException {
         float[] widths = {60, 140, 160, 140};
         String[] headers = {"Year", "State", "Calculation", "State Income Tax"};
         writeTableHeader(headers, widths);
@@ -978,7 +991,7 @@ public class ProjectionPdfExporter {
                 writeTableHeader(headers, widths);
             }
             writeTableRow(new String[]{Integer.toString(year.getCalendarYear()),
-                    year.getStateTaxJurisdiction().displayName(), "Simplified estimate", money(year.getStateIncomeTax())}, widths);
+                    year.getStateTaxJurisdiction().displayName(), calculation, money(year.getStateIncomeTax())}, widths);
         }
     }
 

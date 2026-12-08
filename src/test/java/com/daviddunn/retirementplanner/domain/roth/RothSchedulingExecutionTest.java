@@ -113,10 +113,8 @@ class RothSchedulingExecutionTest {
             RothRmdSchedulingPolicy policy) {
         var plan = plan("246000", "0");
         apply(plan, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR, 2026, 2026, RothConversionStrategy.FIXED_AMOUNT);
-        var controller = new com.daviddunn.retirementplanner.ui.controller.ApplicationController();
-        controller.newPlan(plan);
-        controller.getCurrentProjection();
-        var accepted = controller.getAcceptedProjectionSnapshot();
+        var accepted = com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .capture(plan, java.util.UUID.randomUUID());
         assertTrue(accepted.rothSchedulingDisclosure().contains("2026–2026"));
         apply(plan, policy, start, end, RothConversionStrategy.FIXED_AMOUNT);
         var input = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freeze(plan);

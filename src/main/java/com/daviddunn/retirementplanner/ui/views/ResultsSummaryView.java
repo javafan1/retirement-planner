@@ -965,7 +965,7 @@ public class ResultsSummaryView extends BorderPane {
                     if (economicAssumptionsHandler != null
                             && currentPlan != null) {
 
-                        applyEconomicAssumptions();
+                        applyEconomicAssumptions(true);
                     }
                 });
 
@@ -2661,7 +2661,10 @@ public class ResultsSummaryView extends BorderPane {
                         + years.size()
                         + " years | " + first.getStateTaxJurisdiction() + " State Income Tax"
                         + (first.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL ? ": $0" : ""));
-        if (first.stateLocalTaxesDisabled()) {
+        if (first.basicEstimatedStateTax().isPresent()) {
+            projectionRangeLabel.setText("Estimated State Income Tax (Basic) | " + first.getStateTaxJurisdiction());
+            projectionRangeLabel.setTooltip(null);
+        } else if (first.stateLocalTaxesDisabled()) {
             projectionRangeLabel.setText("State and local income taxes: Disabled ($0) | Residence: "
                     + first.getStateTaxJurisdiction() + " | Federal mode: "
                     + com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.completedMode(projection));
@@ -3040,7 +3043,16 @@ public class ResultsSummaryView extends BorderPane {
 
 
     private void applyEconomicAssumptions() {
+        applyEconomicAssumptions(false);
+    }
 
+    private Runnable basicRecalculateAction = () -> { };
+
+    public void setBasicRecalculateAction(Runnable action) {
+        basicRecalculateAction = java.util.Objects.requireNonNull(action);
+    }
+
+    private void applyEconomicAssumptions(boolean recalculate) {
         if (currentPlan == null
                 || economicAssumptionsHandler == null) {
 
@@ -3094,6 +3106,7 @@ public class ResultsSummaryView extends BorderPane {
 
             economicAssumptionsHandler.accept(
                     updated);
+            if (recalculate && controller.selectsFreshBasicEstimate()) basicRecalculateAction.run();
 
         } catch (Exception ex) {
 

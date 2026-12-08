@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BreakEvenControllerTest {
     @Test void twentyFiveYearSeventySixtyTwoVsSeventySeventyContextDoesNotChangeAnyMetric() {
-        var controller = new ApplicationController();
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         var plan = controller.getCurrentPlan();
         plan.setSpouse(new Person("", "", null));
         var primary = plan.getHousehold().getPrimaryPerson();
@@ -72,7 +72,7 @@ class BreakEvenControllerTest {
                 controller.getLongevitySessionSettings().conditioningDate());
     }
     @Test void normalComparisonWorkflowCapturesIndependentElectionsAndDifferentHorizons() {
-        ApplicationController controller = new ApplicationController();
+        ApplicationController controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         var plan = controller.getCurrentPlan();
         plan.setSpouse(new Person("", "", null));
         plan.getHousehold().getPrimaryPerson().setFirstName("David");
@@ -105,7 +105,7 @@ class BreakEvenControllerTest {
     }
 
     @Test void breakEvenComparisonKeepsCurrentAndSavedBaselineReductionPoliciesIndependent() {
-        var controller = new ApplicationController();
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         var plan = controller.getCurrentPlan();
         plan.setSpouse(new Person("Lisa", "", LocalDate.of(1965, 2, 28)));
         var primary = plan.getHousehold().getPrimaryPerson();

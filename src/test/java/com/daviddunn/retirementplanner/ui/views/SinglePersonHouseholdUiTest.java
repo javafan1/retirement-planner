@@ -454,7 +454,7 @@ public class SinglePersonHouseholdUiTest {
         javax.imageio.ImageIO.write(output, "png", directory.resolve(name + ".png").toFile());
     }
     public static ApplicationController uiPlan() throws Exception {
-        var controller = new ApplicationController(); controller.newPlan();
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller(); controller.newPlan();
         var view = new HouseholdView(); view.load(controller.getCurrentPlan()); fillPrimary(view);
         assertTrue(view.applyChanges());
         var plan = controller.getCurrentPlan();

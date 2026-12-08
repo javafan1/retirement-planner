@@ -25,6 +25,61 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
 
+    @Test void stagedBasicRefusalAndCanceledWorkPreserveResultsViewAndSavePdf(
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var store = new com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisResultStore(
+                new com.daviddunn.retirementplanner.persistence.JsonAnalysisSnapshotRepository(folder.resolve("analyses")));
+        var controller = new ApplicationController(
+                new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository(),
+                new com.daviddunn.retirementplanner.persistence.JsonApplicationSettingsRepository(folder.resolve("settings.json")), store);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        store.background(() -> {
+            assertTrue(release.await(15, java.util.concurrent.TimeUnit.SECONDS));
+            return null;
+        });
+        try {
+            ProjectionChartViewTest.fx(() -> {
+                var plan = ArkansasProjectionIntegrationTest.surplusPlan("1000000", 1);
+                plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+                controller.newPlan(plan);
+                var projection = controller.getCurrentProjection();
+                var accepted = controller.getAcceptedProjectionSnapshot();
+                var chart = controller.getAcceptedProjectionChart(projection);
+                var summary = new ResultsSummaryView(controller);
+                summary.load(plan, projection, accepted.restoreNonInvestable());
+                var report = summary.prepareProjectionPdfReport();
+                String viewed = runResultsPdf(summary, folder, true);
+                plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC);
+                ArkansasProjectionIntegrationTest.selectArkansas(plan);
+                plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("999999"));
+                controller.markModified();
+                controller.invalidateProjection();
+                assertThrows(ApplicationController.BasicProjectionUnavailable.class, controller::beginBasicProjection);
+                assertEquals(viewed, runResultsPdf(summary, folder, false));
+                var zero = BigDecimal.ZERO;
+                plan.setBasicStateTaxEstimatorAssumptions(new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
+                        1, com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AR,
+                        new BigDecimal("4"), zero, zero, new BigDecimal("100"), zero, zero, false,
+                        com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.Review.ACCEPTED));
+                var ticket = controller.beginBasicProjection();
+                controller.cancelControlledProjection();
+                assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE,
+                        controller.finishControlledArkansasProjection(ticket));
+                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+                assertSame(chart, controller.getAcceptedProjectionChart(projection));
+                assertEquals(report, summary.prepareProjectionPdfReport());
+                assertEquals(viewed, runResultsPdf(summary, folder, false));
+                assertFalse(viewed.contains("Estimated State Income Tax (Basic)"));
+            });
+        } finally {
+            release.countDown();
+            assertTrue(store.drain(java.time.Duration.ofSeconds(10)).safeToExit());
+            store.shutdownAfterSuccessfulDrain();
+            controller.getAnalysisParameters().shutdown();
+            controller.getSettingsService().close();
+        }
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {"live", "ira", "401k", "403b", "457b", "roth", "mixed", "state-on"})
     void resultsHandlerExportsSelectedAcceptedProjection(String profile, @org.junit.jupiter.api.io.TempDir Path folder)
@@ -56,9 +111,9 @@ class ProjectionPdfExportTest {
             }
 
             controller.newPlan(plan);
-            var projection = assertNotNullProjection(controller);
+            var projection = acceptedFixture(controller, folder);
             var accepted = controller.getAcceptedProjectionSnapshot();
-            var state = plan.getProjectionState();
+            var state = controller.getCurrentPlan().getProjectionState();
             if (profile.equals("live")) {
                 assertTrue(accepted.appliesTaxableSurvivorship());
                 assertTrue(accepted.annual().years().stream().flatMap(year -> year.balances().stream())
@@ -92,7 +147,7 @@ class ProjectionPdfExportTest {
                 }, accepted.annual().schemaVersion());
             }
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, accepted.restoreNonInvestable());
+            summary.load(controller.getCurrentPlan(), projection, accepted.restoreNonInvestable());
             String viewed = runResultsPdf(summary, folder, true);
             String saved = runResultsPdf(summary, folder, false);
             assertEquals(viewed, saved);
@@ -102,7 +157,7 @@ class ProjectionPdfExportTest {
             if (profile.equals("roth")) assertTrue(saved.contains("Original Roth employer"));
             if (profile.equals("mixed")) assertTrue(saved.contains("Decedent Roth 401(k)"));
             assertSame(accepted, controller.getAcceptedProjectionSnapshot());
-            assertSame(state, plan.getProjectionState());
+            assertSame(state, controller.getCurrentPlan().getProjectionState());
             assertSame(projection, controller.peekCurrentProjection());
         });
         if (profile.equals("live")) {
@@ -152,7 +207,7 @@ class ProjectionPdfExportTest {
                     "Synthetic savings", AccountOwnership.SPOUSE, BigDecimal.ZERO));
         }
         controller.newPlan(plan);
-        assertNotNullProjection(controller);
+        acceptedFixture(controller, folder);
         var owner = controller.getAcceptedProjectionSnapshot();
         if (ownerAccess) {
             assertTrue(owner.hasOwnerAccessibleSuccessors());
@@ -167,12 +222,12 @@ class ProjectionPdfExportTest {
             }
         }
         controller.saveCurrentAsBaseline("Original owner result");
-        var assumptions = plan.getPlanningAssumptions();
-        plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
+        var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+        controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
                 .withSpousalInheritance(new com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption(
                         com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY))));
         controller.invalidateProjection();
-        assertNotNullProjection(controller);
+        acceptedFixture(controller, folder);
         var beneficiary = controller.getAcceptedProjectionSnapshot();
         var file = folder.resolve("history.json");
         controller.finishPlanSave(controller.preparePlanSave(file, true).toCompletableFuture().get(15, java.util.concurrent.TimeUnit.SECONDS));
@@ -500,6 +555,12 @@ class ProjectionPdfExportTest {
         return controller;
     }
 
+    private static Projection acceptedFixture(ApplicationController controller, Path scratch) {
+        return controller.stateLocalIncomeTaxesEnabled()
+                ? LegacyDetailedStateHistoryFixture.produceAndOpen(controller, scratch)
+                : assertNotNullProjection(controller);
+    }
+
     private static Projection assertNotNullProjection(ApplicationController controller) {
         var projection = controller.getCurrentProjection();
         assertNotNull(projection);
@@ -548,7 +609,7 @@ class ProjectionPdfExportTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(ints = {2034, 2037})
-    void deathScenarioApplyRefreshesNormalVersionedProjection(int deathYear) throws Exception {
+    void deathScenarioApplyRefreshesNormalVersionedProjection(int deathYear, @org.junit.jupiter.api.io.TempDir Path scratch) throws Exception {
         ProjectionChartViewTest.fx(() -> {
             var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.BOTH_SURVIVE, 2034, "0", "100000", false);
             var request = new RothConversionRequest(true, 2035, new BigDecimal("20000"), null,
@@ -557,19 +618,21 @@ class ProjectionPdfExportTest {
             plan.setRothConversionRequest(request);
             var controller = new ApplicationController();
             controller.newPlan(plan);
-            var initial = controller.getCurrentProjection();
+            var initial = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, scratch);
             var accepted = controller.getAcceptedProjectionSnapshot();
+            var editedPlan = controller.getCurrentPlan();
+            var originalRequest = editedPlan.getRothConversionRequest();
             var view = new ResultsSummaryView(controller);
-            view.load(plan, initial, List.of());
+            view.load(controller.getCurrentPlan(), initial, List.of());
             new javafx.scene.Scene(view);
             view.applyCss();
             var failure = new java.util.concurrent.atomic.AtomicReference<RuntimeException>();
             view.setOnDeathScenarioApply(assumptions -> {
-                plan.setPlanningAssumptions(assumptions);
+                controller.getCurrentPlan().setPlanningAssumptions(assumptions);
                 controller.markModified();
                 controller.invalidateProjection();
                 try {
-                    controller.getCurrentProjection();
+                    LegacyDetailedStateHistoryFixture.produceAndOpen(controller, scratch);
                 } catch (RuntimeException refused) {
                     failure.set(refused);
                 }
@@ -580,10 +643,10 @@ class ProjectionPdfExportTest {
             ((javafx.scene.control.TextField) deathControl(view, "deathYearField")).setText(Integer.toString(deathYear));
             var age = (ComboBox<?>) deathControl(view, "survivorAgeComboBox");
             age.getSelectionModel().selectFirst();
-            assertEquals(DeathScenario.BOTH_SURVIVE, plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
+            assertEquals(DeathScenario.BOTH_SURVIVE, controller.getCurrentPlan().getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
             ((javafx.scene.control.Button) view.lookup(".apply-death")).fire();
-            assertEquals(DeathScenario.SPOUSE_DIES, plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
-            assertSame(request, plan.getRothConversionRequest());
+            assertEquals(DeathScenario.SPOUSE_DIES, controller.getCurrentPlan().getPlanningAssumptions().getDeathScenarioAssumptions().getDeathScenario());
+            assertSame(originalRequest, editedPlan.getRothConversionRequest());
             if (deathYear == 2034) {
                 assertNull(failure.get());
                 assertNotEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
@@ -615,21 +678,22 @@ class ProjectionPdfExportTest {
             plan.setRothConversionRequest(request);
             var controller = new ApplicationController();
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
+            var originalRequest = controller.getCurrentPlan().getRothConversionRequest();
             var dedicated = new com.daviddunn.retirementplanner.ui.views.RothConversionView();
             dedicated.load(plan);
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             new javafx.scene.Scene(summary);
             summary.applyCss();
             for (var editor : List.of(dedicated, summary)) {
                 var source = assertInstanceOf(javafx.scene.control.CheckBox.class, editor.lookup("#survivor-ira-roth-sources"));
                 assertTrue(source.isSelected());
                 source.setSelected(false);
-                assertSame(request, plan.getRothConversionRequest());
+                assertSame(originalRequest, controller.getCurrentPlan().getRothConversionRequest());
             }
-            plan.setRothConversionRequest(null);
+            controller.getCurrentPlan().setRothConversionRequest(null);
             try {
                 var file = folder.resolve("survivor-source.pdf");
                 new ProjectionPdfExporter().export(frozen.restoreExecutionPlan(), frozen.restoreProjection(),
@@ -655,11 +719,11 @@ class ProjectionPdfExportTest {
                     new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.Scheduling(1, 2043,
                             com.daviddunn.retirementplanner.domain.roth.RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
-            plan.setRothConversionRequest(null);
+            controller.getCurrentPlan().setRothConversionRequest(null);
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             try {
                 var file = folder.resolve("versioned-roth.pdf");
                 new ProjectionPdfExporter().export(frozen.restoreExecutionPlan(), frozen.restoreProjection(),
@@ -684,10 +748,10 @@ class ProjectionPdfExportTest {
                     com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.FIXED_AMOUNT,
                     com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ONE_TIME));
             controller.newUserPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             var view = new com.daviddunn.retirementplanner.ui.views.RothConversionView();
             view.load(plan);
@@ -716,13 +780,13 @@ class ProjectionPdfExportTest {
             var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kOwnerExecutionTest
                     .fixture(true, true);
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
-            var assumptions = plan.getPlanningAssumptions();
-            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+            var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+            controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(
                     assumptions.getEconomicAssumptions().withSpousalInheritance(null)));
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             assertEquals(frozen.inheritancePlanningDisclosure(), report.inheritancePlanningDisclosure());
             var file = folder.resolve("employer-owner-post-rbd.pdf");
@@ -747,13 +811,13 @@ class ProjectionPdfExportTest {
             var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kExecutionTest
                     .fixture(true, 2040, 1960, 1965, "808000", "246000");
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
-            var assumptions = plan.getPlanningAssumptions();
-            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+            var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+            controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(
                     assumptions.getEconomicAssumptions().withSpousalInheritance(null)));
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             assertEquals(frozen.inheritancePlanningDisclosure(), report.inheritancePlanningDisclosure());
             var file = folder.resolve("employer-post-rbd.pdf");
@@ -777,13 +841,13 @@ class ProjectionPdfExportTest {
             var controller = new ApplicationController();
             var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "808000", "246000");
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
-            var assumptions = plan.getPlanningAssumptions();
-            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+            var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+            controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(
                     assumptions.getEconomicAssumptions().withSpousalInheritance(null)));
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             assertEquals(frozen.inheritancePlanningDisclosure(), report.inheritancePlanningDisclosure());
             var file = folder.resolve("death-year.pdf");
@@ -807,13 +871,13 @@ class ProjectionPdfExportTest {
             var plan = Spousal401kRolloverExecutionTest.fixture(
                     com.daviddunn.retirementplanner.domain.model.DeathScenario.PRIMARY_DIES, 2034);
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var accepted = controller.getAcceptedProjectionSnapshot();
-            var assumptions = plan.getPlanningAssumptions();
-            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+            var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+            controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(
                     assumptions.getEconomicAssumptions().withSpousalInheritance(null)));
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             assertEquals(accepted.inheritancePlanningDisclosure(), report.inheritancePlanningDisclosure());
             var file = folder.resolve("accepted-employer-rollover.pdf");
@@ -845,15 +909,15 @@ class ProjectionPdfExportTest {
                         com.daviddunn.retirementplanner.domain.model.DeathScenario.PRIMARY_DIES, 2034, "246000", "123000", false);
             };
             controller.newPlan(plan);
-            var projection = controller.getCurrentProjection();
+            var projection = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
             var frozen = controller.getAcceptedProjectionSnapshot();
-            var assumptions = plan.getPlanningAssumptions();
-            plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
+            var assumptions = controller.getCurrentPlan().getPlanningAssumptions();
+            controller.getCurrentPlan().setPlanningAssumptions(assumptions.withEconomicAssumptions(assumptions.getEconomicAssumptions()
                     .withSpousalInheritance(new com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption(
                             beneficiary ? com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                                     : com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY))));
             var summary = new ResultsSummaryView(controller);
-            summary.load(plan, projection, List.of());
+            summary.load(controller.getCurrentPlan(), projection, List.of());
             var report = summary.prepareProjectionPdfReport();
             assertEquals(frozen.inheritancePlanningDisclosure(), report.inheritancePlanningDisclosure());
             var document = folder.resolve("applied-ira.pdf");

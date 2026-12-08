@@ -16,25 +16,27 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class SpousalLiveAdmissionSafetyTest {
     @Test
-    void failedFinalYearDeathRefreshKeepsFrozenLastSuccess() {
+    void detailedFinalYearDeathRefusalKeepsFrozenLastSuccess(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
         var plan = fixture(DeathScenario.PRIMARY_DIES, AccountType.TRADITIONAL_IRA, 2037, "SPOUSE_AS_OWNER");
         var deathAssumptions = plan.getPlanningAssumptions();
         setBothSurvive(plan);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        var acceptedYear = controller.getCurrentProjection().getYearAt(4);
+        var acceptedYear = LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory).getYearAt(4);
         assertTrue(acceptedYear.getRequiredMinimumDistribution().signum() > 0);
         money("20000", acceptedYear.getRothConversion());
         var accepted = controller.getAcceptedProjectionSnapshot();
-        plan.setPlanningAssumptions(deathAssumptions);
+        var edited = controller.getCurrentPlan();
+        edited.setPlanningAssumptions(deathAssumptions);
         controller.invalidateProjection();
 
-        var refusal = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                () -> new ProjectionEngine().projectLiveNormalWithoutSpousalTreatment(edited));
         assertTrue(refusal.getMessage().contains("final projection year"));
         assertEquals(2037, refusal.year());
         assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
         money("20000", accepted.restoreProjection().getYearAt(4).getRothConversion());
-        assertSame(deathAssumptions, plan.getPlanningAssumptions());
+        assertSame(deathAssumptions, edited.getPlanningAssumptions());
     }
 
     @ParameterizedTest
@@ -42,14 +44,13 @@ class SpousalLiveAdmissionSafetyTest {
     void existingInheritedPositionRefusesEvenWithoutNewDeath(AccountType type) {
         var plan = fixture(DeathScenario.SPOUSE_DIES, type, 2036, "SPOUSE_AS_OWNER");
         setBothSurvive(plan);
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var legacy = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        var engine = new ProjectionEngine();
+        var legacy = assertThrows(SpousalIraRmdUnavailable.class,
+                () -> engine.projectLiveNormalWithoutSpousalTreatment(plan));
         assertTrue(legacy.getMessage().contains(type.toString()));
         plan.setRothConversionRequest(new RothConversionRequest(true, 2036, new BigDecimal("20000"), null,
                 RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
                 new RothConversionRequest.Scheduling(1, 2036, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
-        var engine = new ProjectionEngine();
         var versioned = assertThrows(SpousalIraRmdUnavailable.class, () -> engine.projectNormalWithRothScheduling(plan));
         assertTrue(versioned.getMessage().contains(type.toString()));
         var replay = assertInstanceOf(ProjectionExecutionResult.Completed.class,
@@ -63,9 +64,8 @@ class SpousalLiveAdmissionSafetyTest {
         var portfolio = plan.getAccountPortfolio();
         portfolio.removeAccount(portfolio.getAccounts().getFirst());
         portfolio.addAccount(new RothIRA("Empty deceased Roth", AccountOwnership.SPOUSE, BigDecimal.ZERO));
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var year = controller.getCurrentProjection().getYearAt(3);
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var year = historical.restoreProjection().getYearAt(3);
         money("20000", year.getRothConversion());
         assertEquals(1, year.getIncomeSources().stream().filter(row -> row.successorConversion().isPresent()
                 || row.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION).count());
@@ -82,19 +82,18 @@ class SpousalLiveAdmissionSafetyTest {
             "SPOUSE_DIES, INHERITED_TRADITIONAL_IRA, 2036, SPOUSE_AS_OWNER",
             "PRIMARY_DIES, INHERITED_ROTH_IRA, 2036, SPOUSE_AS_BENEFICIARY"
     })
-    void liveControllerRefusesUnsupportedDeathRowsAndPreservesCertifiedOwnerRoute(
+    void detailedPolicyRefusesUnsupportedDeathRowsAndPreservesCertifiedOwnerRoute(
             DeathScenario scenario, AccountType type, int deathYear, String election) {
         var plan = fixture(scenario, type, deathYear, election);
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
         if (scenario == DeathScenario.SPOUSE_DIES && type == AccountType.TRADITIONAL_IRA) {
-            var year = controller.getCurrentProjection().getYearAt(deathYear - 2033);
+            var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+            var year = historical.restoreProjection().getYearAt(deathYear - 2033);
             money("0", year.getRothConversion());
         } else {
-            var refusal = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+            var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                    () -> new ProjectionEngine().projectLiveNormalWithoutSpousalTreatment(plan));
             assertEquals(SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, refusal.reason());
             assertTrue(refusal.getMessage().contains(type.toString()), refusal.getMessage());
-            assertNull(controller.getAcceptedProjectionSnapshot());
         }
     }
 

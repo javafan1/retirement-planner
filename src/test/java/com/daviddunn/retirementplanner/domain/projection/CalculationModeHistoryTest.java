@@ -28,7 +28,8 @@ class CalculationModeHistoryTest {
     }
     @Test void completedCommonComparisonRejectsChangedInputsEvenWithoutARevisionNotification() throws Exception {
         var c=controller();try {
-            var plan=plan();c.newPlan(plan);c.getCurrentProjection();c.saveCurrentAsBaseline("Frozen Basic");
+            c.newPlan(plan());LegacyDetailedStateHistoryFixture.produceAndOpen(c,directory);
+            var plan=c.getCurrentPlan();c.saveCurrentAsBaseline("Frozen Basic");
             plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);c.markModified();c.invalidateProjection();c.getCurrentProjection();
             var accepted=c.getAcceptedProjectionSnapshot();
             var completed=c.calculateCommonModeComparison().toCompletableFuture().get(20,TimeUnit.SECONDS);
@@ -56,7 +57,8 @@ class CalculationModeHistoryTest {
     @Test void bothOriginalModesSurviveSaveAsRestartSwapAndPdfWithoutHistoricalExecution() throws Exception {
         var c=controller(); ApplicationController restarted=null;
         try {
-            var plan=plan();c.newPlan(plan);c.getCurrentProjection();var basic=c.getAcceptedProjectionSnapshot();
+            c.newPlan(plan());LegacyDetailedStateHistoryFixture.produceAndOpen(c,directory);
+            var plan=c.getCurrentPlan();var basic=c.getAcceptedProjectionSnapshot();
             assertTrue(basic.provenance().contains(ConditionalBenefitExecutionSemantics.BASIC_MODEL));
             assertEquals(0,new BigDecimal("49468").compareTo(basic.annual().restoreProjection().getYearAt(0).getFederalIncomeTax()));
             c.saveCurrentAsBaseline("Original Basic result");

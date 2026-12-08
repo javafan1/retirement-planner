@@ -21,7 +21,7 @@ class StateTaxWizardIntegrationTest {
 
     @ParameterizedTest
     @CsvSource({"false,FL", "true,FL", "false,IL", "true,IL", "false,PA", "true,PA", "false,AK", "true,AK", "false,NV", "true,NV", "false,NH", "true,NH", "false,SD", "true,SD", "false,TN", "true,TN", "false,TX", "true,TX", "false,WY", "true,WY", "false,IA", "true,IA"})
-    void fileNewActivatesSelectedStateThenSaveReloadPreservesTax(boolean couple, StateTaxJurisdiction state, @TempDir Path directory) throws Exception {
+    void fileNewAndReopenPreserveResidenceWithoutAcceptingAnEstimate(boolean couple, StateTaxJurisdiction state, @TempDir Path directory) throws Exception {
         fx(() -> {
             var window = new com.daviddunn.retirementplanner.ui.MainWindow();
             var root = (javafx.scene.layout.BorderPane) window.createScene().getRoot();
@@ -54,10 +54,11 @@ class StateTaxWizardIntegrationTest {
             controller.open(file);
             controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
             assertEquals(couple, controller.getCurrentPlan().getHousehold().hasSpouse());
-            for (var year : controller.getCurrentProjection().getYears()) {
-                assertEquals(state, year.getStateTaxJurisdiction());
-                if (state.usesNoGeneralIndividualIncomeTaxModel()) assertEquals(0, year.getStateIncomeTax().signum());
-            }
+            assertEquals(state, controller.getCurrentPlan().getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+            assertTrue(controller.selectsFreshBasicEstimate());
+            assertNull(controller.getCurrentProjection());
+            assertNull(controller.getAcceptedProjectionSnapshot());
+            assertTrue(controller.basicProjectionReadinessNotice().contains("Review and Apply"));
         });
     }
 

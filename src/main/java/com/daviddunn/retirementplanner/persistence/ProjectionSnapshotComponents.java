@@ -107,7 +107,7 @@ public final class ProjectionSnapshotComponents {
             if (!snapshot.id().equals(reference.id()) || !snapshot.owner().equals(state.owner()))
                 throw new IOException("In-memory projection binding mismatch.");
             if (baseline != null && baseline.id().equals(reference.id())
-                    && !snapshot.inputsDocument().equals(CompleteProjectionSnapshot.freeze(plan.getBaseline().getSnapshot())))
+                    && !snapshot.planDocument().equals(CompleteProjectionSnapshot.freeze(plan.getBaseline().getSnapshot())))
                 throw new IOException("Baseline inputs and original results do not belong together.");
             var rebound = snapshot.ownedBy(identity);
             byte[] bytes = documents.encodeProjectionDocument(rebound).bytes();

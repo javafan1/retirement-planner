@@ -33,7 +33,7 @@ class CompleteWizardEndToEndTest {
     @ParameterizedTest @ValueSource(booleans = {false, true})
     void fileNewThroughDialogsCreatesNormalTabsPersistsProjectsAndAnalyzes(boolean couple) throws Exception {
         fx(() -> {
-            var window = new MainWindow();
+            var window = new MainWindow(com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller());
             ApplicationController controller = field(window, "controller");
             var previous = controller.getCurrentPlan();
             createFromMenu(window, couple, false);

@@ -50,7 +50,7 @@ class RothSuccessionHistoryTest {
         }
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertEquals(14, accepted.annual().schemaVersion());
         assertTrue(accepted.calculationSemanticsCurrent());
@@ -113,7 +113,7 @@ class RothSuccessionHistoryTest {
         var path = folder.resolve("roth-copy.json");
         controller.saveCurrentAsBaseline("Frozen Roth baseline");
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var current = controller.getAcceptedProjectionSnapshot();
         controller.saveAs(folder.resolve("roth-original.json"));
         controller.saveAs(path);
@@ -142,7 +142,7 @@ class RothSuccessionHistoryTest {
     }
 
     @Test
-    void staleAuthorizationPreservesPreviouslyAcceptedResult() {
+    void staleAuthorizationPreservesPreviouslyAcceptedResult(@org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) {
         var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "0", "0", 1980, 1981);
         var accounts = plan.getAccountPortfolio();
         accounts.getAccounts().forEach(accounts::removeAccount);
@@ -154,12 +154,15 @@ class RothSuccessionHistoryTest {
                 AccountOwnership.SPOUSE, destination);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var accepted = controller.getAcceptedProjectionSnapshot();
-        accounts.removeAccount(destination);
-        accounts.addAccount(new RothIRA("Receiving Roth IRA", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+        var restoredAccounts = controller.getCurrentPlan().getAccountPortfolio();
+        restoredAccounts.removeAccount(restoredAccounts.getAccounts().stream()
+                .filter(account -> account.getName().equals(destination.getName())).findFirst().orElseThrow());
+        restoredAccounts.addAccount(new RothIRA("Receiving Roth IRA", AccountOwnership.SPOUSE, BigDecimal.ZERO));
         controller.invalidateProjection();
-        assertThrows(IllegalArgumentException.class, controller::getCurrentProjection);
+        assertThrows(IllegalArgumentException.class, () ->
+                LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
     }
 }

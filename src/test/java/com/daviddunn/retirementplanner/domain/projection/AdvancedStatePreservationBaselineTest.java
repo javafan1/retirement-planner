@@ -144,7 +144,13 @@ class AdvancedStatePreservationBaselineTest {
     void detailedOnHistoryRetainsAcceptedModeAndStateAfterReopen(
             FinancialCalculationMode mode, @TempDir Path folder) throws Exception {
         var controller = controller(folder.resolve("original"));
-        controller.newPlan(plan(mode, StateTaxJurisdiction.MI));
+        if (mode == FinancialCalculationMode.BASIC) {
+            LegacyDetailedStateHistoryFixture.open(controller, folder.resolve("legacy-source.json"),
+                    LegacyDetailedStateHistoryFixture.michigan(mode), null);
+            assertNull(controller.getCurrentPlan().getBasicStateTaxEstimatorAssumptions());
+        } else {
+            controller.newPlan(plan(mode, StateTaxJurisdiction.MI));
+        }
         var projection = controller.getCurrentProjection();
         assertNotNull(projection);
         var frozen = controller.getAcceptedProjectionSnapshot();
@@ -156,7 +162,8 @@ class AdvancedStatePreservationBaselineTest {
         var reopened = controller(folder.resolve("reopened"));
         reopened.open(path);
         reopened.getProjectionRestoration().toCompletableFuture().get(15, TimeUnit.SECONDS);
-        assertEquals(frozen, reopened.getAcceptedProjectionSnapshot());
+        assertEquals(frozen.ownedBy(java.util.UUID.fromString(reopened.getCurrentPlan().getPlanId())),
+                reopened.getAcceptedProjectionSnapshot());
         var restored = reopened.getAcceptedProjectionSnapshot().restoreProjection().getFirstYear();
         assertEquals(StateTaxJurisdiction.MI, restored.getStateTaxJurisdiction());
         var details = restored.stateTaxCalculation().orElseThrow().michiganDetails().orElseThrow();

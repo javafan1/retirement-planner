@@ -42,7 +42,7 @@ class NewPlanWizardLifecycleTest {
     @ValueSource(booleans = {false, true})
     void newMenuOpensWizardAndCancelPreservesPlanFileDirtyRevisionCacheAndViewDrafts(boolean dirty) throws Exception {
         fx(() -> {
-            Fixture f = new Fixture();
+            Fixture f = new Fixture(com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller());
             var current = f.controller.getCurrentPlan();
             current.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1964, 1, 1));
             current.getHousehold().getPrimaryPerson().setMortalityCategory(MortalityCategory.MALE);
@@ -116,7 +116,7 @@ class NewPlanWizardLifecycleTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void validCreateActivatesUnsavedPlanSelectsSummaryAndProjectsWhenFunded(boolean couple) throws Exception {
+    void validBasicCreateActivatesEditablePlanWithoutPublishingWhenFunded(boolean couple) throws Exception {
         fx(() -> {
             Fixture f = new Fixture();
             var before = f.controller.getCurrentPlan();
@@ -159,7 +159,21 @@ class NewPlanWizardLifecycleTest {
                     new BigDecimal("10000000")));
             f.controller.invalidateProjection();
             assertTrue(f.controller.isCurrentPlanReadyForProjection());
-            assertEquals(40, f.controller.getCurrentProjection().getYears().size());
+            assertNull(f.controller.getCurrentProjection());
+            assertNull(f.controller.getAcceptedProjectionSnapshot());
+            assertTrue(f.controller.basicProjectionReadinessNotice().contains("Review and Apply"));
+            var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            var zero = BigDecimal.ZERO;
+            plan.setBasicStateTaxEstimatorAssumptions(
+                    new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
+                            1, residence, zero, zero, zero, zero, zero, zero, false,
+                            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.Review.ACCEPTED));
+            var refusal = assertThrows(ApplicationController.BasicProjectionUnavailable.class,
+                    f.controller::beginBasicProjection);
+            assertTrue(refusal.getMessage().toLowerCase(java.util.Locale.ROOT)
+                    .contains(couple ? "single-person" : "brokerage"), refusal::getMessage);
+            assertNull(f.controller.getAcceptedProjectionSnapshot());
+            assertSame(plan, f.controller.getCurrentPlan());
             f.controller.saveAs(directory.resolve(couple ? "wizard-couple.json" : "wizard-single.json"));
             var reloaded = new JsonRetirementPlanRepository().load(f.controller.getCurrentFile());
             assertEquals(couple ? 2 : 1, reloaded.getHousehold().members().size());
@@ -225,13 +239,18 @@ class NewPlanWizardLifecycleTest {
     }
 
     private static final class Fixture {
-        final MainWindow window = new MainWindow();
+        final MainWindow window;
         final ApplicationController controller;
         final HouseholdView household;
         final AssumptionsView assumptions;
         final BorderPane root;
 
         Fixture() throws Exception {
+            this(new ApplicationController());
+        }
+
+        Fixture(ApplicationController applicationController) throws Exception {
+            window = new MainWindow(applicationController);
             controller = field(window, "controller");
             household = field(window, "householdView");
             assumptions = field(window, "assumptionsView");

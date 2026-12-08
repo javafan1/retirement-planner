@@ -25,7 +25,9 @@ class CombinedSpousalExecutionTest {
     void combinedRefusalPreservesLastSuccessForPaidOpeningAndMissingPlanTerms() {
         var plan = fixture(true, true, true);
         var employer = plan.getAccountPortfolio().getAccounts().getFirst();
-        var controller = new ApplicationController();
+        var controller = new ApplicationController() {
+            @Override public boolean selectsFreshBasicEstimate() { return false; }
+        };
         controller.newPlan(plan);
         controller.getCurrentProjection();
         var id = controller.getAcceptedProjectionSnapshot().id();
@@ -141,9 +143,8 @@ class CombinedSpousalExecutionTest {
                 RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
                 new RothConversionRequest.Scheduling(1, 2041, policy),
                 RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA));
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var year = controller.getCurrentProjection().getYearAt(1);
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var year = historical.restoreProjection().getYearAt(1);
         money("45293.11", year.getRequiredMinimumDistribution());
         // Existing portfolio order permits the now-owned rolled IRA to pay the
         // survivor's owner-IRA minimum. It still cannot fund a Roth conversion.
@@ -158,7 +159,7 @@ class CombinedSpousalExecutionTest {
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path folder) throws Exception {
         var controller = new ApplicationController();
         controller.newPlan(fixture(true, false, false));
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertEquals(13, accepted.annual().schemaVersion());
         assertThrows(IllegalArgumentException.class, () -> new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
@@ -169,7 +170,7 @@ class CombinedSpousalExecutionTest {
         var path = folder.resolve("combined.json");
         controller.saveCurrentAsBaseline("Combined baseline");
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var current = controller.getAcceptedProjectionSnapshot();
         controller.saveAs(folder.resolve("first-combined.json"));
         controller.save();
@@ -206,9 +207,8 @@ class CombinedSpousalExecutionTest {
     void deathYearMinimumsStayWithTheirOriginalGroups(boolean primaryDies, boolean owner, boolean rollover) {
         var plan = fixture(primaryDies, owner, rollover);
         var ira = plan.getAccountPortfolio().getAccounts().getLast();
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var projection = controller.getCurrentProjection();
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var projection = historical.restoreProjection();
         var deathYear = projection.getYearAt(0);
         money("40000", deathYear.getRequiredMinimumDistribution());
         money("40000", deathYear.getAdjustedGrossIncome());
@@ -229,7 +229,7 @@ class CombinedSpousalExecutionTest {
             money("13617.02", followingYear.beneficiaryIraRmd().requiredAmount());
             money("27234.04", followingYear.beneficiary401kRmds().getFirst().requiredAmount());
         }
-        money("40000", controller.getAcceptedProjectionSnapshot().restoreProjection().getYearAt(0)
+        money("40000", historical.restoreProjection().getYearAt(0)
                 .getRequiredMinimumDistribution());
     }
 

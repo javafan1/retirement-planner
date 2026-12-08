@@ -111,7 +111,7 @@ class AccountProjectionLedgerTest {
         var live = controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst();
         live.setCurrentBalance(new BigDecimal("60000"));
         controller.invalidateProjection();
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder));
         controller.saveAs(folder.resolve("original.json"));
         var path = folder.resolve("copy.json");
         controller.saveAs(path);
@@ -159,7 +159,7 @@ class AccountProjectionLedgerTest {
         else holdings.addAccount(ira);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpen(controller, legacyFixtures));
         var frozen = controller.getAcceptedProjectionSnapshot();
         assertEquals(schema, frozen.annual().schemaVersion());
         var historicalEngine = new com.daviddunn.retirementplanner.domain.projection.ProjectionEngine();
@@ -214,7 +214,7 @@ class AccountProjectionLedgerTest {
         SpousalRothRolloverLinkage.confirm(portfolio, employer, LocalDate.of(2033, 1, 1), survivor, destination);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpen(controller, legacyFixtures));
         var frozen = controller.getAcceptedProjectionSnapshot();
         var event = frozen.annual().rothSuccession().transfers().getFirst();
         var ledger = new AccountProjectionLedger(frozen);
@@ -253,7 +253,9 @@ class AccountProjectionLedgerTest {
                 "PRIMARY", "Active", "", opening, closing, java.util.List.of());
     }
 
-    private static ApplicationController fixture() {
+    @org.junit.jupiter.api.io.TempDir java.nio.file.Path legacyFixtures;
+
+    private ApplicationController fixture() {
         var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "0", "0");
         var portfolio = plan.getAccountPortfolio();
         portfolio.getAccounts().forEach(portfolio::removeAccount);
@@ -266,7 +268,8 @@ class AccountProjectionLedgerTest {
         SpousalRothRolloverLinkage.confirm(portfolio, employer, LocalDate.of(2040, 1, 1), AccountOwnership.SPOUSE, recipient);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, legacyFixtures));
         return controller;
     }
 }

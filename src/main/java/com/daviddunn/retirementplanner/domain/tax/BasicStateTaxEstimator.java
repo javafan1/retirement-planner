@@ -35,6 +35,18 @@ public final class BasicStateTaxEstimator {
 
     public static Estimate evaluate(BasicStateTaxEstimatorAssumptions assumptions, StateTaxJurisdiction residence,
             TaxIncome income, FederalTaxCalculation federal, AnnualContext context) {
+        validateInputs(assumptions, residence, context);
+        return price(assumptions, BasicStateTaxIncome.classify(income, federal, context.taxYear()), context);
+    }
+
+    static Estimate priceClassified(BasicStateTaxEstimatorAssumptions assumptions,
+            BasicStateTaxIncome income, AnnualContext context) {
+        validateInputs(assumptions, assumptions == null ? null : assumptions.jurisdiction(), context);
+        return price(assumptions, java.util.Objects.requireNonNull(income), context);
+    }
+
+    private static void validateInputs(BasicStateTaxEstimatorAssumptions assumptions,
+            StateTaxJurisdiction residence, AnnualContext context) {
         if (assumptions == null || assumptions.review() != BasicStateTaxEstimatorAssumptions.Review.ACCEPTED) {
             throw new BasicStateTaxEvaluationException(UNACCEPTED_CONFIGURATION, "Accept the Basic estimator assumptions first.");
         }
@@ -56,8 +68,11 @@ public final class BasicStateTaxEstimator {
                     "General inflation must supply a positive annual multiplier.");
         }
         validateDecimal(context.generalInflation());
+    }
 
-        var classified = BasicStateTaxIncome.classify(income, federal, context.taxYear());
+    private static Estimate price(BasicStateTaxEstimatorAssumptions assumptions,
+            BasicStateTaxIncome classified, AnnualContext context) {
+        int elapsed = context.taxYear() - context.projectionStartYear();
         try {
             var ss = include(classified.socialSecurity(), assumptions.socialSecurityInclusion());
             var pension = include(classified.pensionAnnuity(), assumptions.pensionAnnuityInclusion());

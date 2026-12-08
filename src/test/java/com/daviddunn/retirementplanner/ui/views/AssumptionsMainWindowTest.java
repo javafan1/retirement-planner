@@ -307,7 +307,7 @@ class AssumptionsMainWindowTest {
     }
 
     private static class WindowFixture {
-        final MainWindow window = new MainWindow();
+        final MainWindow window = new MainWindow(com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller());
         final ApplicationController controller;
         final AssumptionsView assumptions;
         final HouseholdView household;

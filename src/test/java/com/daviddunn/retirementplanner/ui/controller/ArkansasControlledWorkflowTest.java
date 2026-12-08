@@ -155,9 +155,7 @@ class ArkansasControlledWorkflowTest {
                 .policy(PersonReference.PRIMARY, "100000", null, null);
         plan.setConditionalBenefits(List.of(original));
         c.newPlan(plan);
-        var run = c.beginArkansasProjection(ignored -> { });
-        awaitWork(run);
-        assertEquals(ACCEPTED, c.finishControlledArkansasProjection(run));
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpenArkansas(c, folder);
         var first = c.getAcceptedProjectionSnapshot();
         assertTrue(first.calculationSemanticsCurrent());
         assertTrue(first.annual().arkansas().hasLifePrincipalPolicy());
@@ -171,9 +169,7 @@ class ArkansasControlledWorkflowTest {
                 .policy(PersonReference.PRIMARY, "90000", null, null);
         c.getCurrentPlan().setConditionalBenefits(List.of(revised));
         c.markModified();
-        var rerun = c.beginArkansasProjection(ignored -> { });
-        awaitWork(rerun);
-        assertEquals(ACCEPTED, c.finishControlledArkansasProjection(rerun));
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpenArkansas(c, folder);
         var second = c.getAcceptedProjectionSnapshot();
         c.save();
         var copy = folder.resolve("life-copy.json");
@@ -219,9 +215,7 @@ class ArkansasControlledWorkflowTest {
         var regularPolicy = com.daviddunn.retirementplanner.domain.model.ArkansasLowIncomePolicy.REGULAR_TAX_ONLY_LOW_INCOME_RELIEF_NOT_MODELED;
         var plan = com.daviddunn.retirementplanner.domain.projection.ArkansasRegularTaxOnlyTest.survivorPlan(false, false, "2500", "0", 1);
         c.newPlan(plan);
-        var strictRun = c.beginArkansasProjection(ignored -> { });
-        awaitWork(strictRun);
-        assertEquals(ACCEPTED, c.finishControlledArkansasProjection(strictRun));
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpenArkansas(c, folder);
         var strict = c.getAcceptedProjectionSnapshot();
         assertFalse(strict.inputsDocument().contains("arkansasLowIncomePolicy"));
         assertEquals(ArkansasValidationTax.reviewedVersions(), strict.annual().arkansas().versions());
@@ -233,9 +227,7 @@ class ArkansasControlledWorkflowTest {
         c.markModified();
         assertFalse(c.currentProjectionDeterministicallyApplicable());
         assertEquals(strict.id(), c.getAcceptedProjectionSnapshot().id());
-        var regularRun = c.beginArkansasProjection(ignored -> { });
-        awaitWork(regularRun);
-        assertEquals(ACCEPTED, c.finishControlledArkansasProjection(regularRun));
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpenArkansas(c, folder);
         var regular = c.getAcceptedProjectionSnapshot();
         assertTrue(regular.calculationSemanticsCurrent());
         assertTrue(regular.annual().arkansas().hasRegularTaxOnlyPolicy());

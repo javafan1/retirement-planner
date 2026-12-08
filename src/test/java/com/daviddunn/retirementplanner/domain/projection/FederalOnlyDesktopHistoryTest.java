@@ -22,7 +22,7 @@ class FederalOnlyDesktopHistoryTest {
     void acceptsOnlyReplayableFederalOnlyGraph(StateTaxJurisdiction state, @TempDir Path directory) throws Exception {
         var settings = new JsonApplicationSettingsRepository(directory.resolve("settings.json"));
         assertTrue(settings.load().isStateLocalIncomeTaxesEnabled());
-        var controller = new ApplicationController(new JsonRetirementPlanRepository(), settings);
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller(new JsonRetirementPlanRepository(), settings);
         setTaxes(controller, false);
         assertFalse(new JsonApplicationSettingsRepository(directory.resolve("settings.json")).load().isStateLocalIncomeTaxesEnabled());
         var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "202000", "246000");

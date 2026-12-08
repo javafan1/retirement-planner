@@ -266,7 +266,7 @@ class RetainedProjectionCodecTest {
     }
 
     @Test void immutableSharedLeafSchemasAndProjectionFieldInventoryAreExplicit() {
-        var fields = "incomeSources,michiganTaxCalculation,stateTaxCalculation,arkansasValidationTax,federalOnlyResidence,projectionYear,calendarYear,beginningInvestableAssets,investmentGrowth,"
+        var fields = "incomeSources,michiganTaxCalculation,stateTaxCalculation,arkansasValidationTax,federalOnlyResidence,basicEstimatedStateTax,projectionYear,calendarYear,beginningInvestableAssets,investmentGrowth,"
                 + "guaranteedIncome,socialSecurityResult,annualExpenses,cashFlowNeed,portfolioWithdrawal,requiredMinimumDistribution,rmdDistributedBeforeProjection,"
                 + "rmdDistributedInProjection,excessRmd,taxFundingWithdrawal,endingInvestableAssets,endingAccountSnapshots,adjustedGrossIncome,taxableSocialSecurity,"
                 + "federalTaxableIncome,federalStandardDeduction,federalIncomeTax,michiganIncomeTax,primaryPersonAge,michiganRetirementIncome,michiganRetirementDeduction,"

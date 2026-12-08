@@ -37,10 +37,9 @@ class SurvivorIraRothExecutionTest {
                 for (boolean explicitSources : new boolean[]{false, true}) {
                     apply(plan, 2035, 2036, "20000", policy, explicitSources);
                     assertFalse(ProjectionEngine.requestsAppliedSpousalIraRmd(plan));
-                    var controller = new ApplicationController();
-                    controller.newPlan(plan);
-                    var projection = controller.getCurrentProjection();
-                    assertNotNull(projection, controller.getProjectionSnapshotNotice());
+                    var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+                    var projection = historical.restoreProjection();
+                    assertNotNull(projection);
                     var year = projection.getYearAt(0);
                     money("10000", year.getRmdDistributedInProjection());
                     boolean converts = policy == CONTINUE;
@@ -56,7 +55,7 @@ class SurvivorIraRothExecutionTest {
                         assertEquals(survivor, receipt.destination().orElseThrow().owner());
                         assertTrue(receipt.successorConversion().isEmpty());
                     }
-                    money(converts ? "20000" : "0", controller.getAcceptedProjectionSnapshot()
+                    money(converts ? "20000" : "0", historical
                             .restoreProjection().getYearAt(0).getRothConversion());
                 }
             }
@@ -138,9 +137,8 @@ class SurvivorIraRothExecutionTest {
     void effectiveYearMovesOnlyEligiblePrincipalAndCertifiesFrozenGraph() {
         var plan = fixture(2030, 1968, 1964, "500000", "0", true);
         apply(plan, 2030, 2031, "40000", CONTINUE, true);
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var projection = controller.getCurrentProjection();
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var projection = historical.restoreProjection();
         money("0", projection.getYearAt(0).getRothConversion());
         var year = projection.getYearAt(1);
         money("40000", year.getRothConversion());
@@ -155,7 +153,7 @@ class SurvivorIraRothExecutionTest {
         assertEquals(AccountOwnership.SPOUSE, receipt.destination().orElseThrow().owner());
         assertEquals(LocalDate.of(2031, 1, 1), receipt.successorConversion().orElseThrow()
                 .spouseAsOwnerEffectiveDate().orElseThrow());
-        var frozen = controller.getAcceptedProjectionSnapshot();
+        var frozen = historical;
         assertTrue(frozen.provenance().contains("FL-BASIC-SURVIVOR-ROTH-SOURCES-V1"));
         money("40000", frozen.restoreProjection().getYearAt(1).getRothConversion());
         assertThrows(IllegalArgumentException.class, () -> restore(frozen, frozen.inputsDocument(),
@@ -266,7 +264,9 @@ class SurvivorIraRothExecutionTest {
     void unsupportedStateAndContextRefuseWithoutReplacingLastSuccess() {
         var plan = fixture(2030, 1968, 1964, "100000", "0", true);
         apply(plan, 2031, 2031, "20000", CONTINUE, true);
-        var controller = new ApplicationController();
+        var controller = new ApplicationController() {
+            @Override public boolean selectsFreshBasicEstimate() { return false; }
+        };
         controller.newPlan(plan);
         controller.getCurrentProjection();
         var accepted = controller.getAcceptedProjectionSnapshot();
@@ -290,7 +290,9 @@ class SurvivorIraRothExecutionTest {
         var applied = plan.getPlanningAssumptions();
         setDeathScenario(plan, new DeathScenarioAssumptions(DeathScenario.BOTH_SURVIVE, null));
         apply(plan, 2031, 2031, "20000", CONTINUE, false);
-        var controller = new ApplicationController();
+        var controller = new ApplicationController() {
+            @Override public boolean selectsFreshBasicEstimate() { return false; }
+        };
         controller.newPlan(plan);
         controller.getCurrentProjection();
         plan.setPlanningAssumptions(applied);
@@ -319,7 +321,9 @@ class SurvivorIraRothExecutionTest {
         var plan = fixture(2030, 1968, 1964, "100000", "0", true, true);
         apply(plan, 2031, 2031, "20000", CONTINUE, successor);
         var request = plan.getRothConversionRequest();
-        var controller = new ApplicationController();
+        var controller = new ApplicationController() {
+            @Override public boolean selectsFreshBasicEstimate() { return false; }
+        };
         controller.newPlan(plan);
         controller.getCurrentProjection();
         var accepted = controller.getAcceptedProjectionSnapshot();
@@ -514,10 +518,8 @@ class SurvivorIraRothExecutionTest {
     void rebuiltStampCannotCertifyForgedAnnualConversion(String field) throws Exception {
         var plan = fixture(2034, 1963, 1960, "246000", "0", true);
         apply(plan, 2035, 2035, "20000", CONTINUE, true);
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        controller.getCurrentProjection();
-        var frozen = controller.getAcceptedProjectionSnapshot();
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var frozen = historical;
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
                 .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule());
         com.fasterxml.jackson.databind.JsonNode data = mapper.valueToTree(frozen.annual());
@@ -562,12 +564,12 @@ class SurvivorIraRothExecutionTest {
         apply(plan, 2031, 2031, "20000", CONTINUE, false);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var original = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Original owners");
-        apply(plan, 2031, 2031, "20000", CONTINUE, true);
+        apply(controller.getCurrentPlan(), 2031, 2031, "20000", CONTINUE, true);
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var successor = controller.getAcceptedProjectionSnapshot();
         var file = folder.resolve("synthetic-roth.json");
         controller.saveAs(file);

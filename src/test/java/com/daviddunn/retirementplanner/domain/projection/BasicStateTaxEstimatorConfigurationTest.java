@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
 import com.daviddunn.retirementplanner.app.montecarlo.MonteCarloPlanDocument;
+import com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs;
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.app.socialsecurity.RetirementPlanScenarioCopyService;
 import com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisFingerprintService;
@@ -74,17 +75,20 @@ class BasicStateTaxEstimatorConfigurationTest {
 
     @Test
     void planSaveSaveAsAndFreshOpenRetainDormantConfigurationAndHistory(@TempDir Path dir) throws Exception {
-        var plan = predecessor(FinancialCalculationMode.BASIC).restoreExecutionPlan();
-        var legacy = JSON.writeValueAsString(plan);
+        var fixture = predecessor(FinancialCalculationMode.BASIC);
+        var legacy = JSON.writeValueAsString(fixture.restoreExecutionPlan());
         assertFalse(legacy.contains("basicStateTaxEstimatorAssumptions"));
         assertNull(JSON.readValue(legacy, RetirementPlan.class).getBasicStateTaxEstimatorAssumptions());
         assertThrows(com.fasterxml.jackson.core.JsonProcessingException.class, () -> JSON.readValue(
                 legacy.replaceFirst("\\{", "{\"basicStateTaxEstimatorAssumptions\":null,"), RetirementPlan.class));
 
         var controller = controller(dir.resolve("original"));
-        controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        LegacyDetailedStateHistoryFixture.open(controller, dir.resolve("legacy-source.json"), fixture, null);
+        var plan = controller.getCurrentPlan();
         var accepted = controller.getAcceptedProjectionSnapshot();
+        assertEquals(fixture.inputDigest(), accepted.inputDigest());
+        assertThrows(IllegalArgumentException.class, () -> BasicEstimatedProjectionInputs.freeze(plan));
+        assertTrue(accepted.restoreProjection().getFirstYear().stateTaxCalculation().isPresent());
         long revision = controller.getSourcePlanRevision();
         var draft = settings(StateTaxJurisdiction.MI, Review.DRAFT, "0.0000");
         controller.applyBasicStateTaxEstimatorAssumptions(plan, draft);
@@ -121,22 +125,19 @@ class BasicStateTaxEstimatorConfigurationTest {
     @Test
     void historySwapRetainsPlanOwnedSettingsAndFrozenFinancialRows(@TempDir Path dir) throws Exception {
         var controller = controller(dir.resolve("controller"));
-        var plan = predecessor(FinancialCalculationMode.BASIC).restoreExecutionPlan();
-        controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
-        var michigan = controller.getAcceptedProjectionSnapshot();
-        controller.saveCurrentAsBaseline("Original Michigan projection");
+        var michigan = predecessor(FinancialCalculationMode.BASIC);
+        var florida = LegacyDetailedStateHistoryFixture.florida(michigan);
+        LegacyDetailedStateHistoryFixture.open(controller, dir.resolve("legacy-swap-source.json"), michigan, florida);
+        var plan = controller.getCurrentPlan();
         var accepted = settings(StateTaxJurisdiction.MI, Review.ACCEPTED, "4.200");
         controller.applyBasicStateTaxEstimatorAssumptions(plan, accepted);
 
-        select(plan, StateTaxJurisdiction.FL);
-        controller.invalidateProjection();
-        assertNotNull(controller.getCurrentProjection());
-        var florida = controller.getAcceptedProjectionSnapshot();
+        assertEquals(michigan.inputDigest(), controller.getAcceptedProjectionSnapshot().inputDigest());
         assertNotEquals(michigan.id(), florida.id());
         var file = dir.resolve("history.json");
         controller.finishPlanSave(controller.preparePlanSave(file, true).toCompletableFuture().get(15, TimeUnit.SECONDS));
-        for (var expected : List.of(michigan, florida)) {
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(15, TimeUnit.SECONDS);
+        for (var expected : List.of(florida, michigan)) {
             assertTrue(controller.commitProjectionSwap(
                     controller.prepareProjectionSwap().toCompletableFuture().get(15, TimeUnit.SECONDS)));
             var active = controller.getCurrentPlan();
@@ -146,6 +147,9 @@ class BasicStateTaxEstimatorConfigurationTest {
                     BasicStateTaxEstimatorAssumptions.readiness(accepted, residence));
             assertEquals(expected.annual(), controller.getAcceptedProjectionSnapshot().annual());
             assertEquals(expected.inputDigest(), controller.getAcceptedProjectionSnapshot().inputDigest());
+            assertFalse(controller.getAcceptedProjectionSnapshot().federalOnly());
+            assertEquals(FinancialCalculationMode.BASIC,
+                    controller.getAcceptedProjectionSnapshot().restoreInputs().getFinancialCalculationMode());
             controller.finishPlanSave(controller.preparePlanSave(file, false).toCompletableFuture().get(15, TimeUnit.SECONDS));
         }
         controller.getPlanPreferenceWrite().toCompletableFuture().get(15, TimeUnit.SECONDS);

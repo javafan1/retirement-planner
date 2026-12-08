@@ -8,6 +8,7 @@ import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.noninvestable.NonInvestableAsset;
+import com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture;
 import com.daviddunn.retirementplanner.domain.projection.*;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -316,17 +317,17 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kOwnerExecutionTest.fixture(true, true);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var legacy = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Legacy");
-        plan.setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
+        controller.getCurrentPlan().setRothConversionRequest(new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest(
                 true, 2043, new BigDecimal("20000"), null,
                 com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.FIXED_AMOUNT,
                 com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency.ONE_TIME, null,
                 new com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.Scheduling(1, 2043,
                         com.daviddunn.retirementplanner.domain.roth.RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var versioned = controller.getAcceptedProjectionSnapshot();
         var path = directory.resolve("versioned-roth.json");
         controller.saveAs(path);
@@ -353,15 +354,15 @@ class ProjectionSnapshotPersistenceTest {
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kOwnerExecutionTest
                 .fixture(true, true);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var owner = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Post-RBD employer");
-        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("435100"));
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("435100"));
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
                 new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(2042,
                         new BigDecimal("435100"), BigDecimal.ZERO, true));
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var beneficiary = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_OWNER_SCHEMA, beneficiary.annual().schemaVersion());
         assertTrue(beneficiary.provenance().contains(SpousalInheritancePlanningEvidence.POST_RBD_401K_OWNER_POLICY));
@@ -372,7 +373,7 @@ class ProjectionSnapshotPersistenceTest {
 
         var invalidInputs = beneficiary.inputsDocument().replace("2041-04-01", "2040-04-01");
         assertNotEquals(beneficiary.inputsDocument(), invalidInputs);
-        var selection = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selection = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var forgedProvenance = SpousalInheritancePlanningEvidence.completed(selection, invalidInputs, beneficiary.annual(),
                 ConditionalBenefitExecutionSemantics.completed(plan, invalidInputs, beneficiary.annual(), PensionSelectionSemantics.PROVENANCE));
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -400,7 +401,7 @@ class ProjectionSnapshotPersistenceTest {
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         for (String change : List.of("amount", "recipient", "source", "divisor", "principal", "missing evidence")) {
             var tree = mapper.readTree(mapper.writeValueAsBytes(beneficiary.annual()));
             var sources = (com.fasterxml.jackson.databind.node.ArrayNode) tree.path("years").get(0).path("sources");
@@ -436,13 +437,13 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -451,15 +452,15 @@ class ProjectionSnapshotPersistenceTest {
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalPostRbd401kExecutionTest
                 .fixture(true, 2040, 1960, 1965, "808000", "246000");
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var owner = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Post-RBD employer");
-        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("787800"));
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("787800"));
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
                 new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(2040,
                         new BigDecimal("787800"), BigDecimal.ZERO, true));
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var beneficiary = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_POST_RBD_401K_SCHEMA, beneficiary.annual().schemaVersion());
         assertTrue(beneficiary.provenance().contains(SpousalInheritancePlanningEvidence.POST_RBD_401K_POLICY));
@@ -470,7 +471,7 @@ class ProjectionSnapshotPersistenceTest {
 
         var invalidInputs = beneficiary.inputsDocument().replace("2036-04-01", "2037-04-01");
         assertNotEquals(beneficiary.inputsDocument(), invalidInputs);
-        var selection = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selection = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var forgedProvenance = SpousalInheritancePlanningEvidence.completed(selection, invalidInputs, beneficiary.annual(),
                 ConditionalBenefitExecutionSemantics.completed(plan, invalidInputs, beneficiary.annual(), PensionSelectionSemantics.PROVENANCE));
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -498,7 +499,7 @@ class ProjectionSnapshotPersistenceTest {
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         for (String change : List.of("amount", "recipient", "source", "divisor", "missing evidence")) {
             var tree = mapper.readTree(mapper.writeValueAsBytes(beneficiary.annual()));
             var sources = (com.fasterxml.jackson.databind.node.ArrayNode) tree.path("years").get(0).path("sources");
@@ -532,13 +533,13 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -546,12 +547,12 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "808000", "246000");
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var owner = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Death-year owner");
-        SpousalBeneficiaryIraRmdExecutionTest.select(plan);
+        SpousalBeneficiaryIraRmdExecutionTest.select(controller.getCurrentPlan());
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var beneficiary = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA, beneficiary.annual().schemaVersion());
         assertTrue(beneficiary.provenance().contains(SpousalInheritancePlanningEvidence.DEATH_YEAR_IRA_POLICY));
@@ -577,7 +578,7 @@ class ProjectionSnapshotPersistenceTest {
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
                 .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         for (String change : List.of("amount", "recipient", "source", "divisor", "missing evidence")) {
             var tree = mapper.readTree(mapper.writeValueAsBytes(beneficiary.annual()));
             var sources = (com.fasterxml.jackson.databind.node.ArrayNode) tree.path("years").get(0).path("sources");
@@ -611,13 +612,13 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(lastAccepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -625,20 +626,20 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalBeneficiaryIraRmdExecutionTest.fixture("32800");
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var ira = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA, ira.annual().schemaVersion());
         assertNull(ira.annual().beneficiary401kObligations());
         controller.saveCurrentAsBaseline("Beneficiary IRA baseline");
 
-        plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
+        controller.getCurrentPlan().getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
                 "Original employer plan", AccountOwnership.PRIMARY, new BigDecimal("246000")));
         var spendingDate = java.time.LocalDate.of(2035, 1, 1);
-        plan.getHousehold().addExpense(new com.daviddunn.retirementplanner.domain.financial.Expense(
+        controller.getCurrentPlan().getHousehold().addExpense(new com.daviddunn.retirementplanner.domain.financial.Expense(
                 "Synthetic spending", new BigDecimal("280000"), com.daviddunn.retirementplanner.domain.financial.GrowthCategory.GENERAL,
                 spendingDate, spendingDate, com.daviddunn.retirementplanner.domain.financial.ExpenseType.ONE_TIME));
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var employer = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA, employer.annual().schemaVersion());
         assertEquals(3, employer.annual().beneficiary401kObligations().size());
@@ -692,11 +693,11 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalBeneficiary401kRmdExecutionTest.fixture("246000");
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var accepted = controller.getAcceptedProjectionSnapshot();
         var annual = accepted.annual();
         var first = annual.beneficiary401kObligations().getFirst();
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var input = accepted.inputsDocument();
         var forged = new RetainedProjectionSnapshot.EmployerBeneficiaryObligation(first.source(), first.year(),
                 first.firstDistributionYear(), first.beneficiary(), new BigDecimal("82000"), first.divisor(), new BigDecimal("5000.00"));
@@ -717,14 +718,14 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
                 new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(2033, new BigDecimal("246000"), BigDecimal.ONE));
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -732,12 +733,12 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034, "246000", "123000", false);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var owner = controller.getAcceptedProjectionSnapshot();
         controller.saveCurrentAsBaseline("Own IRA comparison");
-        SpousalBeneficiaryIraRmdExecutionTest.select(plan);
+        SpousalBeneficiaryIraRmdExecutionTest.select(controller.getCurrentPlan());
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var beneficiary = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA, beneficiary.annual().schemaVersion());
         assertEquals(3, beneficiary.annual().beneficiaryIraObligations().size());
@@ -776,11 +777,11 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalBeneficiaryIraRmdExecutionTest.fixture("246000");
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var accepted = controller.getAcceptedProjectionSnapshot();
         var annual = accepted.annual();
         var first = annual.beneficiaryIraObligations().getFirst();
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var input = accepted.inputsDocument();
         for (var forged : List.of(
                 new com.daviddunn.retirementplanner.domain.rmd.BeneficiaryIraRmd(first.year(), first.firstDistributionYear(),
@@ -803,14 +804,14 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional403B(
+        controller.getCurrentPlan().getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional403B(
                 "Unsupported inherited 403(b)", AccountOwnership.PRIMARY, BigDecimal.ONE));
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -841,7 +842,7 @@ class ProjectionSnapshotPersistenceTest {
                             "Original employer plan", AccountOwnership.SPOUSE, new BigDecimal("123000")));
         }
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var accepted = controller.getAcceptedProjectionSnapshot();
         var codec = new AnalysisSnapshotCodec();
         var restored = codec.decodeDocument(codec.encodeProjectionDocument(accepted).bytes(), CompleteProjectionSnapshot.class);
@@ -864,20 +865,20 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034, "246000", "123000", false);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var iraOnly = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA, iraOnly.annual().schemaVersion());
         assertNull(iraOnly.annual().spousal401kRollovers());
         controller.saveCurrentAsBaseline("Original IRA-only baseline");
 
         var changed = Spousal401kRolloverExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034);
-        var primary = plan.getHousehold().getPrimaryPerson();
+        var primary = controller.getCurrentPlan().getHousehold().getPrimaryPerson();
         primary.setBirthDate(changed.getHousehold().getPrimaryPerson().getBirthDate());
         primary.setIncomeSources(changed.getHousehold().getPrimaryPerson().getIncomeSources());
-        plan.getAccountPortfolio().replaceAccount(plan.getAccountPortfolio().getAccounts().getFirst(),
+        controller.getCurrentPlan().getAccountPortfolio().replaceAccount(controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst(),
                 changed.getAccountPortfolio().getAccounts().getFirst());
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var rollover = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA, rollover.annual().schemaVersion());
         assertTrue(rollover.provenance().contains(SpousalInheritancePlanningEvidence.SUCCESSOR_ORDINARY_POLICY));
@@ -913,7 +914,7 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = Spousal401kRolloverExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var accepted = controller.getAcceptedProjectionSnapshot();
         var annual = accepted.annual();
         var original = annual.spousal401kRollovers().getFirst();
@@ -925,7 +926,7 @@ class ProjectionSnapshotPersistenceTest {
             var altered = new RetainedProjectionSnapshot(annual.schemaVersion(), annual.accounts(), annual.years(),
                     annual.metrics(), annual.strategy(), annual.advancedSocialSecurityPathUsed(), annual.warnings(),
                     annual.arkansas(), List.of(forged));
-            var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             var provenance = SpousalInheritancePlanningEvidence.completed(selected, accepted.inputsDocument(), altered,
                     ConditionalBenefitExecutionSemantics.completed(plan, accepted.inputsDocument(), altered, PensionSelectionSemantics.PROVENANCE));
             var failure = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -941,14 +942,14 @@ class ProjectionSnapshotPersistenceTest {
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
+        controller.getCurrentPlan().getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Roth401K(
                 "Unsupported designated Roth", AccountOwnership.PRIMARY, BigDecimal.ONE));
-        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -974,7 +975,7 @@ class ProjectionSnapshotPersistenceTest {
                 selected.getEconomicAssumptions().withSpousalInheritance(null)));
         controller.newPlan(plan);
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
-                controller::getCurrentProjection);
+                () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         // Construct the pre-D2 retained artifact using the historical generic arithmetic.
         var legacyProjection = new ProjectionEngine().project(plan);
         var inputs = CompleteProjectionSnapshot.freeze(plan);
@@ -1000,7 +1001,7 @@ class ProjectionSnapshotPersistenceTest {
                 new ProjectionRoleManifest.Reference(legacy.id(), "0".repeat(64))));
         plan.setPlanningAssumptions(selected);
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var applied = controller.getAcceptedProjectionSnapshot();
         assertTrue(applied.spousalIraRmdApplied());
         assertTrue(applied.inheritancePlanningDisclosure().contains("applied to qualifying"));
@@ -1037,20 +1038,20 @@ class ProjectionSnapshotPersistenceTest {
         var controller = controller();
         var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2034, "246000", "123000", false);
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var accepted = controller.getAcceptedProjectionSnapshot();
         controller.invalidateProjection();
         try {
             Thread.currentThread().interrupt();
-            assertThrows(CancellationException.class, controller::getCurrentProjection);
+            assertThrows(CancellationException.class, () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         } finally {
             Thread.interrupted();
         }
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
-        plan.getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
+        controller.getCurrentPlan().getAccountPortfolio().addAccount(new com.daviddunn.retirementplanner.domain.financial.Traditional401K(
                 "Deceased plan", AccountOwnership.PRIMARY, new BigDecimal("10000")));
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
-                controller::getCurrentProjection);
+                () -> LegacyDetailedStateHistoryFixture.capture(controller.getCurrentPlan(), controller.getAnalysisSessionId()));
         assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
@@ -1071,12 +1072,12 @@ class ProjectionSnapshotPersistenceTest {
                     date, date, com.daviddunn.retirementplanner.domain.financial.ExpenseType.ONE_TIME));
         }
         controller.newPlan(fixture);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
         var live = controller.getAcceptedProjectionSnapshot();
         var accepted = appliedSchema == 8 ? live : retainedPriorSpousalPolicy(live, appliedSchema);
         var input = accepted.inputsDocument();
         var plan = accepted.restoreExecutionPlan();
-        var selected = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+        var selected = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var mapper = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
                 .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
                 .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)

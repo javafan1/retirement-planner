@@ -51,7 +51,7 @@ class ArkansasSocialSecurityLaunchTest {
         ready.get(15, TimeUnit.SECONDS);
     }
 
-    @Test void actualQuickLauncherRetainsArkansasSurvivorDetails(@TempDir Path folder) throws Exception {
+    @Test void historicalArkansasQuickLauncherRetainsSurvivorDetails(@TempDir Path folder) throws Exception {
         runQuickAndOptionallyExhaustive(folder, false);
     }
 
@@ -77,9 +77,8 @@ class ArkansasSocialSecurityLaunchTest {
         }
         fx(() -> controller.newPlan(plan));
         try {
-            var ticket = fx(() -> controller.beginArkansasProjection(ignored -> { }));
-            ticket.completion().toCompletableFuture().get(15, TimeUnit.SECONDS);
-            assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED, fx(() -> controller.finishControlledArkansasProjection(ticket)));
+            com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                    .openArkansas(controller, folder.resolve("accepted-arkansas.json"), plan);
             var original = fx(controller::getAcceptedProjectionSnapshot);
             var context = new SocialSecurityStrategyAnalysisRequestFactory().create(plan,
                     SocialSecurityMortalityAdjustment.standard(), SocialSecurityMortalityAdjustment.standard(), ZERO, opening, opening);

@@ -230,6 +230,12 @@ public class MainWindow {
         resultsSummaryView.setOnBreakEvenAnalysis(this::showBreakEvenAnalysis);
         resultsSummaryView.setOnBaselineDetails(this::showBaselineDetails);
         resultsSummaryView.setOnSwapProjections(this::swapCurrentAndBaseline);
+        resultsSummaryView.setBasicRecalculateAction(() -> {
+            assumptionsView.refresh(controller.getCurrentPlan());
+            resultsSummaryView.refreshProjectionActions();
+            projectionFundingNotice.setText("");
+            runControlledTaxProjection(true);
+        });
 
         rothConversionView.setTransactionalApplyHandler(this::applyRothConversionRequest);
 
@@ -414,11 +420,12 @@ public class MainWindow {
                 new MenuItem("Social Security Strategy Analyzer...");
         socialSecurityAnalyzerItem.setOnAction(event -> {
             var owner = controller.getCurrentPlan();
-            if (owner == null || planOperationActive || swappingProjections) return;
+            if (owner == null || planOperationActive || swappingProjections || controller.blocksFreshBasicAnalysis()) return;
             var identity = owner.getPlanId();
             long revision = controller.getSourcePlanRevision();
             introductionGate.openWithoutIntroduction(stage,
-                    () -> !planOperationActive && !swappingProjections && controller.getCurrentPlan() == owner
+                    () -> !planOperationActive && !swappingProjections && !controller.blocksFreshBasicAnalysis()
+                            && controller.getCurrentPlan() == owner
                             && java.util.Objects.equals(identity, owner.getPlanId()) && controller.getSourcePlanRevision() == revision,
                     finished -> {
                         try {
@@ -447,12 +454,13 @@ public class MainWindow {
         Runnable updateComparison = () -> {
             var plan = controller.getCurrentPlan();
             boolean taxesEnabled = controller.stateLocalIncomeTaxesEnabled();
-            monteCarloItem.setDisable(plan == null || !taxesEnabled);
+            boolean basicBlocked = controller.blocksFreshBasicAnalysis();
+            monteCarloItem.setDisable(plan == null || !taxesEnabled || basicBlocked);
             boolean available = com.daviddunn.retirementplanner.ui.montecarlo.MonteCarloStrategyComparisonRunService.available(plan);
             boolean sameComposition = available && plan.getHousehold().hasSpouse()
                     == plan.getBaseline().getSnapshot().getHousehold().hasSpouse();
-            comparisonItem.setDisable(!taxesEnabled || !available || !sameComposition);
-            socialSecurityAnalyzerItem.setDisable(!taxesEnabled);
+            comparisonItem.setDisable(!taxesEnabled || basicBlocked || !available || !sameComposition);
+            socialSecurityAnalyzerItem.setDisable(!taxesEnabled || basicBlocked);
             comparisonNotice.setText(taxesEnabled
                     ? com.daviddunn.retirementplanner.ui.montecarlo.MonteCarloStrategyComparisonRunService.MISSING_BASELINE
                     : "Fresh federal-only analysis is not available in this release.");
@@ -482,12 +490,13 @@ public class MainWindow {
     private void requestIntroduction(com.daviddunn.retirementplanner.application.settings.AnalyzerIntroduction entry,
             java.util.function.Consumer<Runnable> launch) {
         var owner = controller.getCurrentPlan();
-        if (owner == null) return;
+        if (owner == null || controller.blocksFreshBasicAnalysis()) return;
         var identity = owner.getPlanId();
         var baseline = owner.getBaseline();
         long revision = controller.getSourcePlanRevision();
         introductionGate.request(stage, entry, !owner.getHousehold().hasSpouse(),
-                () -> !planOperationActive && !swappingProjections && controller.getCurrentPlan() == owner
+                () -> !planOperationActive && !swappingProjections && !controller.blocksFreshBasicAnalysis()
+                        && controller.getCurrentPlan() == owner
                         && java.util.Objects.equals(identity, owner.getPlanId()) && controller.getSourcePlanRevision() == revision
                         && (entry != com.daviddunn.retirementplanner.application.settings.AnalyzerIntroduction.MONTE_CARLO_COMPARISON
                             || owner.getBaseline() == baseline && com.daviddunn.retirementplanner.ui.montecarlo.MonteCarloStrategyComparisonRunService.available(owner)
@@ -1149,13 +1158,26 @@ public class MainWindow {
     }
 
     private void runArkansasProjection() {
+        runControlledTaxProjection(false);
+    }
+
+    private void runControlledTaxProjection(boolean basic) {
         dismissArkansasProgress();
         dismissProjectionFailureWarning();
-        var feedback = new PlanOperationFeedback(stage, "Preparing Arkansas projection…");
+        ApplicationController.ControlledProjectionRun basicRun;
+        try {
+            basicRun = basic ? controller.beginBasicProjection() : null;
+        } catch (ApplicationController.BasicProjectionUnavailable refusal) {
+            projectionFundingNotice.setText(refusal.getMessage());
+            statusLabel.setText(refusal.getMessage());
+            return;
+        }
+        String name = basic ? "Basic estimated projection" : "Arkansas projection";
+        var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
         arkansasProgress = feedback;
         int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
         try {
-            var run = controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
+            var run = basic ? basicRun : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress == feedback && controller.isArkansasProjectionRunning()) {
                     var message = "Arkansas projection running… " + completed + " of " + totalYears + " years completed.";
                     statusLabel.setText(message);
@@ -1165,10 +1187,10 @@ public class MainWindow {
             Runnable cancel = () -> {
                 controller.cancelControlledProjection();
                 dismissArkansasProgress();
-                statusLabel.setText("Arkansas projection cancelled.");
+                statusLabel.setText(name + " cancelled.");
             };
-            feedback.phase("Calculating Arkansas projection…", cancel);
-            statusLabel.setText("Calculating Arkansas projection…");
+            feedback.phase("Calculating " + name + "…", cancel);
+            statusLabel.setText("Calculating " + name + "…");
             run.completion().whenComplete((ignored, failure) -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress != feedback) return;
                 dismissArkansasProgress();
@@ -1176,7 +1198,8 @@ public class MainWindow {
                 try {
                     outcome = controller.finishControlledArkansasProjection(run);
                 } catch (Exception error) {
-                    presentArkansasProjectionFailure(error, run);
+                    if (basic) presentBasicWorkerFailure(error, run);
+                    else presentArkansasProjectionFailure(error, run);
                     return;
                 }
                 switch (outcome) {
@@ -1191,8 +1214,25 @@ public class MainWindow {
             }));
         } catch (Exception error) {
             dismissArkansasProgress();
-            presentArkansasProjectionFailure(error, null);
+            if (basic) {
+                projectionFundingNotice.setText(error.getMessage());
+                statusLabel.setText(error.getMessage());
+            } else presentArkansasProjectionFailure(error, null);
         }
+    }
+
+    private void presentBasicWorkerFailure(Exception error, ApplicationController.ControlledProjectionRun run) {
+        if (ProjectionFailureMessages.isCancelled(error) || stage == null || !stage.isShowing()
+                || !controller.canPresentControlledArkansasFailure(run)) return;
+        var owner = stage;
+        statusLabel.setText("Basic estimated projection could not be completed.");
+        projectionFailureWarning = new ProjectionFailureWarning(owner,
+                "Basic Estimated Projection Unavailable",
+                "Review the plan inputs. Previous accepted results are retained.",
+                () -> stage == owner && !drainingAnalysisResults && !planOperationActive && !swappingProjections
+                        && controller.canPresentControlledArkansasFailure(run),
+                () -> firstFocusable(workspaceViews.get(selectedWorkspaceId)));
+        projectionFailureWarning.show();
     }
 
     private void presentArkansasProjectionFailure(Exception error, ApplicationController.ControlledProjectionRun run) {
@@ -1370,6 +1410,15 @@ public class MainWindow {
         var pensions = pensionsToReview(controller.getCurrentPlan());
         projectionPensionNotice.update(pensions);
 
+        if (runProjection && !restored && !preparedStartup && controller.selectsFreshBasicEstimate()) {
+            controller.invalidateProjection();
+            dismissArkansasProgress();
+            assumptionsView.refresh(controller.getCurrentPlan());
+            resultsSummaryView.refreshProjectionActions();
+            showBasicReadinessNotice();
+            return;
+        }
+
         if (runProjection && !restored && !preparedStartup
                 && controller.usesControlledArkansasProjection()
                 && controller.isCurrentPlanReadyForProjection()) {
@@ -1443,6 +1492,10 @@ public class MainWindow {
                                     ? "Review the pension classifications or select Recalculate Projection to continue."
                                     : "Complete the required plan information to run a projection."
                             : "Projection updated.");
+            if (projection == null && controller.selectsFreshBasicEstimate()
+                    && controller.getProjectionRestoration().toCompletableFuture().isDone()) {
+                showBasicReadinessNotice();
+            }
             if (restored) statusLabel.setText(controller.getProjectionSnapshotNotice());
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
         }
@@ -1453,9 +1506,15 @@ public class MainWindow {
     }
 
     private List<Pension> pensionsToReview(RetirementPlan plan) {
-        return controller.stateLocalIncomeTaxesEnabled()
+        return controller.stateLocalIncomeTaxesEnabled() && !controller.selectsFreshBasicEstimate()
                 ? AlabamaPensionPreflight.pensionsToReview(plan.getHousehold(), plan.getPlanningAssumptions())
                 : List.of();
+    }
+
+    private void showBasicReadinessNotice() {
+        var message = controller.basicProjectionReadinessNotice();
+        projectionFundingNotice.setText(message);
+        statusLabel.setText(message);
     }
 
     public void setStage(Stage stage) {
@@ -1571,6 +1630,10 @@ public class MainWindow {
                         refreshProjectionViews();
                     }
                     selectWorkspace("results-summary");
+                    if (controller.selectsFreshBasicEstimate()) {
+                        showBasicReadinessNotice();
+                        return;
+                    }
                     if (controller.isArkansasProjectionRunning()) return;
                     if (controller.getCurrentFundingFailure().isPresent()) {
                         projectionFundingNotice.setText("Plan created successfully. " + projectionFundingNotice.getText());
@@ -1692,6 +1755,11 @@ public class MainWindow {
     }
 
     private void handleProjectionFailure(Exception exception, boolean detectedPensionFailure) {
+        if (exception instanceof ApplicationController.BasicProjectionUnavailable) {
+            projectionFundingNotice.setText(exception.getMessage());
+            statusLabel.setText(exception.getMessage());
+            return;
+        }
         var arkansas = ProjectionFailureMessages.arkansasFailure(exception);
         if (arkansas.isPresent()) {
             var failure = arkansas.orElseThrow();

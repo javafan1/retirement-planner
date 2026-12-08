@@ -15,6 +15,7 @@ import com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRol
 import com.daviddunn.retirementplanner.domain.rules.*;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.tax.FederalTaxCalculation;
+import com.daviddunn.retirementplanner.domain.tax.BasicEstimatedStateTaxSettlement;
 import com.daviddunn.retirementplanner.domain.tax.state.*;
 import com.daviddunn.retirementplanner.domain.tax.state.michigan.*;
 import java.math.BigDecimal;
@@ -56,6 +57,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static final int FEDERAL_ONLY_403B_SCHEMA = 18;
     public static final int FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA = 19;
     public static final int FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA = 20;
+    public static final int BASIC_ESTIMATED_SCHEMA = 21;
 
     private static boolean isContractSuccessor(RetirementOwnershipDisposition.Treatment treatment) {
         return treatment == RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_403B_DIRECT_ROLLOVER_V1
@@ -134,12 +136,30 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public RetainedProjectionSnapshot {
         boolean roth = schemaVersion == ROTH_SUCCESSION_SCHEMA;
         boolean federalOnly = isFederalOnlySchema(schemaVersion);
-        if (!federalOnly && accounts.stream().anyMatch(account -> account.type().isSepOrSimpleIra())) {
+        boolean basicEstimated = schemaVersion == BASIC_ESTIMATED_SCHEMA;
+        if (years.stream().anyMatch(year -> (year.basicEstimate() != null) != basicEstimated)
+                || basicEstimated && (years.isEmpty() || strategy != null || metrics != null
+                        || advancedSocialSecurityPathUsed != null || arkansas != null)) {
+            throw new IllegalArgumentException("Basic estimated history requires its dedicated deterministic schema.");
+        }
+        if (basicEstimated) {
+            var first = years.getFirst().basicEstimate();
+            int expectedYear = first.context().projectionStartYear();
+            for (var year : years) {
+                var row = year.basicEstimate();
+                if (year.year() != expectedYear++ || !row.estimate().assumptions().equals(first.estimate().assumptions())
+                        || row.context().projectionStartYear() != first.context().projectionStartYear()
+                        || !row.context().generalInflation().equals(first.context().generalInflation())) {
+                    throw new IllegalArgumentException("Basic estimated history requires one frozen run context.");
+                }
+            }
+        }
+        if (!federalOnly && !basicEstimated && accounts.stream().anyMatch(account -> account.type().isSepOrSimpleIra())) {
             throw new IllegalArgumentException("SEP and SIMPLE IRA history requires a federal-only profile.");
         }
         boolean federalRothEmployer = schemaVersion == FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA;
         boolean expanded = schemaVersion == FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA;
-        if (expanded != accounts.stream().anyMatch(account -> account.type().requiresExpandedEmployerFederalProfile())) {
+        if (!basicEstimated && expanded != accounts.stream().anyMatch(account -> account.type().requiresExpandedEmployerFederalProfile())) {
             throw new IllegalArgumentException("Expanded employer account types require their federal-only schema.");
         }
         boolean contracts = schemaVersion == FEDERAL_ONLY_403B_SCHEMA || federalRothEmployer || expanded;
@@ -185,7 +205,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         boolean rolloverPolicy = schemaVersion == SPOUSAL_401K_ROLLOVER_SCHEMA || ordinary && spousal401kRollovers != null;
         boolean applied = schemaVersion == SPOUSAL_IRA_RMD_SCHEMA || rolloverPolicy || beneficiary || ordinary;
         if (schemaVersion != SCHEMA && schemaVersion != AVAILABILITY_SCHEMA && schemaVersion != ARKANSAS_SCHEMA
-                && !applied)
+                && !applied && !basicEstimated)
             throw new IllegalArgumentException("Unsupported retained-projection schema.");
         if (deathYear && (spousal401kRollovers != null || beneficiary401kObligations != null)) {
             throw new IllegalArgumentException("The death-year policy only accepts traditional IRA evidence.");
@@ -312,7 +332,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             throw new IllegalArgumentException("Applied spousal IRA RMD history requires a complete deterministic projection.");
         }
         boolean explicitAvailability = accounts.stream().anyMatch(a -> a.rothConversionAvailability() != null);
-        if (schemaVersion != ARKANSAS_SCHEMA && !applied
+        if (schemaVersion != ARKANSAS_SCHEMA && !applied && !basicEstimated
                 && (schemaVersion == AVAILABILITY_SCHEMA) != explicitAvailability)
             throw new IllegalArgumentException("Retained account availability/schema mismatch.");
         if ((schemaVersion == ARKANSAS_SCHEMA) != (arkansas != null)
@@ -343,6 +363,17 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         if (strategy != null && metrics == null) throw new IllegalArgumentException("Retained strategy metrics are required.");
         if (strategy != null) strategy.restore();
     }
+    public static RetainedProjectionSnapshot captureBasicEstimated(Projection projection) {
+        return capture(projection, null, null, null, List.of(), BASIC_ESTIMATED_SCHEMA);
+    }
+
+    public void requireBasicEstimatedAccounts(List<Account> frozenPositions) {
+        if (schemaVersion != BASIC_ESTIMATED_SCHEMA
+                || !accounts.equals(frozenPositions.stream().map(AccountData::capture).toList())) {
+            throw new IllegalArgumentException("Basic estimated history conflicts with the frozen account occurrences.");
+        }
+    }
+
     public static RetainedProjectionSnapshot capture(Projection projection) {
         return capture(projection, null, null, null, List.of(), 0);
     }
@@ -678,11 +709,26 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             if (!object.has("beneficiaryIraObligations")) object.putNull("beneficiaryIraObligations");
             if (!object.has("beneficiary401kObligations")) object.putNull("beneficiary401kObligations");
             if (!object.has("rothSuccession")) object.putNull("rothSuccession");
+            boolean basicEstimated = object.path("schemaVersion").isIntegralNumber()
+                    && object.path("schemaVersion").intValue() == BASIC_ESTIMATED_SCHEMA;
+            if (object.path("years").isArray()) {
+                for (var row : object.path("years")) {
+                    if (!(row instanceof com.fasterxml.jackson.databind.node.ObjectNode annual)
+                            || (basicEstimated ? !annual.path("basicEstimate").isObject() : annual.has("basicEstimate"))) {
+                        throw com.fasterxml.jackson.databind.JsonMappingException.from(parser,
+                                "Retained annual settlement conflicts with its schema.");
+                    }
+                    // Keep the historical wire bytes unchanged while supplying the new optional creator argument.
+                    if (!basicEstimated) annual.putNull("basicEstimate");
+                }
+            }
             var wire = context.readTreeAsValue(object, Wire.class);
             try {
-                return new RetainedProjectionSnapshot(wire.schemaVersion(), wire.accounts(), wire.years(), wire.metrics(),
+                var retained = new RetainedProjectionSnapshot(wire.schemaVersion(), wire.accounts(), wire.years(), wire.metrics(),
                         wire.strategy(), wire.advancedSocialSecurityPathUsed(), wire.warnings(), wire.arkansas(), wire.spousal401kRollovers(),
                         wire.beneficiaryIraObligations(), wire.beneficiary401kObligations(), wire.rothSuccession());
+                if (retained.schemaVersion() == BASIC_ESTIMATED_SCHEMA) retained.restoreProjection();
+                return retained;
             } catch (IllegalArgumentException invalid) {
                 throw com.fasterxml.jackson.databind.JsonMappingException.from(parser, invalid.getMessage(), invalid);
             }
@@ -1247,8 +1293,40 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             BigDecimal michiganTaxable, BigDecimal effectiveRate, State state, Medicare medicare,
             BigDecimal requestedRoth, BigDecimal roth, BigDecimal primaryRoth, BigDecimal spouseRoth,
             BigDecimal retainedBeginning, BigDecimal retainedGrowth, BigDecimal retainedEnding, HouseholdCashSettlement settlement,
+            BigDecimal heirTax, BigDecimal estate, List<Income> sources,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            BasicEstimatedStateTaxSettlement basicEstimate) {
+        public Annual(int index, int year, int primaryAge,
+            BigDecimal beginning, BigDecimal growth, BigDecimal income, HouseholdSocialSecurityResult socialSecurity,
+            BigDecimal expenses, BigDecimal cashNeed, BigDecimal withdrawal, BigDecimal rmd, BigDecimal rmdBefore,
+            BigDecimal rmdDuring, BigDecimal excessRmd, BigDecimal taxFunding, BigDecimal ending, List<Balance> balances,
+            BigDecimal agi, BigDecimal taxableSocialSecurity, BigDecimal federalTaxable, BigDecimal federalDeduction,
+            BigDecimal federalTax, BigDecimal stateTax, BigDecimal michiganRetirementIncome, BigDecimal michiganDeduction,
+            BigDecimal michiganTaxable, BigDecimal effectiveRate, State state, Medicare medicare,
+            BigDecimal requestedRoth, BigDecimal roth, BigDecimal primaryRoth, BigDecimal spouseRoth,
+            BigDecimal retainedBeginning, BigDecimal retainedGrowth, BigDecimal retainedEnding, HouseholdCashSettlement settlement,
             BigDecimal heirTax, BigDecimal estate, List<Income> sources) {
-        public Annual { balances = List.copyOf(balances); sources = List.copyOf(sources); }
+            this(index, year, primaryAge, beginning, growth, income,
+                    socialSecurity, expenses, cashNeed, withdrawal, rmd, rmdBefore,
+                    rmdDuring, excessRmd, taxFunding, ending, balances, agi,
+                    taxableSocialSecurity, federalTaxable, federalDeduction, federalTax, stateTax, michiganRetirementIncome,
+                    michiganDeduction, michiganTaxable, effectiveRate, state, medicare, requestedRoth,
+                    roth, primaryRoth, spouseRoth, retainedBeginning, retainedGrowth, retainedEnding,
+                    settlement, heirTax, estate, sources, null);
+        }
+
+        public Annual {
+            balances = List.copyOf(balances);
+            sources = List.copyOf(sources);
+            if (basicEstimate != null && (state != null || medicare == null || settlement == null
+                    || basicEstimate.context().taxYear() != year
+                    || basicEstimate.estimate().federalIncome().federalAgi().compareTo(agi) != 0
+                    || basicEstimate.estimate().federalIncome().socialSecurity().compareTo(taxableSocialSecurity) != 0
+                    || basicEstimate.estimate().estimatedTax().compareTo(stateTax) != 0
+                    || settlement.incomeTaxes().compareTo(federalTax.add(stateTax)) != 0)) {
+                throw new IllegalArgumentException("Conflicting or inconsistent Basic estimated annual settlement.");
+            }
+        }
         static Annual capture(ProjectionYear y, CaptureRegistry r) {
             return new Annual(y.getProjectionYear(), y.getCalendarYear(), y.getPrimaryPersonAge(), y.getBeginningInvestableAssets(),
                     y.getInvestmentGrowth(), y.getGuaranteedIncome(), y.getSocialSecurityResult(), y.getAnnualExpenses(), y.getCashFlowNeed(),
@@ -1260,7 +1338,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     State.capture(y.stateTaxCalculation().orElse(null), r), Medicare.capture(y.getMedicarePremiumCalculation()), y.getRequestedRothConversion(),
                     y.getRothConversion(), y.getPrimaryRothConversion(), y.spouseRothConversion().orElse(null), y.getBeginningRetainedNonQualifiedAssets(),
                     y.getRetainedNonQualifiedAssetGrowth(), y.getEndingRetainedNonQualifiedAssets(), y.getHouseholdCashSettlement(), y.getEstimatedHeirTax(),
-                    y.getAfterTaxEstateValue(), y.getIncomeSources().stream().map(i -> Income.capture(i, r)).toList());
+                    y.getAfterTaxEstateValue(), y.getIncomeSources().stream().map(i -> Income.capture(i, r)).toList(),
+                    y.basicEstimatedStateTax().orElse(null));
         }
         ProjectionYear restore(List<Account> identities, ArkansasYear arkansas, Map<String, String> versions,
                 com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership ownership,
@@ -1273,10 +1352,10 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             for (var balance : balances) {
                 if (balance.taxableSuccession() != null) succession.put(balance.account(), balance.taxableSuccession());
             }
-            if (state == null && medicare == null && arkansas == null) {
+            if (state == null && medicare == null && arkansas == null && basicEstimate == null) {
                 return new ProjectionYear(index, year, beginning, growth, income, expenses, cashNeed, withdrawal, rmd, excessRmd, ending, snapshots, primaryAge);
             }
-            if ((state == null) == (arkansas == null) || medicare == null) {
+            if ((state == null ? 0 : 1) + (arkansas == null ? 0 : 1) + (basicEstimate == null ? 0 : 1) != 1 || medicare == null) {
                 throw new IllegalArgumentException("Incomplete retained annual calculation.");
             }
             var origins = new HashMap<Integer, RetirementIncomeSourceOrigin>();
@@ -1343,7 +1422,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     rmdBefore, rmdDuring, excessRmd, retainedBeginning, retainedGrowth, retainedEnding, settlement, ending, snapshots,
                     federal, state == null ? null : state.restore(identities), medicare.restore(), taxFunding, requestedRoth, roth, primaryRoth, spouseRoth,
                     heirTax, estate, primaryAge, restoredSources, arkansasTax, rollovers, beneficiaryObligation,
-                    List.copyOf(employerObligations.values()));
+                    List.copyOf(employerObligations.values()), null, basicEstimate);
         }
 
         private void validateArkansasAccounting() {

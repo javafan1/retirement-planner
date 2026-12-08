@@ -33,6 +33,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         List<NonInvestableYear> nonInvestable, Summary summary, BreakEvenPlanSummary people) {
     public static final int VERSION = 1;
     public static final int TAXABLE_SURVIVORSHIP_VERSION = 2;
+    public static final int BASIC_ESTIMATED_VERSION = 3;
+    private static final String BASIC_POLICY = com.daviddunn.retirementplanner.domain.tax.BasicStateTaxEstimator.POLICY;
     private static final ObjectMapper JSON = new ObjectMapper(com.fasterxml.jackson.core.JsonFactory.builder()
             .streamReadConstraints(com.fasterxml.jackson.core.StreamReadConstraints.builder()
                     .maxNumberLength(4096).maxNestingDepth(80).maxStringLength(256000).build())
@@ -41,7 +43,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     public CompleteProjectionSnapshot {
-        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION) throw new IllegalArgumentException("Unsupported complete projection schema.");
+        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION && version != BASIC_ESTIMATED_VERSION)
+            throw new IllegalArgumentException("Unsupported complete projection schema.");
         Objects.requireNonNull(id); Objects.requireNonNull(owner); Objects.requireNonNull(sourcePlanId); Objects.requireNonNull(acceptedAt);
         Objects.requireNonNull(inputsDocument); Objects.requireNonNull(inputDigest); Objects.requireNonNull(provenance);
         Objects.requireNonNull(annual); Objects.requireNonNull(summary); Objects.requireNonNull(people);
@@ -50,6 +53,13 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || annual.accounts().size() > 1000 || nonInvestable.size() != annual.years().size())
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
+        if (version == BASIC_ESTIMATED_VERSION) {
+            if (!BASIC_POLICY.equals(provenance) || annual.schemaVersion() != RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA)
+                throw new IllegalArgumentException("Basic estimated complete history requires matching policy and annual schema.");
+            replayBasic(inputsDocument, inputDigest, annual, nonInvestable, summary, people);
+        } else {
+        if (annual.schemaVersion() == RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA || provenance.contains(BASIC_POLICY))
+            throw new IllegalArgumentException("Accepted Basic estimated history requires certified live projection replay.");
         boolean federalOnly = RetainedProjectionSnapshot.isFederalOnlySchema(annual.schemaVersion());
         boolean ownerAccessible = usesOwnerAccessibleSuccessors(provenance);
         if (ownerAccessible && (!ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan(restoreInputs(inputsDocument)))
@@ -124,6 +134,54 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         if (version == TAXABLE_SURVIVORSHIP_VERSION || hasTaxableSuccession(annual)) {
             validateTaxableSuccession(restoreInputs(inputsDocument), annual);
         }
+        }
+    }
+
+    public boolean basicEstimated() {
+        return version == BASIC_ESTIMATED_VERSION;
+    }
+
+    public BasicEstimatedProjectionInputs basicInputs() {
+        if (!basicEstimated()) throw new IllegalStateException("This snapshot does not use Basic estimated inputs.");
+        return BasicEstimatedProjectionInputs.restore(inputsDocument, inputDigest);
+    }
+
+    public String planDocument() {
+        return basicEstimated() ? basicInputs().planDocument() : inputsDocument;
+    }
+
+    public static CompleteProjectionSnapshot captureBasicEstimated(UUID owner, BasicEstimatedProjectionInputs inputs,
+            Projection projection, Instant acceptedAt) {
+        var plan = inputs.executionPlan();
+        var document = inputs.document();
+        return new CompleteProjectionSnapshot(BASIC_ESTIMATED_VERSION, UUID.randomUUID(), owner, owner, acceptedAt,
+                document, digest(document), BASIC_POLICY, RetainedProjectionSnapshot.captureBasicEstimated(projection),
+                basicAssets(plan, projection), basicSummary(plan, projection), BreakEvenPlanSummary.from(plan));
+    }
+
+    private static Projection replayBasic(String document, String digest, RetainedProjectionSnapshot annual,
+            List<NonInvestableYear> assets, Summary summary, BreakEvenPlanSummary people) {
+        var frozen = BasicEstimatedProjectionInputs.restore(document, digest);
+        if (!(frozen.execute() instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed))
+            throw new IllegalArgumentException("Basic estimated economic replay did not complete.");
+        var projection = completed.projection();
+        var plan = frozen.executionPlan();
+        if (!RetainedProjectionSnapshot.captureBasicEstimated(projection).equals(annual)
+                || !basicAssets(plan, projection).equals(assets) || !basicSummary(plan, projection).equals(summary)
+                || !BreakEvenPlanSummary.from(plan).equals(people))
+            throw new IllegalArgumentException("Basic estimated history differs from independent economic replay.");
+        return projection;
+    }
+
+    private static List<NonInvestableYear> basicAssets(RetirementPlan plan, Projection projection) {
+        return new NonInvestableAssetProjectionService().project(plan.getNonInvestableAssets(),
+                projection.getStartYear(), projection.getEndYear()).stream().map(NonInvestableYear::capture).toList();
+    }
+
+    private static Summary basicSummary(RetirementPlan plan, Projection projection) {
+        return Summary.capture(new ProjectionSummaryService(
+                new com.daviddunn.retirementplanner.domain.projection.statistics.ProjectionStatisticsService(),
+                new IncomeSummaryService()).summarize(plan, projection));
     }
 
     private static final String OWNER_ACCESS_KEY = "; owner-accessible-successors=";
@@ -446,10 +504,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public RetirementPlan restoreExecutionPlan() {
-        return executionPlan(restoreInputs());
+        return basicEstimated() ? basicInputs().executionPlan() : executionPlan(restoreInputs());
     }
 
-    private static RetirementPlan executionPlan(RetirementPlanSnapshot input) {
+    static RetirementPlan executionPlan(RetirementPlanSnapshot input) {
         var plan = new RetirementPlan(input.getHousehold(), input.getAccountPortfolio(), input.getPlanningAssumptions(),
                 input.getRothConversionRequest(), input.getNonInvestableAssets());
         plan.setConditionalBenefits(input.getConditionalBenefits());
@@ -596,7 +654,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
     }
     public RetirementPlanSnapshot restoreInputs() {
-        return restoreInputs(inputsDocument);
+        return restoreInputs(planDocument());
     }
 
     /**
@@ -618,7 +676,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         try { return JSON.readValue(document, RetirementPlanSnapshot.class); }
         catch (Exception failure) { throw new IllegalArgumentException("Invalid projection inputs.", failure); }
     }
-    public boolean matches(RetirementPlan plan) { return inputDigest.equals(digest(freeze(plan))); }
+    public boolean matches(RetirementPlan plan) {
+        if (!basicEstimated()) return inputDigest.equals(digest(freeze(plan)));
+        var frozen = basicInputs();
+        return frozen.planDocument().equals(freeze(plan))
+                && frozen.assumptions().equals(plan.getBasicStateTaxEstimatorAssumptions());
+    }
 
     public String rothSchedulingDisclosure() {
         boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/")
@@ -721,6 +784,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
+        if (basicEstimated()) return replayBasic(inputsDocument, inputDigest, annual, nonInvestable, summary, people);
         boolean ownerAccessible = hasOwnerAccessibleSuccessors();
         if (federalOnly()) return replayFederalOnly(executionPlan(restoreInputs(inputsDocument)), annual, provenance);
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
@@ -741,6 +805,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     /** Separate from exact configured-input identity, which still permits historical swaps. */
     public boolean calculationSemanticsCurrent() {
+        if (basicEstimated()) return true;
         if (federalOnly()) return true;
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
@@ -798,6 +863,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
     }
     public boolean matchesDeterministicInputs(RetirementPlan plan) {
+        if (basicEstimated()) return matches(plan);
         return sameDeterministicInputs(inputsDocument, freeze(plan));
     }
     public static boolean sameDeterministicInputs(String original, String current) {

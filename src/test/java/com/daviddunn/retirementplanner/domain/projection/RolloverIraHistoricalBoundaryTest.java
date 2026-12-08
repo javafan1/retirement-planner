@@ -36,7 +36,7 @@ class RolloverIraHistoricalBoundaryTest {
                     new RothConversionRequest.Scheduling(1, 2042, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
         }
 
-        var controller = new ApplicationController();
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         controller.newPlan(plan);
         assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
                 controller::getCurrentProjection);

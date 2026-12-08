@@ -87,7 +87,7 @@ class RolloverIraSpousalExecutionTest {
         rollover.setOpeningRmdAccountData(original.getOpeningRmdAccountData());
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertEquals(RetainedProjectionSnapshot.SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA, accepted.annual().schemaVersion());
         assertTrue(accepted.inheritancePlanningDisclosure().contains("rollover IRAs"));
@@ -100,7 +100,7 @@ class RolloverIraSpousalExecutionTest {
         }
         controller.saveCurrentAsBaseline("First rollover execution");
         controller.invalidateProjection();
-        controller.getCurrentProjection();
+        LegacyDetailedStateHistoryFixture.produceAndOpen(controller, folder);
         var currentId = controller.getAcceptedProjectionSnapshot().id();
         var file = folder.resolve("synthetic-rollover.json");
         controller.saveAs(file);
@@ -149,9 +149,8 @@ class RolloverIraSpousalExecutionTest {
                 RothConversionFrequency.ONE_TIME, bracketTarget ? new BigDecimal("23900") : null,
                 new RothConversionRequest.Scheduling(1, 2034, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR),
                 ownerElection ? RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA : null));
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var projection = controller.getCurrentProjection();
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var projection = historical.restoreProjection();
         money("0", projection.getYearAt(0).getRothConversion());
         var year = projection.getYearAt(1);
         money("0", year.getRequiredMinimumDistribution());
@@ -167,7 +166,7 @@ class RolloverIraSpousalExecutionTest {
             assertEquals(survivor, receipt.owner().orElseThrow());
             assertEquals(survivor, receipt.destination().orElseThrow().owner());
         }
-        money(ownerElection ? "40000" : "15000", controller.getAcceptedProjectionSnapshot()
+        money(ownerElection ? "40000" : "15000", historical
                 .restoreProjection().getYearAt(1).getRothConversion());
     }
 
@@ -182,9 +181,8 @@ class RolloverIraSpousalExecutionTest {
         var rollover = new RolloverIRA("Synthetic rollover", original.getOwnership(), original.getCurrentBalance());
         rollover.setOpeningRmdAccountData(original.getOpeningRmdAccountData());
         portfolio.addAccount(rollover);
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        var year = controller.getCurrentProjection().getYearAt(0);
+        var historical = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+        var year = historical.restoreProjection().getYearAt(0);
         money("20000", year.getRequiredMinimumDistribution());
         money("20000", year.getAdjustedGrossIncome());
         var decedentDebit = year.getIncomeSources().stream().filter(row -> row.successorRmd().isPresent())
@@ -195,7 +193,7 @@ class RolloverIraSpousalExecutionTest {
         assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, decedentDebit.owner().orElseThrow());
         money("236000", year.getEndingAccountSnapshots().getFirst().getEndingBalance());
         money("192000", year.getEndingAccountSnapshots().getLast().getEndingBalance());
-        money("20000", controller.getAcceptedProjectionSnapshot().restoreProjection().getYearAt(0)
+        money("20000", historical.restoreProjection().getYearAt(0)
                 .getRequiredMinimumDistribution());
     }
 

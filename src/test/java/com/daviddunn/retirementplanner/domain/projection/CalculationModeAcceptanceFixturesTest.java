@@ -71,15 +71,23 @@ class CalculationModeAcceptanceFixturesTest {
         var c=controller(repo,path.getParent());
         try {
             var plan=CalculationModeHistoryTest.plan();plan.setFinancialCalculationMode(mode==FinancialCalculationMode.BASIC?FinancialCalculationMode.ADVANCED:FinancialCalculationMode.BASIC);
-            c.newPlan(plan);c.getCurrentProjection();c.saveCurrentAsBaseline("Original opposite-mode baseline");
+            c.newPlan(plan);projectOriginalMode(c,path.getParent());c.saveCurrentAsBaseline("Original opposite-mode baseline");
+            plan=c.getCurrentPlan();
             plan.setFinancialCalculationMode(mode);
             if(different)plan.setConditionalBenefits(List.of(BenefitFixtures.change(plan.getConditionalBenefits().getFirst(),"grossAmount",new BigDecimal("1500"))));
-            c.markModified();c.invalidateProjection();c.getCurrentProjection();c.getBaselineProjection();
+            c.markModified();c.invalidateProjection();projectOriginalMode(c,path.getParent());c.getBaselineProjection();
             var completed=c.calculateCommonModeComparison().toCompletableFuture().get(20,TimeUnit.SECONDS);assertTrue(c.acceptCommonModeComparison(completed));
             var compared=c.compareProjections();assertEquals(mode,compared.calculationMode());
             if(different){assertEquals(0,new BigDecimal(mode==FinancialCalculationMode.BASIC?"864":"1000.80").compareTo(compared.getTotalTaxesChange()));assertEquals(0,new BigDecimal(mode==FinancialCalculationMode.BASIC?"9936":"9799.20").compareTo(compared.getAfterTaxEstateChange()));}
             assertFalse(Files.exists(path));c.saveAs(path);assertEquals(mode,repo.load(path).getFinancialCalculationMode());paths.add(path.toString());
         }finally{NonqualifiedAnnuityHistoryTest.stop(c);}
+    }
+    private static void projectOriginalMode(ApplicationController controller, Path directory) {
+        if (controller.getCurrentPlan().getFinancialCalculationMode() == FinancialCalculationMode.BASIC) {
+            LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
+        } else {
+            controller.getCurrentProjection();
+        }
     }
     static void save(JsonRetirementPlanRepository repo,RetirementPlan plan,Path path,List<String> paths) throws Exception {
         assertFalse(Files.exists(path));repo.save(plan,path);assertEquals(plan.getFinancialCalculationMode(),repo.load(path).getFinancialCalculationMode());paths.add(path.toString());

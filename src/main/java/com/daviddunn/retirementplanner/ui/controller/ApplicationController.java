@@ -93,6 +93,9 @@ public class ApplicationController {
     /** Explicit new calculation only. Saved Current/Baseline records are never overwritten. */
     public java.util.concurrent.CompletionStage<CommonModeComparison> calculateCommonModeComparison() {
         var owner = currentPlan;
+        if (blocksFreshBasicAnalysis()) {
+            throw new UnsupportedOperationException("Fresh analysis with Basic estimated state tax is not available.");
+        }
         if (!stateLocalIncomeTaxesEnabled() || getAcceptedProjectionSnapshot() != null
                 && getAcceptedProjectionSnapshot().federalOnly()) {
             throw new UnsupportedOperationException("Fresh federal-only comparison is not available in this release.");
@@ -259,6 +262,7 @@ public class ApplicationController {
     }
 
     private boolean canAssociateProjection(CompleteProjectionSnapshot projection, boolean controlledArkansas) {
+        if (projection.basicEstimated() || blocksFreshBasicAnalysis()) return false;
         return controlledArkansas
                 ? projection.arkansasHistory() && !projection.annual().arkansas().hasLifePrincipalPolicy()
                         && !projection.annual().arkansas().hasRegularTaxOnlyPolicy()
@@ -468,7 +472,7 @@ public class ApplicationController {
     }
 
     public boolean usesControlledArkansasProjection() {
-        return stateLocalIncomeTaxesEnabled() && ProjectionEngine.selectsArkansas(currentPlan);
+        return stateLocalIncomeTaxesEnabled() && !selectsFreshBasicEstimate() && ProjectionEngine.selectsArkansas(currentPlan);
     }
 
     public boolean currentProjectionTaxPolicyMatches() {
@@ -598,13 +602,13 @@ public class ApplicationController {
                         || memory != null && !memory.equals(snapshot)) throw new IllegalStateException("Projection component validation failed.");
                 if (memory != null) snapshot = memory; // Verified identical immutable data; do not retain another large DTO graph.
                 if (reference.digest().equals("0".repeat(64))) store.validatePendingProjection(snapshot);
-                if (!CompleteProjectionSnapshot.freeze(snapshot.restoreInputs()).equals(snapshot.inputsDocument()))
+                if (!CompleteProjectionSnapshot.freeze(snapshot.restoreInputs()).equals(snapshot.planDocument()))
                     throw new IllegalStateException("Original projection inputs cannot be restored exactly.");
                 verified.put(snapshot.id(), snapshot);
             }
             var originalCurrent = verified.get(manifest.current().id());
             var originalBaseline = verified.get(manifest.baseline().id());
-            if (!originalBaseline.inputsDocument().equals(CompleteProjectionSnapshot.freeze(baseline.getSnapshot())))
+            if (!originalBaseline.planDocument().equals(CompleteProjectionSnapshot.freeze(baseline.getSnapshot())))
                 throw new IllegalStateException("Original baseline inputs and results do not match.");
             // Validate original role-associated artifacts sequentially, without retaining decoded graphs.
             for (var association : manifest.associations()) {
@@ -626,7 +630,8 @@ public class ApplicationController {
             var inputs = originalBaseline.restoreInputs();
             var target = new RetirementPlan(inputs.getHousehold(), inputs.getAccountPortfolio(), inputs.getPlanningAssumptions(),
                     inputs.getRothConversionRequest(), inputs.getNonInvestableAssets(), owner.getPlanId(), inputs.getConditionalBenefits());
-            target.setBasicStateTaxEstimatorAssumptions(basicEstimator);
+            target.setBasicStateTaxEstimatorAssumptions(originalBaseline.basicEstimated()
+                    ? originalBaseline.basicInputs().assumptions() : basicEstimator);
             if (inputs.getFinancialCalculationMode() != null) target.setFinancialCalculationMode(inputs.getFinancialCalculationMode());
             target.setBaseline(new ProjectionBaseline(originalCurrent.restoreInputs(),
                     java.time.LocalDateTime.ofInstant(originalCurrent.acceptedAt(), java.time.ZoneId.systemDefault()),
@@ -1063,7 +1068,7 @@ public class ApplicationController {
             var objects = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents().load(source, manifest);
             if (manifest.baseline() != null && (selectedBaseline == null
                     || !manifest.baseline().id().equals(selectedBaseline.getProjectionSnapshotId())
-                    || !objects.get(manifest.baseline().id()).inputsDocument().equals(baselineInputs)))
+                    || !objects.get(manifest.baseline().id()).planDocument().equals(baselineInputs)))
                 throw new IllegalArgumentException("Baseline input/result association is inconsistent.");
             return new RestoredComponents(objects,
                     RestoredProjection.prepare(manifest.current() == null ? null : objects.get(manifest.current().id())),
@@ -1120,12 +1125,15 @@ public class ApplicationController {
         private final ControlledProjectionBinding binding;
         private final AtomicBoolean cancelled;
         private final CompletionStage<ControlledProjectionWork> work;
+        private final com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs basicInputs;
 
         private ControlledProjectionRun(ControlledProjectionBinding binding, AtomicBoolean cancelled,
-                CompletionStage<ControlledProjectionWork> work) {
+                CompletionStage<ControlledProjectionWork> work,
+                com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs basicInputs) {
             this.binding = binding;
             this.cancelled = cancelled;
             this.work = work;
+            this.basicInputs = basicInputs;
         }
 
         public void cancel() { cancelled.set(true); }
@@ -1164,8 +1172,111 @@ public class ApplicationController {
         var cancelled = new AtomicBoolean();
         var work = analysisResults.background(() -> calculateControlledArkansas(engine, ownerId, inputs, cancelled,
                 completedYears, diagnostic));
-        controlledRun = new ControlledProjectionRun(binding, cancelled, work);
+        controlledRun = new ControlledProjectionRun(binding, cancelled, work, null);
         return controlledRun;
+    }
+
+    public boolean selectsFreshBasicEstimate() {
+        return currentPlan != null && stateLocalIncomeTaxesEnabled()
+                && currentPlan.getFinancialCalculationMode()
+                == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC;
+    }
+
+    public boolean blocksFreshBasicAnalysis() {
+        var snapshot = getAcceptedProjectionSnapshot();
+        var baseline = currentPlan == null ? null : currentPlan.getBaseline();
+        var baselineSnapshot = baseline == null || baseline.getProjectionSnapshotId() == null ? null
+                : currentPlan.getProjectionComponents().get(baseline.getProjectionSnapshotId());
+        return selectsFreshBasicEstimate() && !restoredProjectionMode
+                || snapshot != null && snapshot.basicEstimated()
+                || baselineSnapshot != null && baselineSnapshot.basicEstimated();
+    }
+
+    public static final class BasicProjectionUnavailable extends RuntimeException {
+        private BasicProjectionUnavailable(String message) { super(message); }
+    }
+
+    private static void requireBasicAdmission(RetirementPlan plan) {
+        var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        switch (com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.readiness(
+                plan.getBasicStateTaxEstimatorAssumptions(), residence)) {
+            case UNCONFIGURED, NEEDS_REVIEW -> throw new BasicProjectionUnavailable(
+                    "Review and Apply the Basic state-tax assumptions before recalculating.");
+            case RESIDENCE_MISMATCH -> throw new BasicProjectionUnavailable(
+                    "Review and Apply Basic state-tax assumptions for the current plan residence.");
+            case ACCEPTED -> { }
+        }
+        if (plan.getHousehold().hasSpouse()) {
+            throw new BasicProjectionUnavailable("Basic estimated state tax currently supports single-person plans only.");
+        }
+        if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
+            throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support Roth conversions or bracket fill.");
+        }
+        if (!plan.getConditionalBenefits().isEmpty()) {
+            throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support conditional benefits.");
+        }
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (account.getOwnership() != com.daviddunn.retirementplanner.domain.model.AccountOwnership.PRIMARY
+                    || switch (account.getType()) {
+                        case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> false;
+                        default -> true;
+                    }) {
+                throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support account type "
+                        + account.getType() + " or its ownership.");
+            }
+        }
+    }
+
+    /** A passive description of the explicit Recalculate boundary. It never freezes inputs or starts work. */
+    public String basicProjectionReadinessNotice() {
+        if (!isCurrentPlanReadyForProjection())
+            return "Complete the required plan information before recalculating.";
+        try {
+            requireBasicAdmission(currentPlan);
+        } catch (BasicProjectionUnavailable refusal) {
+            return refusal.getMessage();
+        }
+        return "Select Recalculate Projection to start the Basic estimated projection.";
+    }
+
+    protected com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules basicRulesForNewProjection() {
+        return com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled();
+    }
+
+    public synchronized ControlledProjectionRun beginBasicProjection() {
+        cancelControlledProjection();
+        if (!selectsFreshBasicEstimate() || !isCurrentPlanReadyForProjection() || planFileBusy || swapPreparing
+                || !projectionRestoration.toCompletableFuture().isDone()) {
+            throw new BasicProjectionUnavailable("The plan is not ready for a Basic estimated projection.");
+        }
+        requireBasicAdmission(currentPlan);
+        var inputs = com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs.freeze(
+                currentPlan, basicRulesForNewProjection());
+        var owner = getAnalysisSessionId();
+        var binding = new ControlledProjectionBinding(Thread.currentThread(), currentPlan, owner,
+                projectionEpoch.incrementAndGet(), sourcePlanRevision, inputs.planDocument(), settingsService.taxPreference());
+        var cancelled = new AtomicBoolean();
+        var work = analysisResults.background(() -> {
+            var cancellation = (com.daviddunn.retirementplanner.domain.analysis.AnalysisCancellationToken) cancelled::get;
+            cancellation.throwIfCancellationRequested();
+            var outcome = executeBasicCandidate(inputs);
+            cancellation.throwIfCancellationRequested();
+            if (outcome instanceof ProjectionExecutionResult.InsufficientFunds shortfall)
+                return new ControlledProjectionWork(null, shortfall.fundingFailure());
+            var completed = (ProjectionExecutionResult.Completed) outcome;
+            var snapshot = CompleteProjectionSnapshot.captureBasicEstimated(owner, inputs, completed.projection(), java.time.Instant.now());
+            cancellation.throwIfCancellationRequested();
+            var prepared = RestoredProjection.prepare(snapshot);
+            cancellation.throwIfCancellationRequested();
+            return new ControlledProjectionWork(prepared, null);
+        });
+        controlledRun = new ControlledProjectionRun(binding, cancelled, work, inputs);
+        return controlledRun;
+    }
+
+    protected ProjectionExecutionResult executeBasicCandidate(
+            com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs inputs) {
+        return inputs.execute();
     }
 
     private static ControlledProjectionWork calculateControlledArkansas(ProjectionEngine engine, UUID owner, String inputs,
@@ -1213,6 +1324,9 @@ public class ApplicationController {
             java.util.concurrent.CompletableFuture<ControlledProjectionWork> future) {
         if (!run.binding.taxPreference().enabled() || run.cancelled.get() || planFileBusy || swapPreparing
                 || !matchesControlledBinding(run.binding)) return ControlledProjectionStatus.OBSOLETE;
+        if (run.basicInputs != null && !run.basicInputs.assumptions().equals(currentPlan.getBasicStateTaxEstimatorAssumptions())) {
+            return ControlledProjectionStatus.OBSOLETE;
+        }
         ControlledProjectionWork work;
         try {
             work = future.join();
@@ -1229,7 +1343,7 @@ public class ApplicationController {
         }
         var accepted = work.accepted();
         attachSnapshot(accepted.snapshot());
-        controlledArkansasProjectionId = accepted.snapshot().id();
+        controlledArkansasProjectionId = run.basicInputs == null ? accepted.snapshot().id() : null;
         currentFundingFailure = null;
         currentProjectionAssumptions = accepted.assumptions();
         currentDetailsContext = new com.daviddunn.retirementplanner.app.baseline.BaselineDetailsSession.Accepted(
@@ -1239,7 +1353,7 @@ public class ApplicationController {
         currentDetailsChart = accepted.chart();
         currentProjection = accepted.projection();
         restoredProjectionMode = true;
-        projectionSnapshotNotice = "Arkansas projection updated.";
+        projectionSnapshotNotice = run.basicInputs == null ? "Arkansas projection updated." : "Basic estimated projection updated.";
         return ControlledProjectionStatus.ACCEPTED;
     }
 
@@ -1253,7 +1367,8 @@ public class ApplicationController {
     /** A completed failure may wait for another modal to close before showing on its owner thread. */
     public synchronized boolean canPresentControlledArkansasFailure(ControlledProjectionRun run) {
         return Thread.currentThread() == run.binding.ownerThread() && !run.cancelled.get()
-                && !planFileBusy && !swapPreparing && matchesControlledBinding(run.binding);
+                && !planFileBusy && !swapPreparing && matchesControlledBinding(run.binding)
+                && (run.basicInputs == null || run.basicInputs.assumptions().equals(currentPlan.getBasicStateTaxEstimatorAssumptions()));
     }
 
     public synchronized void cancelControlledProjection() {
@@ -1430,7 +1545,7 @@ public class ApplicationController {
             startupPrepared = true;
         }
         openLastPlan();
-        if (!restoredProjectionMode && (!stateLocalIncomeTaxesEnabled()
+        if (!restoredProjectionMode && !selectsFreshBasicEstimate() && (!stateLocalIncomeTaxesEnabled()
                 || com.daviddunn.retirementplanner.domain.tax.state.AlabamaPensionPreflight.pensionsToReview(
                         currentPlan.getHousehold(), currentPlan.getPlanningAssumptions()).isEmpty())) {
             try {
@@ -1498,11 +1613,12 @@ public class ApplicationController {
 
         var taxPreference = settingsService.taxPreference();
         boolean federalOnly = !taxPreference.enabled();
-        if (restoredProjectionMode || !federalOnly && ProjectionEngine.selectsArkansas(currentPlan)) return currentProjection;
-
+        if (restoredProjectionMode) return currentProjection;
         if (!isCurrentPlanReadyForProjection()) {
             return null;
         }
+        if (!federalOnly && (selectsFreshBasicEstimate() || ProjectionEngine.selectsArkansas(currentPlan)))
+            return currentProjection;
 
         if (currentFundingFailure != null) {
             return null;
@@ -2222,6 +2338,13 @@ public class ApplicationController {
         insightBaselineIdentity = null;
         projectionEpoch.incrementAndGet();
         var accepted = getAcceptedProjectionSnapshot();
+        if (selectsFreshBasicEstimate() && accepted != null
+                && currentDetailsContext != null && accepted.id().equals(currentDetailsContext.runId())) {
+            restoredProjectionMode = false;
+            currentFundingFailure = null;
+            projectionSnapshotNotice = "Previous accepted projection retained. Recalculate for the current Basic inputs.";
+            return;
+        }
         if (ProjectionEngine.selectsArkansas(currentPlan) && accepted != null && accepted.arkansasHistory()
                 && currentDetailsContext != null && accepted.id().equals(currentDetailsContext.runId())) {
             currentFundingFailure = null;

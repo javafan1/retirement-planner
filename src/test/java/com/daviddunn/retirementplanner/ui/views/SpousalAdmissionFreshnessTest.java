@@ -38,7 +38,7 @@ class SpousalAdmissionFreshnessTest {
     @ParameterizedTest
     @CsvSource({"PRIMARY_DIES,SPOUSE_AS_OWNER", "PRIMARY_DIES,SPOUSE_AS_BENEFICIARY",
             "SPOUSE_DIES,SPOUSE_AS_OWNER", "SPOUSE_DIES,SPOUSE_AS_BENEFICIARY"})
-    void freshTwoIraRunUsesCertifiedTraditionalAuthority(DeathScenario death,
+    void retainedTwoIraRunUsesCertifiedTraditionalAuthority(DeathScenario death,
             SpousalInheritanceAssumption.Treatment treatment) {
         var plan = twoIras(death, treatment);
         excludeMedicareThroughHorizon(plan);
@@ -51,8 +51,8 @@ class SpousalAdmissionFreshnessTest {
         assertTrue(ProjectionEngine.requestsAppliedSpousalIraRmd(plan));
         assertFalse(ProjectionEngine.requestsRothSuccession(plan));
         assertFalse(ProjectionEngine.requestsSpousalIraDeathYear(plan));
-        run(controller, death + " " + treatment);
-        var accepted = controller.getAcceptedProjectionSnapshot();
+        var accepted = com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
+
         assertEquals(15, accepted.annual().schemaVersion());
         assertTrue(accepted.provenance().contains("FEDERAL-SPOUSAL-RETIREMENT-V1"));
         var ledger = new AccountProjectionLedger(accepted);
@@ -99,7 +99,7 @@ class SpousalAdmissionFreshnessTest {
     @CsvSource({"PRIMARY_DIES,SPOUSE_AS_OWNER", "PRIMARY_DIES,SPOUSE_AS_BENEFICIARY",
             "SPOUSE_DIES,SPOUSE_AS_OWNER", "SPOUSE_DIES,SPOUSE_AS_BENEFICIARY"})
     void deathYearFundingUsesSurvivorAfterHistoricalAllocatorRefuses(DeathScenario death,
-            SpousalInheritanceAssumption.Treatment treatment) {
+            SpousalInheritanceAssumption.Treatment treatment, @TempDir Path directory) {
         var plan = twoIras(DeathScenario.BOTH_SURVIVE, treatment);
         var deceased = death == DeathScenario.PRIMARY_DIES ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
         var survivor = deceased == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
@@ -108,17 +108,21 @@ class SpousalAdmissionFreshnessTest {
         plan.getAccountPortfolio().addAccount(survivorIra);
         var controller = new ApplicationController();
         controller.newUserPlan(plan);
-        run(controller, "before death edit");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
+        plan = controller.getCurrentPlan();
         var previous = controller.getAcceptedProjectionSnapshot();
         plan.setPlanningAssumptions(twoIras(death, treatment).getPlanningAssumptions());
         changed(controller);
         assertTrue(ProjectionEngine.requestsAppliedSpousalIraRmd(plan));
+        var edited = plan;
         var originalFailure = assertThrows(SpousalIraRmdUnavailable.class,
-                () -> new ProjectionEngine().projectSpousalSuccessorOrdinary(plan));
+                () -> new ProjectionEngine().projectSpousalSuccessorOrdinary(edited));
         assertTrue(originalFailure.getMessage().contains("lacks effective ordinary successor withdrawal authorization"));
         assertSame(previous, controller.getAcceptedProjectionSnapshot());
         assertEquals(1, previous.annual().schemaVersion());
-        run(controller, death + " " + treatment + " authorized funding");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertNotEquals(previous.id(), accepted.id());
         assertTrue(accepted.provenance().contains("FEDERAL-AUTHORIZED-SURVIVOR-FUNDING-V1"));
@@ -151,7 +155,8 @@ class SpousalAdmissionFreshnessTest {
         }
         var controller = new ApplicationController();
         controller.newUserPlan(plan);
-        run(controller, "tax funding fixed point");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
         var original = controller.getAcceptedProjectionSnapshot();
         assertEquals(mixed ? 14 : 15, original.annual().schemaVersion());
         var year = original.restoreProjection().getYearAt(0);
@@ -184,7 +189,8 @@ class SpousalAdmissionFreshnessTest {
 
         controller.saveCurrentAsBaseline("Synthetic funding baseline");
         controller.invalidateProjection();
-        run(controller, "new current before swap");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
         var current = controller.getAcceptedProjectionSnapshot();
         Path file = directory.resolve("synthetic-funding.json");
         controller.saveAs(file);
@@ -258,18 +264,20 @@ class SpousalAdmissionFreshnessTest {
     }
 
     @Test
-    void insufficientAuthorizedFundingRetainsThePriorSnapshot() {
+    void insufficientAuthorizedFundingRetainsThePriorSnapshot(@TempDir Path directory) {
         var treatment = SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
         var plan = twoIras(DeathScenario.BOTH_SURVIVE, treatment);
         var controller = new ApplicationController();
         controller.newUserPlan(plan);
-        run(controller, "before shortfall");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
+        plan = controller.getCurrentPlan();
         var prior = controller.getAcceptedProjectionSnapshot();
         plan.setPlanningAssumptions(twoIras(DeathScenario.PRIMARY_DIES, treatment).getPlanningAssumptions());
         plan.getAccountPortfolio().getAccounts(AccountOwnership.SPOUSE).getFirst().setCurrentBalance(BigDecimal.ZERO);
         changed(controller);
-        assertNull(controller.getCurrentProjection());
-        var failure = controller.getCurrentFundingFailure().orElseThrow();
+        var outcome = ProjectionEngine.forAuthorizedSurvivorFunding().projectFederalTraditionalIra(plan);
+        var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, outcome).fundingFailure();
         assertEquals(2033, failure.calendarYear());
         assertEquals(0, failure.availableAmount().signum());
         assertSame(prior, controller.getAcceptedProjectionSnapshot());
@@ -283,12 +291,14 @@ class SpousalAdmissionFreshnessTest {
     @ParameterizedTest
     @CsvSource({"PRIMARY_DIES,PRIMARY,SPOUSE", "SPOUSE_DIES,SPOUSE,PRIMARY"})
     void retainedSchemaOneSurvivesRefusalsAndConfirmedRolloverUsesFrozenOccurrences(DeathScenario death,
-            AccountOwnership deceased, AccountOwnership survivor) {
+            AccountOwnership deceased, AccountOwnership survivor, @TempDir Path directory) {
         var plan = twoIras(DeathScenario.BOTH_SURVIVE, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
         excludeMedicareThroughHorizon(plan);
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        run(controller, "no modeled death");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
+        plan = controller.getCurrentPlan();
         var legacy = controller.getAcceptedProjectionSnapshot();
         assertEquals(1, legacy.annual().schemaVersion());
         var deathPlan = twoIras(death, SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER);
@@ -321,7 +331,8 @@ class SpousalAdmissionFreshnessTest {
         assertFalse(family.getMessage().contains("123456"));
         portfolio.removeAccount(unsupported);
         changed(controller);
-        run(controller, death + " confirmed employer and zero-balance destination");
+        assertNotNull(com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .produceAndOpen(controller, directory));
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertNotEquals(legacy.id(), accepted.id());
         assertEquals(14, accepted.annual().schemaVersion());
@@ -330,8 +341,12 @@ class SpousalAdmissionFreshnessTest {
         assertEquals(0, new BigDecimal("50000").compareTo(event.amount()));
         assertEquals(0, event.sourceClosingPrincipal().signum());
         assertEquals(0, new BigDecimal("50000").compareTo(event.destinationAfterCredit()));
-        portfolio.removeAccount(destination);
-        portfolio.addAccount(new RothIRA(destination.getName(), survivor, BigDecimal.ZERO));
+        var editedPortfolio = controller.getCurrentPlan().getAccountPortfolio();
+        var restoredDestination = editedPortfolio.getAccounts().stream()
+                .filter(account -> account.getOwnership() == survivor && account.getName().equals(destination.getName()))
+                .findFirst().orElseThrow();
+        editedPortfolio.removeAccount(restoredDestination);
+        editedPortfolio.addAccount(new RothIRA(destination.getName(), survivor, BigDecimal.ZERO));
         changed(controller);
         refuse(controller, accepted, "receiving Roth IRA");
     }
@@ -363,29 +378,15 @@ class SpousalAdmissionFreshnessTest {
     }
 
     private static void assertDetachedSchema(RetirementPlan plan, int schema, String scenario) {
-        var controller = new ApplicationController();
-        var frozen = CompleteProjectionSnapshot.restoreInputs(CompleteProjectionSnapshot.freeze(plan));
-        var copy = new RetirementPlan(frozen.getHousehold(), frozen.getAccountPortfolio(),
-                frozen.getPlanningAssumptions(), frozen.getRothConversionRequest(), frozen.getNonInvestableAssets());
-        copy.setFinancialCalculationMode(frozen.getFinancialCalculationMode());
-        controller.newPlan(copy);
-        run(controller, scenario);
-        assertEquals(schema, controller.getAcceptedProjectionSnapshot().annual().schemaVersion());
-    }
-
-    private static void run(ApplicationController controller, String scenario) {
-        var before = controller.getAcceptedProjectionSnapshot();
-        assertNotNull(controller.getCurrentProjection(), () -> controller.getCurrentFundingFailure().toString());
-        var after = controller.getAcceptedProjectionSnapshot();
-        assertTrue(after.matches(controller.getCurrentPlan()));
-        System.out.printf("%s revision=%d digest=%s before=%s accepted=%s schema=%d fresh=true%n",
-                scenario, controller.getSourcePlanRevision(), after.inputDigest(), before == null ? "-" : before.id(),
-                after.id(), after.annual().schemaVersion());
+        var snapshot = com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                .capture(plan, java.util.UUID.randomUUID());
+        assertEquals(schema, snapshot.annual().schemaVersion(), scenario);
     }
 
     private static SpousalIraRmdUnavailable refuse(ApplicationController controller, CompleteProjectionSnapshot previous,
             String detail) {
-        var failure = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
+        var failure = assertThrows(SpousalIraRmdUnavailable.class, () -> ProjectionEngine.forAuthorizedSurvivorFunding()
+                .projectSpousalRothEmployerSuccession(controller.getCurrentPlan()));
         assertTrue(failure.getMessage().toLowerCase(java.util.Locale.ROOT).contains(detail.toLowerCase(java.util.Locale.ROOT)),
                 failure::getMessage);
         assertSame(previous, controller.getAcceptedProjectionSnapshot());

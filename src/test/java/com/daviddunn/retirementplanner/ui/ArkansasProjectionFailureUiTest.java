@@ -324,7 +324,10 @@ class ArkansasProjectionFailureUiTest {
         repository.save(plan, file);
         var store = new AnalysisResultStore(new JsonAnalysisSnapshotRepository(folder.resolve("analyses")));
         var controller = new ApplicationController(repository,
-                new JsonApplicationSettingsRepository(folder.resolve("settings.json")), store);
+                new JsonApplicationSettingsRepository(folder.resolve("settings.json")), store) {
+            // The legacy warning, queue and modal cases exercise the Detailed worker explicitly.
+            @Override public boolean selectsFreshBasicEstimate() { return false; }
+        };
         return fx(() -> {
             controller.open(file);
             var manager = ApplicationThemeManager.start(theme);

@@ -47,7 +47,7 @@ class ApplicationControllerTest {
     void completingBirthDatesAllowsProjectionAndNewPlanClearsIt() {
 
         ApplicationController controller =
-                new ApplicationController();
+                com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
 
         controller.getCurrentPlan()
                 .getHousehold()

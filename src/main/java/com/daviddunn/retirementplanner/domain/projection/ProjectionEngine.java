@@ -39,6 +39,11 @@ import com.daviddunn.retirementplanner.domain.tax.state.ProductionStateTaxResult
 import com.daviddunn.retirementplanner.domain.tax.state.TaxHouseholdContext;
 import com.daviddunn.retirementplanner.domain.withdrawal.*;
 import com.daviddunn.retirementplanner.persistence.GovernmentRulesRepository;
+import com.daviddunn.retirementplanner.domain.tax.BasicEstimatedTaxFundingCover;
+import com.daviddunn.retirementplanner.domain.tax.BasicStateTaxEstimator;
+import com.daviddunn.retirementplanner.domain.tax.TaxIncomeAttribution;
+import com.daviddunn.retirementplanner.domain.tax.TaxIncomeCalculator;
+import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 
 
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
@@ -276,6 +281,23 @@ public class ProjectionEngine {
     private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
             boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
             boolean ownerAccessibleSuccessors) {
+        this(taxFundingCalculator, arkansasValidation, arkansasProduction, authorizedSurvivorFunding,
+                legacyTaxableOwnership, ownerAccessibleSuccessors, null);
+    }
+
+    private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
+            boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
+            boolean ownerAccessibleSuccessors, GovernmentRules frozenRules) {
+        this(taxFundingCalculator, arkansasValidation, arkansasProduction, authorizedSurvivorFunding,
+                legacyTaxableOwnership, ownerAccessibleSuccessors, frozenRules, null);
+    }
+
+    private final BasicStateTaxEstimatorAssumptions basicEstimate;
+
+    private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
+            boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
+            boolean ownerAccessibleSuccessors, GovernmentRules frozenRules, BasicStateTaxEstimatorAssumptions basicEstimate) {
+        this.basicEstimate = basicEstimate;
         this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.legacyTaxableOwnership = legacyTaxableOwnership;
         this.arkansasValidation = arkansasValidation;
@@ -333,7 +355,9 @@ public class ProjectionEngine {
                 new RothConversionTargetBracketResolver();
 
 
-        try {
+        if (frozenRules != null) {
+            this.governmentRules = frozenRules;
+        } else try {
 
             GovernmentRulesRepository repository =
                     new GovernmentRulesRepository();
@@ -348,6 +372,54 @@ public class ProjectionEngine {
                     "Unable to load government rules.",
                     e);
         }
+    }
+
+    /** Detached federal evidence harness for the future Basic estimated policy. No state pricing is activated. */
+    public static ProjectionExecutionResult projectBasicRulesEvidence(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
+        var rules = java.util.Objects.requireNonNull(binding, "Frozen Basic government rules are required.").rules();
+        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                || plan.getHousehold().hasSpouse()
+                || plan.getPlanningAssumptions().getProjectionStartDate().getYear() < rules.getTaxYear()
+                || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
+            throw new IllegalArgumentException("Frozen Basic rules execution requires an ordinary single-person plan in the supported rule years.");
+        }
+        var engine = new ProjectionEngine(new TaxFundingCalculator().withoutStateLocalTax(), null, false, true,
+                false, false, rules);
+        var decision = engine.federalOnlyRetirementDecision(plan);
+        if (decision.status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
+            throw new IllegalArgumentException("Frozen Basic rules evidence requires an ordinary owner-only plan.");
+        }
+        SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
+        return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, null);
+    }
+
+    public static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
+        var rules = java.util.Objects.requireNonNull(binding, "Frozen Basic government rules are required.").rules();
+        var assumptions = plan.getBasicStateTaxEstimatorAssumptions();
+        var planning = plan.getPlanningAssumptions();
+        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                || BasicStateTaxEstimatorAssumptions.readiness(assumptions, planning.getStateTaxAssumptions().jurisdiction())
+                        != BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
+            throw new IllegalArgumentException("Review and Apply Basic state-tax assumptions for the plan residence.");
+        }
+        if (plan.getHousehold().hasSpouse() || !plan.getConditionalBenefits().isEmpty()
+                || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
+                || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
+                || plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                    account.getOwnership() != AccountOwnership.PRIMARY || switch (account.getType()) {
+                        case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> false;
+                        default -> true;
+                    })) {
+            throw new IllegalArgumentException("Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
+        }
+        var engine = new ProjectionEngine(new TaxFundingCalculator().withoutStateLocalTax(), null, false, true,
+                false, false, rules, assumptions);
+        SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
+        return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
+                planning.getExpectedAnnualInvestmentReturn()), true, null);
     }
 
     public Projection project(
@@ -1748,6 +1820,7 @@ public class ProjectionEngine {
         BigDecimal requestedRothConversion = rothConversion;
         ProjectedRothConversionResult rothConversionResult;
         TaxFundingResult taxFundingResult = null;
+        BasicEstimatedTaxFundingCover.Candidate basicFunding = null;
         ArkansasProjectionValidation.Execution arkansas = null;
         FilingStatus projectionFilingStatus = getProjectionFilingStatus(assumptions, projectionDate, deathView);
         if (arkansasValidation != null) {
@@ -1807,7 +1880,23 @@ public class ProjectionEngine {
             pensionResult.ifPresent(result -> supplementalIncomeSources.addAll(result.sources()));
             supplementalIncomeSources.addAll(conditionalSources);
 
-            taxFundingResult =
+            if (basicEstimate != null) {
+                var income = new TaxIncomeCalculator().calculate(household, projectionDate,
+                        totalWithdrawalBreakdown.getTaxDeferredWithdrawal(), rmdDistributedBeforeProjection,
+                        rothConversion, BigDecimal.ZERO, assumptions.getSocialSecurityColaRate(),
+                        assumptions.getDeathScenarioAssumptions(), socialSecurityResult, authoritativePensionIncome);
+                var sources = new java.util.ArrayList<>(totalWithdrawalBreakdown.getIncomeSources());
+                sources.addAll(supplementalIncomeSources);
+                income = TaxIncomeAttribution.attach(income, sources, calendarYear);
+                basicFunding = BasicEstimatedTaxFundingCover.solve(new BasicEstimatedTaxFundingCover.Request(
+                        portfolioAfterConversion, availableHouseholdCashForTaxes,
+                        assumptions.getWithdrawalAssumptions().getWithdrawalStrategyType(), income,
+                        getProjectionFilingStatus(assumptions, projectionDate, deathView), projectedGovernmentRules,
+                        basicEstimate, assumptions.getStateTaxAssumptions().jurisdiction(),
+                        new BasicStateTaxEstimator.AnnualContext(assumptions.getProjectionStartDate().getYear(),
+                                calendarYear, assumptions.getEconomicAssumptions().getGeneralInflationRate()),
+                        java.util.Set.of())).finalCandidate();
+            } else taxFundingResult =
                     taxFundingCalculator.calculate(
                             household,
                             projectionDate,
@@ -1830,13 +1919,16 @@ public class ProjectionEngine {
                             survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null);
         }
 
-        BigDecimal taxFundingWithdrawal = arkansas == null ? taxFundingResult.getAdditionalWithdrawal()
+        BigDecimal taxFundingWithdrawal = basicFunding != null ? basicFunding.debit()
+                : arkansas == null ? taxFundingResult.getAdditionalWithdrawal()
                 : arkansas.funding().spendable();
         BigDecimal totalPortfolioWithdrawal = (arkansas == null ? portfolioWithdrawal
                 : totalWithdrawalBreakdown.getTotalWithdrawal()).add(taxFundingWithdrawal);
-        FederalTaxCalculation federalTaxCalculation = arkansas == null ? taxFundingResult.getFederalTaxCalculation()
+        FederalTaxCalculation federalTaxCalculation = basicFunding != null ? basicFunding.federal()
+                : arkansas == null ? taxFundingResult.getFederalTaxCalculation()
                 : arkansas.funding().annualTaxFacts().federal();
-        ProductionStateTaxResult stateTaxCalculation = arkansas == null ? taxFundingResult.getStateTaxCalculation() : null;
+        ProductionStateTaxResult stateTaxCalculation = arkansas == null && basicFunding == null
+                ? taxFundingResult.getStateTaxCalculation() : null;
 
         int coveredIndividuals =
                 calculateCoveredMedicareParticipants(
@@ -1896,7 +1988,13 @@ public class ProjectionEngine {
 
         HouseholdCashSettlement cashSettlement;
         ProjectedPortfolio endingPortfolio;
-        if (arkansas != null) {
+        if (basicFunding != null) {
+            cashSettlement = HouseholdCashSettlement.settleMinimumSufficient(guaranteedIncome, projectedRmdCash,
+                    spendingWithdrawal, taxFundingWithdrawal, annualExpenses, medicarePremiumCalculation.totalAnnualMedicarePremium(),
+                    basicFunding.liability());
+            endingPortfolio = basicFunding.allocation().getPortfolio()
+                    .withAdditionalRetainedNonQualifiedAssets(cashSettlement.retainedHouseholdSurplus());
+        } else if (arkansas != null) {
             var settlement = com.daviddunn.retirementplanner.domain.tax.ArkansasAnnualFunding.settle(arkansas.funding());
             cashSettlement = settlement.cash();
             endingPortfolio = settlement.portfolio();
@@ -1956,7 +2054,7 @@ public class ProjectionEngine {
                         .setScale(
                                 2,
                                 RoundingMode.HALF_UP);
-        if (arkansas != null) endingAssets = endingPortfolio.getTotalBalance();
+        if (arkansas != null || basicFunding != null) endingAssets = endingPortfolio.getTotalBalance();
         Person primaryPerson =
                 household.getPrimaryPerson();
 
@@ -2020,12 +2118,14 @@ public class ProjectionEngine {
                         household.hasSpouse() ? rothConversionResult.getConversion(AccountOwnership.SPOUSE) : null,
                         estimatedHeirTax,
                         afterTaxEstateValue,
-                        primaryPersonAge, arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources(),
+                        primaryPersonAge, basicFunding != null ? basicFunding.income().getIncomeSources()
+                                : arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources(),
                         arkansas == null ? null : arkansas.disclosure(),
                         membership == null ? List.of() : membership.openingRollovers(),
                         projectedPeriodRmdResult.beneficiaryIraRmd(), openingPayment == null
                                 ? projectedPeriodRmdResult.employerBeneficiaryRmds() : openingPayment.obligations(),
-                        stateLocalTaxesDisabled() ? assumptions.getStateTaxAssumptions().jurisdiction() : null);
+                        stateLocalTaxesDisabled() && basicFunding == null ? assumptions.getStateTaxAssumptions().jurisdiction() : null,
+                        basicFunding == null ? null : basicFunding.state());
 
         return new ProjectionYearCalculation(
                 projectionYear,

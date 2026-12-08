@@ -25,10 +25,10 @@ class FederalRetirementFoundationTest {
         }
         var controller = new ApplicationController();
         controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
+        assertNotNull(LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory));
         var accepted = controller.getAcceptedProjectionSnapshot();
         assertEquals(15, accepted.annual().schemaVersion());
-        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        controller.getCurrentPlan().setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
         controller.markModified();
         controller.invalidateProjection();
         assertEquals(SpousalIraRmdUnavailable.Reason.MODE_INTEGRATION_UNAVAILABLE,
@@ -85,10 +85,7 @@ class FederalRetirementFoundationTest {
     }
 
     private static void assertReplay(RetirementPlan plan, Projection projection) throws Exception {
-        var controller = new ApplicationController();
-        controller.newPlan(plan);
-        assertNotNull(controller.getCurrentProjection());
-        var control = controller.getAcceptedProjectionSnapshot();
+        var control = LegacyDetailedStateHistoryFixture.capture(plan, java.util.UUID.randomUUID());
         var annual = RetainedProjectionSnapshot.captureFederalTraditionalIra(projection);
         var election = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
         var stamp = CompleteProjectionSnapshot.federalTraditionalIraStamp(plan);

@@ -88,11 +88,16 @@ class CalculationModeUiTest {
         assertTrue(c.getAnalysisResults().drain(java.time.Duration.ofSeconds(10)).safeToExit());c.getAnalysisResults().shutdownAfterSuccessfulDrain();
         c.getSettingsService().close();
     }
-    @Test void settingsCancelAndDurableDefaultNeverChangeExistingPlanOrRevision() throws Exception {
+    @Test void settingsCancelAndDurableDefaultNeverChangeExistingPlanOrRevision(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
         var c=controller();
         try {
             var plan=NonqualifiedAnnuityFinancialTest.fixture(true);plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
-            c.newPlan(plan);var projection=c.getCurrentProjection();long revision=c.getSourcePlanRevision();var accepted=c.getAcceptedProjectionSnapshot();
+            c.newPlan(plan);
+            var projection = com.daviddunn.retirementplanner.domain.projection.LegacyDetailedStateHistoryFixture
+                    .produceAndOpen(c, directory);
+            long revision = c.getSourcePlanRevision();
+            var accepted = c.getAcceptedProjectionSnapshot();
             var manager=fx(()->ApplicationThemeManager.start(ApplicationTheme.LIGHT));
             var dialog=fx(()->{
                 var d=new ApplicationSettingsDialog(null,c.getSettingsService(),manager);d.show();
@@ -108,7 +113,7 @@ class CalculationModeUiTest {
             });
             for(int i=0;i<300&&fx(saved::isShowing);i++)Thread.sleep(20);
             assertFalse(fx(saved::isShowing));assertEquals(FinancialCalculationMode.ADVANCED,c.getSettingsService().snapshot().getDefaultFinancialCalculationMode());
-            assertEquals(FinancialCalculationMode.BASIC,plan.getFinancialCalculationMode());assertEquals(revision,c.getSourcePlanRevision());
+            assertEquals(FinancialCalculationMode.BASIC,c.getCurrentPlan().getFinancialCalculationMode());assertEquals(revision,c.getSourcePlanRevision());
             assertSame(projection,c.peekCurrentProjection());assertEquals(accepted.id(),c.getAcceptedProjectionSnapshot().id());
             assertEquals(FinancialCalculationMode.ADVANCED,c.newPlan().getFinancialCalculationMode());
             fx(()->{manager.close();return null;});

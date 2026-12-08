@@ -108,7 +108,7 @@ class NewPlanFundingFailureTest {
     @ParameterizedTest @EnumSource(Case.class)
     void fileNewPreservesCreatedPlanAndPresentsFundingFailureWithoutModal(Case scenario) throws Exception {
         fx(() -> {
-            var window = new MainWindow();
+            var window = new MainWindow(com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller());
             ApplicationController controller = field(window, "controller");
             var previous = controller.getCurrentPlan();
             var failure = new AtomicReference<Throwable>();

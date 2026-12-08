@@ -11,11 +11,11 @@ import java.util.List;
 import java.util.Optional;
 
 /** Replaces unallocated metadata, never financial totals or tax conclusions. */
-final class TaxIncomeAttribution {
+public final class TaxIncomeAttribution {
     private TaxIncomeAttribution() {
     }
 
-    static TaxIncome attach(TaxIncome income, List<IncomeSourceAttribution> supplied, int year) {
+    public static TaxIncome attach(TaxIncome income, List<IncomeSourceAttribution> supplied, int year) {
         if (supplied.stream().anyMatch(source -> source.niit().isPresent()))
             throw new NiitUnsupportedInputException("Completed NIIT evidence cannot be reused as a trial income input.");
         var conditional = supplied.stream().filter(source -> source.conditionalBenefit().isPresent())
