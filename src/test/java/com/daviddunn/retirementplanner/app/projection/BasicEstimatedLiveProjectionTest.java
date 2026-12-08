@@ -21,6 +21,34 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class BasicEstimatedLiveProjectionTest {
     @Test
+    void zeroRateEstimateAndBothOffModesRetainDistinctPolicyEvidence() {
+        var plan = plan();
+        plan.setBasicStateTaxEstimatorAssumptions(estimator(
+                StateTaxJurisdiction.CA, "0", BasicStateTaxEstimatorAssumptions.Review.ACCEPTED));
+        var estimated = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                BasicEstimatedProjectionInputs.freeze(plan).execute()).projection().getFirstYear();
+        money("0", estimated.getStateIncomeTax());
+        assertFalse(estimated.stateLocalTaxesDisabled());
+
+        var engine = new com.daviddunn.retirementplanner.domain.projection.ProjectionEngine();
+        plan.setBasicStateTaxEstimatorAssumptions(null);
+        for (var mode : FinancialCalculationMode.values()) {
+            plan.setFinancialCalculationMode(mode);
+            for (var residence : List.of(StateTaxJurisdiction.CA, StateTaxJurisdiction.MI, StateTaxJurisdiction.AR)) {
+                plan.setPlanningAssumptions(plan.getPlanningAssumptions()
+                        .withStateTaxAssumptions(StateTaxAssumptions.simplified(residence)));
+                var off = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                        engine.projectFederalOnly(plan)).projection().getFirstYear();
+                assertTrue(off.stateLocalTaxesDisabled());
+                assertEquals(residence, off.getStateTaxJurisdiction());
+                money("0", off.getStateIncomeTax());
+                money("0", off.getAnnualMedicarePremium());
+                money("2977.2716604620800000", off.getTaxFundingWithdrawal());
+            }
+        }
+    }
+
+    @Test
     void liveAnnualEngineConservesTheTwoYearFractionalLedger() {
         var plan = plan();
         var inputs = BasicEstimatedProjectionInputs.freeze(plan);

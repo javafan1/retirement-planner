@@ -40,9 +40,6 @@ import com.daviddunn.retirementplanner.domain.tax.state.TaxHouseholdContext;
 import com.daviddunn.retirementplanner.domain.withdrawal.*;
 import com.daviddunn.retirementplanner.persistence.GovernmentRulesRepository;
 import com.daviddunn.retirementplanner.domain.tax.BasicEstimatedTaxFundingCover;
-import com.daviddunn.retirementplanner.domain.tax.BasicStateTaxEstimator;
-import com.daviddunn.retirementplanner.domain.tax.TaxIncomeAttribution;
-import com.daviddunn.retirementplanner.domain.tax.TaxIncomeCalculator;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 
 
@@ -292,12 +289,13 @@ public class ProjectionEngine {
                 legacyTaxableOwnership, ownerAccessibleSuccessors, frozenRules, null);
     }
 
-    private final BasicStateTaxEstimatorAssumptions basicEstimate;
+    private final AnnualStateTaxPolicy annualStateTaxPolicy;
 
     private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
             boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
-            boolean ownerAccessibleSuccessors, GovernmentRules frozenRules, BasicStateTaxEstimatorAssumptions basicEstimate) {
-        this.basicEstimate = basicEstimate;
+            boolean ownerAccessibleSuccessors, GovernmentRules frozenRules, AnnualStateTaxPolicy.Estimated estimatedPolicy) {
+        this.annualStateTaxPolicy = estimatedPolicy == null
+                ? AnnualStateTaxPolicy.ordinary(taxFundingCalculator) : estimatedPolicy;
         this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.legacyTaxableOwnership = legacyTaxableOwnership;
         this.arkansasValidation = arkansasValidation;
@@ -415,8 +413,9 @@ public class ProjectionEngine {
                     })) {
             throw new IllegalArgumentException("Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
+        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding);
         var engine = new ProjectionEngine(new TaxFundingCalculator().withoutStateLocalTax(), null, false, true,
-                false, false, rules, assumptions);
+                false, false, estimatedPolicy.rules().rules(), estimatedPolicy);
         SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 planning.getExpectedAnnualInvestmentReturn()), true, null);
@@ -1880,43 +1879,15 @@ public class ProjectionEngine {
             pensionResult.ifPresent(result -> supplementalIncomeSources.addAll(result.sources()));
             supplementalIncomeSources.addAll(conditionalSources);
 
-            if (basicEstimate != null) {
-                var income = new TaxIncomeCalculator().calculate(household, projectionDate,
-                        totalWithdrawalBreakdown.getTaxDeferredWithdrawal(), rmdDistributedBeforeProjection,
-                        rothConversion, BigDecimal.ZERO, assumptions.getSocialSecurityColaRate(),
-                        assumptions.getDeathScenarioAssumptions(), socialSecurityResult, authoritativePensionIncome);
-                var sources = new java.util.ArrayList<>(totalWithdrawalBreakdown.getIncomeSources());
-                sources.addAll(supplementalIncomeSources);
-                income = TaxIncomeAttribution.attach(income, sources, calendarYear);
-                basicFunding = BasicEstimatedTaxFundingCover.solve(new BasicEstimatedTaxFundingCover.Request(
-                        portfolioAfterConversion, availableHouseholdCashForTaxes,
-                        assumptions.getWithdrawalAssumptions().getWithdrawalStrategyType(), income,
-                        getProjectionFilingStatus(assumptions, projectionDate, deathView), projectedGovernmentRules,
-                        basicEstimate, assumptions.getStateTaxAssumptions().jurisdiction(),
-                        new BasicStateTaxEstimator.AnnualContext(assumptions.getProjectionStartDate().getYear(),
-                                calendarYear, assumptions.getEconomicAssumptions().getGeneralInflationRate()),
-                        java.util.Set.of())).finalCandidate();
-            } else taxFundingResult =
-                    taxFundingCalculator.calculate(
-                            household,
-                            projectionDate,
-                            portfolioAfterConversion,
-                            totalWithdrawalBreakdown,
-                            withdrawalStrategy,
-                            getProjectionFilingStatus(
-                                    assumptions,
-                                    projectionDate,
-                                    deathView),
-                            projectedGovernmentRules,
-                            rothConversion,
-                            BigDecimal.ZERO,
-                            assumptions.getSocialSecurityColaRate(),
-                            assumptions.getDeathScenarioAssumptions(),
-                            rmdDistributedBeforeProjection,
-                            socialSecurityResult,
-                            availableHouseholdCashForTaxes,
-                            authoritativePensionIncome, supplementalIncomeSources, taxContext, assumptions.getStateTaxAssumptions(),
-                            survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null);
+            var settlement = annualStateTaxPolicy.settle(new AnnualStateTaxPolicy.Inputs(
+                    household, projectionDate, assumptions,
+                    getProjectionFilingStatus(assumptions, projectionDate, deathView), projectedGovernmentRules,
+                    portfolioAfterConversion, totalWithdrawalBreakdown, withdrawalStrategy, rothConversion,
+                    rmdDistributedBeforeProjection, socialSecurityResult, availableHouseholdCashForTaxes,
+                    authoritativePensionIncome, supplementalIncomeSources, taxContext,
+                    survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null));
+            taxFundingResult = settlement.ordinary();
+            basicFunding = settlement.estimated();
         }
 
         BigDecimal taxFundingWithdrawal = basicFunding != null ? basicFunding.debit()
