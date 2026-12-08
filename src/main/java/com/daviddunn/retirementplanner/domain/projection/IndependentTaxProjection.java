@@ -11,21 +11,25 @@ import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 
 import java.util.Objects;
 
-/** Bounded deterministic execution. No controller, history or analyzer publication route. */
+/** Bounded independent tax-policy execution using the certified retirement capability. */
 public final class IndependentTaxProjection {
     private IndependentTaxProjection() { }
 
     record Result(TaxCalculationOptions options, StateTaxJurisdiction residence, ProjectionExecutionResult outcome) { }
 
-    public static ProjectionExecutionResult executeFrozenFederalNiit(RetirementPlan plan,
+    public static ProjectionExecutionResult executeFrozen(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.GovernmentRules governmentRules,
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
-        policy.requireFederalNiit();
-        if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
-            throw new UnsupportedOperationException("Independent execution requires the certified Advanced retirement capability.");
+        policy.requireSupported(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        requireCapability(plan, policy.detailedMichiganRequested());
+        var funding = new TaxFundingCalculator();
+        if (policy.detailedMichiganRequested()) {
+            if (niitRules != null) throw new IllegalArgumentException("Michigan with NIIT off cannot bind NIIT rules.");
+            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withNiitMode(NiitCalculationMode.OFF),
+                    governmentRules).projectLiveNormalWithoutSpousalTreatment(plan);
         }
-        return ProjectionEngine.forFrozenFederalNiit(new TaxFundingCalculator().withFrozenNiitRules(niitRules),
+        return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules),
                 governmentRules).projectFederalOnly(plan);
     }
 
@@ -40,7 +44,13 @@ public final class IndependentTaxProjection {
         if (!federalOnly && !detailedMichigan) {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
-        // Keep existing retirement capability gates independent of the new NIIT choice.
+        requireCapability(plan, detailedMichigan);
+        var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
+        var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
+        return new Result(options, residence, outcome);
+    }
+
+    private static void requireCapability(RetirementPlan plan, boolean detailedMichigan) {
         if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             throw new UnsupportedOperationException("Independent execution requires the existing explicit Advanced retirement profile.");
         }
@@ -48,8 +58,5 @@ public final class IndependentTaxProjection {
                 account.getType().getTaxTreatment() == TaxTreatment.TAXABLE && account.getCurrentBalance().signum() > 0)) {
             throw new UnsupportedOperationException("Independent Michigan execution does not admit unclassified brokerage balances.");
         }
-        var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
-        var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
-        return new Result(options, residence, outcome);
     }
 }

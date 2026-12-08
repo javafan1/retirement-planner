@@ -478,7 +478,7 @@ public class ApplicationController {
 
     public boolean currentProjectionTaxPolicyMatches() {
         var snapshot = getAcceptedProjectionSnapshot();
-        return snapshot != null && (snapshot.independentFederalNiit() ? snapshot.matches(currentPlan)
+        return snapshot != null && (snapshot.independentTaxPolicy() ? snapshot.matches(currentPlan)
                 : snapshot.federalOnly() != stateLocalIncomeTaxesEnabled());
     }
 
@@ -1193,8 +1193,8 @@ public class ApplicationController {
         var baselineSnapshot = baseline == null || baseline.getProjectionSnapshotId() == null ? null
                 : currentPlan.getProjectionComponents().get(baseline.getProjectionSnapshotId());
         return currentPlan != null && currentPlan.getIndependentTaxPolicy() != null
-                || baselineSnapshot != null && baselineSnapshot.independentFederalNiit()
-                || snapshot != null && snapshot.independentFederalNiit()
+                || baselineSnapshot != null && baselineSnapshot.independentTaxPolicy()
+                || snapshot != null && snapshot.independentTaxPolicy()
                 || selectsFreshBasicEstimate() && !restoredProjectionMode
                 || snapshot != null && snapshot.basicEstimated()
                 || baselineSnapshot != null && baselineSnapshot.basicEstimated();
@@ -1251,18 +1251,20 @@ public class ApplicationController {
         return com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled();
     }
 
-    synchronized ControlledProjectionRun beginIndependentFederalNiitProjection() {
+    synchronized ControlledProjectionRun beginIndependentTaxProjection() {
         if (!isCurrentPlanReadyForProjection() || currentPlan.getIndependentTaxPolicy() == null
                 || planFileBusy || swapPreparing || !projectionRestoration.toCompletableFuture().isDone()) {
-            throw new IllegalStateException("The plan is not ready for independent federal NIIT execution.");
+            throw new IllegalStateException("The plan is not ready for independent tax execution.");
         }
-        currentPlan.getIndependentTaxPolicy().requireFederalNiit();
+        var policy = currentPlan.getIndependentTaxPolicy();
+        policy.requireSupported(currentPlan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
         var document = CompleteProjectionSnapshot.freeze(currentPlan);
         var accepted = getAcceptedProjectionSnapshot();
-        var inputs = accepted != null && accepted.independentFederalNiit() && accepted.matches(currentPlan)
-                ? CompleteProjectionSnapshot.FrozenFederalNiitInputs.decode(accepted.inputsDocument())
-                : new CompleteProjectionSnapshot.FrozenFederalNiitInputs(document, basicRulesForNewProjection(),
-                        com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled());
+        var inputs = accepted != null && accepted.independentTaxPolicy() && accepted.matches(currentPlan)
+                ? CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(accepted.inputsDocument())
+                : new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(document, basicRulesForNewProjection(),
+                        policy.detailedMichiganRequested() ? null
+                                : com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled());
         cancelControlledProjection();
         var owner = getAnalysisSessionId();
         var binding = new ControlledProjectionBinding(Thread.currentThread(), currentPlan, owner,
@@ -1275,7 +1277,7 @@ public class ApplicationController {
             cancellation.throwIfCancellationRequested();
             if (outcome instanceof ProjectionExecutionResult.InsufficientFunds shortfall)
                 return new ControlledProjectionWork(null, shortfall.fundingFailure());
-            var snapshot = CompleteProjectionSnapshot.captureIndependentFederalNiit(owner, inputs,
+            var snapshot = CompleteProjectionSnapshot.captureIndependentTaxPolicy(owner, inputs,
                     (ProjectionExecutionResult.Completed) outcome, java.time.Instant.now());
             var prepared = RestoredProjection.prepare(snapshot);
             cancellation.throwIfCancellationRequested();
@@ -1386,7 +1388,7 @@ public class ApplicationController {
         }
         var accepted = work.accepted();
         attachSnapshot(accepted.snapshot());
-        controlledArkansasProjectionId = run.basicInputs == null && !accepted.snapshot().independentFederalNiit()
+        controlledArkansasProjectionId = run.basicInputs == null && !accepted.snapshot().independentTaxPolicy()
                 ? accepted.snapshot().id() : null;
         currentFundingFailure = null;
         currentProjectionAssumptions = accepted.assumptions();
@@ -1397,7 +1399,7 @@ public class ApplicationController {
         currentDetailsChart = accepted.chart();
         currentProjection = accepted.projection();
         restoredProjectionMode = true;
-        projectionSnapshotNotice = accepted.snapshot().independentFederalNiit() ? "Independent federal projection updated."
+        projectionSnapshotNotice = accepted.snapshot().independentTaxPolicy() ? "Independent tax projection updated."
                 : run.basicInputs == null ? "Arkansas projection updated." : "Basic estimated projection updated.";
         return ControlledProjectionStatus.ACCEPTED;
     }

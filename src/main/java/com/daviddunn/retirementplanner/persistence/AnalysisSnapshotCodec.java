@@ -232,12 +232,15 @@ public final class AnalysisSnapshotCodec {
                 }
                 try {
                     var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
-                            .FrozenFederalNiitInputs.decode(input.textValue());
+                            .FrozenIndependentTaxInputs.decode(input.textValue());
                     return mapper.readerFor(explicitlyAllowedType)
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class,
+                                    frozen.niitRules() == null ? com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF
+                                            : com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
                             .readValue(raw);
                 } catch (IllegalArgumentException invalid) {
-                    throw new IOException("Invalid frozen independent NIIT projection.", invalid);
+                    throw new IOException("Invalid frozen independent tax projection.", invalid);
                 }
             }
         }

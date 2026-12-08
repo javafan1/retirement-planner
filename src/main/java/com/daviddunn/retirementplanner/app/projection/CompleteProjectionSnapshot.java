@@ -37,27 +37,41 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public static final int INDEPENDENT_FEDERAL_NIIT_VERSION = 4;
     public static final String INDEPENDENT_FEDERAL_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_ON_V1";
 
-    public record FrozenFederalNiitInputs(String planDocument,
+    private static final String INDEPENDENT_MICHIGAN_POLICY = "INDEPENDENT_MICHIGAN_DETAILED_NIIT_OFF_V1";
+    private static final Set<String> CERTIFIED_MICHIGAN_RULE_DIGESTS = Set.of(
+            "ca8f1efa664ade989ad5c706ad54b340abcfb73c09348476f1d9e8244b8e0ce2",
+            "6b2ab9e9ce09ce101d84b6d9c1128c2f40d1f22ed17f46f6b2df5292560bd0af");
+
+    public record FrozenIndependentTaxInputs(String planDocument,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
-        public FrozenFederalNiitInputs {
+        public FrozenIndependentTaxInputs {
             Objects.requireNonNull(planDocument);
             Objects.requireNonNull(governmentRules);
-            Objects.requireNonNull(niitRules);
-            Objects.requireNonNull(restoreInputs(planDocument).getIndependentTaxPolicy()).requireFederalNiit();
+            var inputs = restoreInputs(planDocument);
+            var policy = Objects.requireNonNull(inputs.getIndependentTaxPolicy());
+            policy.requireSupported(inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+            if (policy.detailedMichiganRequested()) {
+                if (niitRules != null || !CERTIFIED_MICHIGAN_RULE_DIGESTS.contains(governmentRules.sha256())) {
+                    throw new IllegalArgumentException("Michigan requires certified government rules and NIIT not modeled.");
+                }
+            } else {
+                Objects.requireNonNull(niitRules, "Federal NIIT requires verified frozen rules.");
+            }
         }
 
-        public static FrozenFederalNiitInputs decode(String document) {
-            try { return JSON.readValue(document, FrozenFederalNiitInputs.class); }
+        public static FrozenIndependentTaxInputs decode(String document) {
+            try { return JSON.readValue(document, FrozenIndependentTaxInputs.class); }
             catch (java.io.IOException invalid) {
-                throw new IllegalArgumentException("Invalid independent federal projection inputs.", invalid);
+                throw new IllegalArgumentException("Invalid independent tax projection inputs.", invalid);
             }
         }
 
         public String document() {
             try { return JSON.writeValueAsString(this); }
             catch (java.io.IOException invalid) {
-                throw new IllegalArgumentException("Cannot freeze independent federal projection inputs.", invalid);
+                throw new IllegalArgumentException("Cannot freeze independent tax projection inputs.", invalid);
             }
         }
 
@@ -65,46 +79,68 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
         public com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult execute() {
             return com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection
-                    .executeFrozenFederalNiit(plan(), governmentRules.rules(), niitRules);
+                    .executeFrozen(plan(), governmentRules.rules(), niitRules);
         }
     }
 
-    public boolean independentFederalNiit() {
+    public boolean independentTaxPolicy() {
         return version == INDEPENDENT_FEDERAL_NIIT_VERSION;
     }
 
-    public static CompleteProjectionSnapshot captureIndependentFederalNiit(UUID owner, FrozenFederalNiitInputs inputs,
+    public boolean independentFederalNiit() {
+        return independentTaxPolicy() && provenance.startsWith(INDEPENDENT_FEDERAL_NIIT_POLICY + "/");
+    }
+
+    public String independentTaxDisclosure() {
+        if (!independentTaxPolicy()) return "";
+        return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
+                : "State income tax: Detailed State Calculations | Michigan | NIIT: Not Modeled";
+    }
+
+    public static CompleteProjectionSnapshot captureIndependentTaxPolicy(UUID owner, FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed, Instant acceptedAt) {
         var plan = inputs.plan();
         var projection = completed.projection();
         var document = inputs.document();
         return new CompleteProjectionSnapshot(INDEPENDENT_FEDERAL_NIIT_VERSION, UUID.randomUUID(), owner, owner,
-                acceptedAt, document, digest(document), independentProvenance(completed),
-                RetainedProjectionSnapshot.captureFederalOnly(completed), basicAssets(plan, projection),
+                acceptedAt, document, digest(document), independentProvenance(inputs, completed),
+                captureIndependentAnnual(inputs, completed), basicAssets(plan, projection),
                 basicSummary(plan, projection), BreakEvenPlanSummary.from(plan));
     }
 
-    private static String independentProvenance(
+    private static String independentProvenance(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
+        if (inputs.niitRules() == null) return INDEPENDENT_MICHIGAN_POLICY;
         var evidence = Objects.requireNonNull(completed.federalOnly());
         if (!evidence.modelsNiit()) throw new IllegalArgumentException("Independent federal evidence requires NIIT.");
         return INDEPENDENT_FEDERAL_NIIT_POLICY + "/" + evidence.executionPolicy() + "/" + evidence.retirementDecision().status();
     }
 
-    private static Projection replayIndependentFederalNiit(String document, String provenance,
+    private static RetainedProjectionSnapshot captureIndependentAnnual(FrozenIndependentTaxInputs inputs,
+            com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
+        if (inputs.niitRules() != null) return RetainedProjectionSnapshot.captureFederalOnly(completed);
+        if (completed.federalOnly() != null || completed.completedYears().stream().anyMatch(year ->
+                year.stateTaxCalculation().map(state -> state.jurisdiction() != StateTaxJurisdiction.MI).orElse(true)
+                || year.getIncomeSources().stream().anyMatch(source -> source.niit().isPresent() || source.calculationMode().isPresent()))) {
+            throw new IllegalArgumentException("Invalid Michigan independent annual evidence.");
+        }
+        return RetainedProjectionSnapshot.capture(completed.projection());
+    }
+
+    private static Projection replayIndependentTaxPolicy(String document, String provenance,
             RetainedProjectionSnapshot annual, List<NonInvestableYear> assets, Summary summary, BreakEvenPlanSummary people) {
-        var inputs = FrozenFederalNiitInputs.decode(document);
+        var inputs = FrozenIndependentTaxInputs.decode(document);
         if (!inputs.document().equals(document)
                 || !(inputs.execute() instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed)
-                || !independentProvenance(completed).equals(provenance)
-                || !RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
-            throw new IllegalArgumentException("Independent federal projection differs from frozen economic replay.");
+                || !independentProvenance(inputs, completed).equals(provenance)
+                || !captureIndependentAnnual(inputs, completed).equals(annual)) {
+            throw new IllegalArgumentException("Independent tax projection differs from frozen economic replay.");
         }
         var projection = completed.projection();
         var plan = inputs.plan();
         if (!basicAssets(plan, projection).equals(assets) || !basicSummary(plan, projection).equals(summary)
                 || !BreakEvenPlanSummary.from(plan).equals(people)) {
-            throw new IllegalArgumentException("Independent federal projection reporting differs from frozen replay.");
+            throw new IllegalArgumentException("Independent tax projection reporting differs from frozen replay.");
         }
         return projection;
     }
@@ -128,7 +164,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
         if (version == INDEPENDENT_FEDERAL_NIIT_VERSION) {
-            replayIndependentFederalNiit(inputsDocument, provenance, annual, nonInvestable, summary, people);
+            replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
         } else if (version == BASIC_ESTIMATED_VERSION) {
             if (!BASIC_POLICY.equals(provenance) || annual.schemaVersion() != RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA)
                 throw new IllegalArgumentException("Basic estimated complete history requires matching policy and annual schema.");
@@ -223,7 +259,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String planDocument() {
-        if (independentFederalNiit()) return FrozenFederalNiitInputs.decode(inputsDocument).planDocument();
+        if (independentTaxPolicy()) return FrozenIndependentTaxInputs.decode(inputsDocument).planDocument();
         return basicEstimated() ? basicInputs().planDocument() : inputsDocument;
     }
 
@@ -756,7 +792,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         catch (Exception failure) { throw new IllegalArgumentException("Invalid projection inputs.", failure); }
     }
     public boolean matches(RetirementPlan plan) {
-        if (independentFederalNiit()) return planDocument().equals(freeze(plan));
+        if (independentTaxPolicy()) return planDocument().equals(freeze(plan));
         if (!basicEstimated()) return inputDigest.equals(digest(freeze(plan)));
         var frozen = basicInputs();
         return frozen.planDocument().equals(freeze(plan))
@@ -864,7 +900,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
-        if (independentFederalNiit()) return replayIndependentFederalNiit(inputsDocument, provenance, annual, nonInvestable, summary, people);
+        if (independentTaxPolicy()) return replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
         if (basicEstimated()) return replayBasic(inputsDocument, inputDigest, annual, nonInvestable, summary, people);
         boolean ownerAccessible = hasOwnerAccessibleSuccessors();
         if (federalOnly()) return replayFederalOnly(executionPlan(restoreInputs(inputsDocument)), annual, provenance);
@@ -886,6 +922,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     /** Separate from exact configured-input identity, which still permits historical swaps. */
     public boolean calculationSemanticsCurrent() {
+        if (independentTaxPolicy()) return true;
         if (basicEstimated()) return true;
         if (federalOnly()) return true;
         String calculationProvenance = SpousalInheritancePlanningEvidence.calculationProvenance(provenance);
@@ -945,7 +982,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     public boolean matchesDeterministicInputs(RetirementPlan plan) {
         if (basicEstimated()) return matches(plan);
-        if (independentFederalNiit()) return matches(plan);
+        if (independentTaxPolicy()) return matches(plan);
         return sameDeterministicInputs(inputsDocument, freeze(plan));
     }
     public static boolean sameDeterministicInputs(String original, String current) {

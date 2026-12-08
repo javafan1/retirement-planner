@@ -19,7 +19,7 @@ import java.util.List;
 import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
-class IndependentTaxProjectionTest {
+public class IndependentTaxProjectionTest {
     private static final TaxCalculationOptions FEDERAL_NIIT =
             new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON);
     private static final TaxCalculationOptions MICHIGAN_NO_NIIT =
@@ -181,7 +181,7 @@ class IndependentTaxProjectionTest {
         return plan;
     }
 
-    private static RetirementPlan pensionPlan(boolean spendPension) {
+    public static RetirementPlan pensionPlan(boolean spendPension) {
         var date = LocalDate.of(2026, 1, 1);
         var owner = new Person("Synthetic", "Owner", LocalDate.of(1976, 1, 1));
         owner.addIncomeSource(new Pension("Generic pension", AccountOwnership.PRIMARY, date, null,

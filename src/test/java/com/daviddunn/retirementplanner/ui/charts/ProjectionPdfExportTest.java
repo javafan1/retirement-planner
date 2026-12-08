@@ -6,6 +6,9 @@ import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.model.EconomicAssumptions;
+import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
+import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.roth.*;
@@ -566,7 +569,7 @@ class ProjectionPdfExportTest {
         runIndependentNiit(controller);
         var positive = controller.getAcceptedProjectionSnapshot();
         assertFederalNiitPositive(positive);
-        var staleMethod = ApplicationController.class.getDeclaredMethod("beginIndependentFederalNiitProjection");
+        var staleMethod = ApplicationController.class.getDeclaredMethod("beginIndependentTaxProjection");
         staleMethod.setAccessible(true);
         var stale = (ApplicationController.ControlledProjectionRun) staleMethod.invoke(controller);
         controller.cancelControlledProjection();
@@ -590,7 +593,7 @@ class ProjectionPdfExportTest {
         assertEquals(policy, controller.getCurrentPlan().getIndependentTaxPolicy());
         assertEquals(positive.id(), controller.getAcceptedProjectionSnapshot().id());
         assertFederalNiitPositive(controller.getAcceptedProjectionSnapshot());
-        assertReplayWithoutInstalledNiitRules(file);
+        assertReplayWithoutInstalledRules(file, false);
         assertTamperedIndependentInputsRefused(positive);
 
         for (var expected : List.of(zero.id(), positive.id())) {
@@ -631,10 +634,249 @@ class ProjectionPdfExportTest {
         assertEquals(positive.annual(), recalculated.annual());
     }
 
+    @org.junit.jupiter.api.Test
+    void independentMichiganSurvivesProductionHistoryAndBothPdfActions(
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjectionTest.pensionPlan(true);
+        var policy = new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
+                new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
+                        com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES,
+                        com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF));
+        plan.setIndependentTaxPolicy(policy);
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        assertIndependentMichigan(accepted);
+        controller.saveCurrentAsBaseline("Michigan with NIIT off");
+        assertMichiganRuleTamperingRefused(accepted);
+        assertThrows(IllegalStateException.class, () -> plan.setFinancialCalculationMode(
+                com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC));
+
+        var originalAssumptions = plan.getPlanningAssumptions();
+        for (var state : List.of(StateTaxJurisdiction.AR, StateTaxJurisdiction.CA)) {
+            plan.setPlanningAssumptions(originalAssumptions.withStateTaxAssumptions(StateTaxAssumptions.simplified(state)));
+            var refusal = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> runIndependentNiit(controller));
+            assertInstanceOf(UnsupportedOperationException.class, refusal.getCause());
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+        }
+        plan.setPlanningAssumptions(originalAssumptions);
+        var method = ApplicationController.class.getDeclaredMethod("beginIndependentTaxProjection");
+        method.setAccessible(true);
+        var canceled = (ApplicationController.ControlledProjectionRun) method.invoke(controller);
+        controller.cancelControlledProjection();
+        assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE, controller.finishControlledArkansasProjection(canceled));
+        assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+
+        var stale = (ApplicationController.ControlledProjectionRun) method.invoke(controller);
+        stale.completion().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("10001"));
+        assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE, controller.finishControlledArkansasProjection(stale));
+        assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+
+        var growthPlan = com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjectionTest.pensionPlan(false);
+        var assumptions = growthPlan.getPlanningAssumptions();
+        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(BigDecimal.ZERO);
+        for (var expense : List.copyOf(plan.getHousehold().getExpenses())) plan.getHousehold().removeExpense(expense);
+        plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(
+                new EconomicAssumptions(new BigDecimal(".10"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)));
+        runIndependentNiit(controller);
+        var growth = controller.getAcceptedProjectionSnapshot();
+        assertF1Money("11740.75", growth.restoreProjection().getFirstYear().getEndingRetainedNonQualifiedAssets());
+        var second = growth.restoreProjection().getYearAt(1);
+        assertF1Money("1174.08", second.getRetainedNonQualifiedAssetGrowth());
+        assertF1Money("24655.58", second.getEndingRetainedNonQualifiedAssets());
+
+        var file = folder.resolve("michigan.json");
+        controller.saveAs(file);
+        controller.newPlan();
+        controller.open(file);
+        controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(policy, controller.getCurrentPlan().getIndependentTaxPolicy());
+        assertEquals(growth.id(), controller.getAcceptedProjectionSnapshot().id());
+        assertEquals(growth.annual(), controller.getAcceptedProjectionSnapshot().annual());
+        assertReplayWithoutInstalledRules(file, true);
+        for (var expected : List.of(accepted, growth, accepted)) {
+            assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS)));
+            assertEquals(expected.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertEquals(expected.inputDigest(), controller.getAcceptedProjectionSnapshot().inputDigest());
+            assertEquals(expected.annual(), controller.getAcceptedProjectionSnapshot().annual());
+            assertEquals(policy, controller.getCurrentPlan().getIndependentTaxPolicy());
+            controller.save();
+        }
+        var fork = folder.resolve("michigan-copy.json");
+        controller.saveAs(fork);
+        controller.newPlan();
+        controller.open(fork);
+        controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+        assertIndependentMichigan(controller.getAcceptedProjectionSnapshot());
+        ProjectionChartViewTest.fx(() -> {
+            var results = new ResultsSummaryView(controller);
+            results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
+            for (boolean view : List.of(true, false)) {
+                var pdf = runResultsPdf(results, folder, view);
+                assertTrue(pdf.contains("Detailed State Calculations"), pdf);
+                assertTrue(pdf.contains("Michigan"), pdf);
+                assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                assertTrue(pdf.contains(accepted.id().toString()), pdf);
+                assertTrue(pdf.contains("259.25"), pdf);
+                assertFalse(pdf.contains("Federal calculation mode"), pdf);
+                assertFalse(pdf.contains("Original mode"), pdf);
+            }
+        });
+        runIndependentNiit(controller);
+        assertIndependentMichigan(controller.getAcceptedProjectionSnapshot());
+        assertEquals(accepted.inputsDocument(), controller.getAcceptedProjectionSnapshot().inputsDocument());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    void independentMichiganSwapsWithOriginalFederalHistory(boolean independentFederal,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjectionTest.pensionPlan(true);
+        var person = plan.getHousehold().getPrimaryPerson();
+        var pension = person.getIncomeSources().getFirst();
+        person.removeIncomeSource(pension);
+        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("100000"));
+        var federal = new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
+                new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
+                        com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF,
+                        com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON));
+        if (independentFederal) plan.setIndependentTaxPolicy(federal);
+        controller.newPlan(plan);
+        if (independentFederal) runIndependentNiit(controller);
+        else assertNotNull(controller.getCurrentProjection());
+        var original = controller.getAcceptedProjectionSnapshot();
+        assertNotNull(original);
+        assertEquals(independentFederal, original.independentTaxPolicy());
+        controller.saveCurrentAsBaseline("Original federal history");
+
+        person.addIncomeSource(pension);
+        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("10000"));
+        var michigan = new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
+                new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
+                        com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES,
+                        com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF));
+        plan.setIndependentTaxPolicy(michigan);
+        controller.markModified();
+        controller.invalidateProjection();
+        runIndependentNiit(controller);
+        var current = controller.getAcceptedProjectionSnapshot();
+        assertIndependentMichigan(current);
+        if (independentFederal) {
+            assertRejectedIndependentMichiganHistory(current, original);
+            assertRejectedIndependentMichiganHistory(original, current);
+            assertMichiganAnnualTamperingRefused(current, original);
+        }
+        controller.saveAs(folder.resolve("mixed.json"));
+        for (var expected : List.of(original, current)) {
+            assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS)));
+            var restored = controller.getAcceptedProjectionSnapshot();
+            assertEquals(expected.id(), restored.id());
+            assertEquals(expected.inputDigest(), restored.inputDigest());
+            assertEquals(expected.annual(), restored.annual());
+            assertEquals(expected.restoreInputs().getIndependentTaxPolicy(),
+                    controller.getCurrentPlan().getIndependentTaxPolicy());
+            controller.save();
+        }
+    }
+
+    private static void assertMichiganRuleTamperingRefused(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot source) throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String fault : List.of("altered", "digest", "version", "residence", "mode", "corrupt")) {
+            var envelope = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(source.inputsDocument());
+            var rules = (com.fasterxml.jackson.databind.node.ObjectNode) envelope.path("governmentRules");
+            var payload = rules.path("payload").textValue();
+            switch (fault) {
+                case "altered" -> {
+                    var changed = payload.replace("0.0425", "0.0426");
+                    assertNotEquals(payload, changed);
+                    rules.put("payload", changed);
+                    rules.put("sha256", com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest(changed));
+                }
+                case "digest" -> rules.put("sha256", "0".repeat(64));
+                case "version" -> rules.put("format", "government-rules-utf8-json-v2");
+                case "residence" -> envelope.put("planDocument",
+                        envelope.path("planDocument").textValue().replace("\"MI\"", "\"AR\""));
+                case "mode" -> envelope.put("planDocument",
+                        envelope.path("planDocument").textValue().replace("\"50_STATES\"", "\"ESTIMATOR\""));
+                case "corrupt" -> envelope.put("planDocument", "{");
+            }
+            var altered = mapper.writeValueAsString(envelope);
+            assertNotEquals(source.inputsDocument(), altered);
+            assertThrows(RuntimeException.class, () -> new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
+                    source.version(), source.id(), source.owner(), source.sourcePlanId(), source.acceptedAt(),
+                    altered, com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest(altered),
+                    source.provenance(), source.annual(), source.nonInvestable(), source.summary(), source.people()), fault);
+        }
+    }
+
+    private static void assertMichiganAnnualTamperingRefused(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot michigan,
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot federal) throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        var decode = com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.class
+                .getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        decode.setAccessible(true);
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var receipts = (com.fasterxml.jackson.databind.node.ArrayNode) mapper.valueToTree(federal.annual().years().getFirst().sources());
+        var niit = java.util.stream.StreamSupport.stream(receipts.spliterator(), false)
+                .filter(receipt -> receipt.hasNonNull("niit")).findFirst().orElseThrow();
+        for (String fault : List.of("positive", "zero", "state")) {
+            var document = mapper.valueToTree(michigan);
+            var year = (com.fasterxml.jackson.databind.node.ObjectNode) document.path("annual").path("years").path(0);
+            if (fault.equals("state")) {
+                year.put("stateTax", new BigDecimal("259.26"));
+            } else {
+                var invented = niit.deepCopy();
+                if (fault.equals("positive")) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) invented.path("niit")).put("tax", new BigDecimal("218.88"));
+                }
+                ((com.fasterxml.jackson.databind.node.ArrayNode) year.path("sources")).add(invented);
+            }
+            var buffer = new java.io.ByteArrayOutputStream();
+            try (var gzip = new java.util.zip.GZIPOutputStream(buffer)) {
+                gzip.write(mapper.writeValueAsBytes(document));
+            }
+            var refusal = assertThrows(java.lang.reflect.InvocationTargetException.class, () ->
+                    decode.invoke(codec, buffer.toByteArray(), michigan.getClass()));
+            if (!fault.equals("state")) assertTrue(refusal.getCause().getMessage().contains("cannot contain NIIT evidence"),
+                    refusal.getCause()::getMessage);
+        }
+    }
+
+    private static void assertRejectedIndependentMichiganHistory(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot source,
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot contradictory) {
+        assertThrows(IllegalArgumentException.class, () -> new com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot(
+                source.version(), source.id(), source.owner(), source.sourcePlanId(), source.acceptedAt(),
+                source.inputsDocument(), source.inputDigest(), contradictory.provenance(), contradictory.annual(),
+                source.nonInvestable(), source.summary(), source.people()));
+    }
+
+    private static void assertIndependentMichigan(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot snapshot) {
+        assertEquals(4, snapshot.version());
+        assertFalse(snapshot.federalOnly());
+        var first = snapshot.restoreProjection().getFirstYear();
+        assertF1Money("12000", first.getAdjustedGrossIncome());
+        assertF1Money("6100", first.stateTaxCalculation().orElseThrow().michiganDetails().orElseThrow().taxableIncome());
+        assertF1Money("259.25", first.getStateIncomeTax());
+        assertF1Money("9740.75", first.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        assertF1Money("0", first.getFederalIncomeTax());
+        assertTrue(first.getIncomeSources().stream().noneMatch(source -> source.niit().isPresent()));
+    }
+
     private static void assertTamperedIndependentInputsRefused(
             com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot verified) throws Exception {
         var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
-                .FrozenFederalNiitInputs.decode(verified.inputsDocument());
+                .FrozenIndependentTaxInputs.decode(verified.inputsDocument());
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         for (String key : List.of("niitRules", "planDocument")) {
             var altered = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(verified.inputsDocument());
@@ -654,7 +896,7 @@ class ProjectionPdfExportTest {
         }
     }
 
-    private static void assertReplayWithoutInstalledNiitRules(Path file) throws Exception {
+    private static void assertReplayWithoutInstalledRules(Path file, boolean michigan) throws Exception {
         var urls = java.util.Arrays.stream(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))
                 .split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
                 .map(Path::of).map(Path::toUri).map(uri -> {
@@ -663,30 +905,39 @@ class ProjectionPdfExportTest {
                 }).toArray(java.net.URL[]::new);
         try (var isolated = new java.net.URLClassLoader(urls, ClassLoader.getPlatformClassLoader()) {
             @Override public java.net.URL getResource(String name) {
-                return name.equals("rules/niit-2013-v1.json") ? null : super.getResource(name);
+                return name.equals("rules/niit-2013-v1.json") || name.equals("rules/government-rules-2026.json")
+                        ? null : super.getResource(name);
             }
         }) {
-            var check = isolated.loadClass(FrozenReplayProbe.class.getName()).getMethod("replay", Path.class);
-            check.invoke(null, file);
+            var check = isolated.loadClass(FrozenReplayProbe.class.getName()).getMethod("replay", Path.class, boolean.class);
+            check.invoke(null, file, michigan);
         }
     }
 
     public static final class FrozenReplayProbe {
-        public static void replay(Path file) throws Exception {
+        public static void replay(Path file, boolean michigan) throws Exception {
             if (FrozenReplayProbe.class.getResource("/rules/niit-2013-v1.json") != null)
                 throw new AssertionError("The isolated loader must hide the installed NIIT resource.");
             var plan = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().load(file);
             var state = plan.getProjectionState();
             var snapshot = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents()
                     .read(file, state.owner(), state.current());
-            assertFederalNiitPositive(snapshot);
+            if (michigan) {
+                assertTrue(snapshot.independentTaxPolicy());
+                assertFalse(snapshot.federalOnly());
+                var year = snapshot.restoreProjection().getYearAt(1);
+                assertF1Money("24655.58", year.getEndingRetainedNonQualifiedAssets());
+                assertTrue(year.getIncomeSources().stream().noneMatch(source -> source.niit().isPresent()));
+            } else {
+                assertFederalNiitPositive(snapshot);
+            }
             assertThrows(ExceptionInInitializerError.class, () ->
                     com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxRules.rate());
         }
     }
 
     private static void runIndependentNiit(ApplicationController controller) throws Exception {
-        var method = ApplicationController.class.getDeclaredMethod("beginIndependentFederalNiitProjection");
+        var method = ApplicationController.class.getDeclaredMethod("beginIndependentTaxProjection");
         method.setAccessible(true);
         var run = (ApplicationController.ControlledProjectionRun) method.invoke(controller);
         run.completion().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);

@@ -249,8 +249,8 @@ public class ResultsSummaryView extends BorderPane {
                 name, pdfChartModel, pdfAverageTaxRate, pdfHeirValue, pdfBaselineComparison,
                 frozenInheritanceDisclosure(currentProjection), displayedSnapshot == null
                         ? "" : displayedSnapshot.taxableSurvivorshipDisclosure(),
-                displayedSnapshot != null && displayedSnapshot.independentFederalNiit()
-                        ? "State income tax: OFF | NIIT: CALCULATED | " + displayedSnapshot.provenance()
+                displayedSnapshot != null && displayedSnapshot.independentTaxPolicy()
+                        ? displayedSnapshot.independentTaxDisclosure() + " | " + displayedSnapshot.provenance()
                                 + " | Projection " + displayedSnapshot.id() + " | Source " + displayedSnapshot.sourcePlanId()
                         : "");
     }
@@ -2672,6 +2672,10 @@ public class ResultsSummaryView extends BorderPane {
             var niit = first.getIncomeSources().stream().flatMap(source -> source.niit().stream())
                     .map(result -> result.tax()).reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
             projectionRangeLabel.setText("State income tax: OFF | NIIT: CALCULATED ($" + niit.toPlainString() + ")");
+            projectionRangeLabel.setTooltip(null);
+        } else if (displayedSnapshot != null && displayedSnapshot.independentTaxPolicy()) {
+            projectionRangeLabel.setText(displayedSnapshot.independentTaxDisclosure() + " | State tax: $"
+                    + first.getStateIncomeTax().toPlainString());
             projectionRangeLabel.setTooltip(null);
         } else if (first.stateLocalTaxesDisabled()) {
             projectionRangeLabel.setText("State and local income taxes: Disabled ($0) | Residence: "

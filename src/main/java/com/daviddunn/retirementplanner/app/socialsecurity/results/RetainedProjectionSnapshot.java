@@ -1231,6 +1231,12 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         private static com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation readNiit(
                 com.fasterxml.jackson.databind.DeserializationContext context, com.fasterxml.jackson.databind.JsonNode node)
                 throws java.io.IOException {
+            if (context.getAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class)
+                    == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF) {
+                if (node.has("niit")) throw com.fasterxml.jackson.databind.JsonMappingException.from(
+                        context.getParser(), "Independent NIIT-off history cannot contain NIIT evidence.");
+                return null;
+            }
             var rules = context.getAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class);
             if (!(rules instanceof com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules frozen)) {
                 return value(context, node, "niit", com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation.class);
