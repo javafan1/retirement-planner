@@ -1457,6 +1457,9 @@ public class AssumptionsView extends VBox {
         PlanningAssumptions updated;
         List<SocialSecurityIncome> updatedSocialSecurity;
         try {
+            if (calculationModeEdited && currentPlan.getIndependentTaxPolicy() != null
+                    && currentPlan.getFinancialCalculationMode() != calculationMode.getValue())
+                throw new InputException(calculationMode, "The legacy calculation mode cannot edit an independent tax policy.");
             if (calculationModeEdited && calculationMode.getValue() == null)
                 throw new InputException(calculationMode,"Select a financial calculation mode.");
             updated = readValidated();

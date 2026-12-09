@@ -137,6 +137,29 @@ class CalculationModeUiTest {
             });
         } finally {stop(c);}
     }
+    @Test void independentPolicyRefusesLegacyModeEditingBeforeApplyingAnyDraft() throws Exception {
+        fx(() -> {
+            var plan = NonqualifiedAnnuityFinancialTest.fixture(true);
+            var assumptions = plan.getPlanningAssumptions();
+            var policy = new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
+                    new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
+                            com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR,
+                            com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF));
+            plan.setIndependentTaxPolicy(policy);
+            var view = new AssumptionsView();
+            view.load(plan);
+            @SuppressWarnings("unchecked")
+            var mode = (ComboBox<FinancialCalculationMode>) get(view, "calculationMode", ComboBox.class);
+            mode.setValue(FinancialCalculationMode.BASIC);
+            get(view, "establishCalculationMode", Button.class).fire();
+            assertFalse(view.applyChanges());
+            assertNull(plan.getFinancialCalculationMode());
+            assertSame(policy, plan.getIndependentTaxPolicy());
+            assertSame(assumptions, plan.getPlanningAssumptions());
+            return null;
+        });
+    }
+
     @Test void lightDarkSettingsAndPlanScenesAtCompactAndLargeSizes() throws Exception {
         for(var theme:ApplicationTheme.values())for(int width:new int[]{900,1180}) {
             int height=width==900?650:820;

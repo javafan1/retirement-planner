@@ -2106,7 +2106,7 @@ public class ApplicationController {
     /** User creation boundary only; load, history and generic isolated plans never consult preferences. */
     public RetirementPlan newUserPlan(RetirementPlan plan) {
         plan.initializeNewPlanRothSchedulingDraft();
-        if (plan.getFinancialCalculationMode() == null)
+        if (plan.getIndependentTaxPolicy() == null && plan.getFinancialCalculationMode() == null)
             plan.setFinancialCalculationMode(settingsService.snapshot().getDefaultFinancialCalculationMode());
         return newPlan(plan);
     }
