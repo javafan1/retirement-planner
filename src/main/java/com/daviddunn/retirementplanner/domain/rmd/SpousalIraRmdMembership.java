@@ -31,6 +31,11 @@ public final class SpousalIraRmdMembership {
     private final List<Spousal401kRollover> openingRollovers;
     private final Set<AccountReference> beneficiaryAccounts;
     private final BeneficiaryIraRmd beneficiaryObligation;
+    private final FrozenSingleLifeRmdTable beneficiaryRules;
+
+    private BigDecimal singleLifeDivisor(int age) {
+        return beneficiaryRules == null ? SingleLifeRmdTable.divisor(age) : beneficiaryRules.divisor(age);
+    }
     private final List<Beneficiary401kRmd> employerObligations;
     private final Map<AccountReference, Beneficiary401kRmd> employerObligationsBySource;
     private final Map<AccountReference, Account> employerPositions;
@@ -69,6 +74,15 @@ public final class SpousalIraRmdMembership {
             RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
             Integer firstBeneficiaryYear, Integer postRbdDeathYear, boolean originalRolloverFamily,
             boolean ownerAccessibleSuccessors) {
+        this(ownership, survivor, prior, opening, rollovers, firstBeneficiaryYear, postRbdDeathYear,
+                originalRolloverFamily, ownerAccessibleSuccessors, null);
+    }
+
+    public SpousalIraRmdMembership(AnnualRetirementOwnership ownership, AccountOwnership survivor,
+            RmdBalanceSnapshot prior, ProjectedPortfolio opening, Map<AccountReference, Spousal401kRollover> rollovers,
+            Integer firstBeneficiaryYear, Integer postRbdDeathYear, boolean originalRolloverFamily,
+            boolean ownerAccessibleSuccessors, FrozenSingleLifeRmdTable beneficiaryRules) {
+        this.beneficiaryRules = beneficiaryRules;
         this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.postRbdDeathYear = postRbdDeathYear;
         this.ownership = java.util.Objects.requireNonNull(ownership);
@@ -281,9 +295,9 @@ public final class SpousalIraRmdMembership {
 
     private BigDecimal beneficiaryDivisor() {
         try {
-            var spouseFactor = SingleLifeRmdTable.divisor(year() - ownership.birthDates().get(survivor).getYear());
+            var spouseFactor = singleLifeDivisor(year() - ownership.birthDates().get(survivor).getYear());
             if (postRbdDeathYear == null) return spouseFactor;
-            var decedentFactor = SingleLifeRmdTable.divisor(postRbdDeathYear - ownership.birthDates().get(decedent()).getYear())
+            var decedentFactor = singleLifeDivisor(postRbdDeathYear - ownership.birthDates().get(decedent()).getYear())
                     .subtract(BigDecimal.valueOf(year() - postRbdDeathYear));
             var factor = spouseFactor.max(decedentFactor);
             if (factor.compareTo(BigDecimal.ONE) <= 0) {

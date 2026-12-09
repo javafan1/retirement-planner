@@ -71,6 +71,11 @@ public final class TaxFundingCalculator {
                 Objects.requireNonNull(mode), null);
     }
 
+    public TaxFundingCalculator withFrozenLegacyNiitRules(FrozenNiitRules rules) {
+        return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
+                null, Objects.requireNonNull(rules));
+    }
+
     public TaxFundingCalculator withFrozenNiitRules(FrozenNiitRules rules) {
         return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
                 NiitCalculationMode.ON, Objects.requireNonNull(rules));

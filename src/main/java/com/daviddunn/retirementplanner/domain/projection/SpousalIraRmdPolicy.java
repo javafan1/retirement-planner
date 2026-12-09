@@ -48,6 +48,7 @@ final class SpousalIraRmdPolicy {
     private final int decedentFirstDistributionYear;
     private final boolean employerRollovers;
     private final boolean contractProfile;
+    private final com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules;
     private final boolean beneficiaryTreatment;
     private final boolean federal;
     private final boolean beneficiary401k;
@@ -195,6 +196,14 @@ final class SpousalIraRmdPolicy {
     static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
             SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession,
             boolean originalRolloverFamily, boolean employerProfile, boolean contractProfile) {
+        return federalTraditionalIra(plan, rules, election, deathYearPolicy, appliedRothSuccession,
+                originalRolloverFamily, employerProfile, contractProfile, null);
+    }
+
+    static SpousalIraRmdPolicy federalTraditionalIra(RetirementPlan plan, RmdRules rules,
+            SpousalInheritanceAssumption.Treatment election, boolean deathYearPolicy, boolean appliedRothSuccession,
+            boolean originalRolloverFamily, boolean employerProfile, boolean contractProfile,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
         boolean owner = election == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
         boolean governmentalSuccession = requestFailure(plan, AccountType.TRADITIONAL_GOVERNMENTAL_457B, election, true)
                 == SpousalInheritanceAdmission.Prerequisite.NONE;
@@ -206,7 +215,7 @@ final class SpousalIraRmdPolicy {
                 ? (owner ? Treatment.OWNER_ROLLOVER : Treatment.BENEFICIARY_401K)
                 : (owner ? Treatment.OWNER_IRA : Treatment.BENEFICIARY_IRA);
         return new SpousalIraRmdPolicy(plan, rules, treatment, true, deathYearPolicy, originalRolloverFamily,
-                employerSuccession, appliedRothSuccession, true, employerProfile || contractProfile || governmentalSuccession, contractProfile);
+                employerSuccession, appliedRothSuccession, true, employerProfile || contractProfile || governmentalSuccession, contractProfile, beneficiaryRules);
     }
 
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
@@ -219,6 +228,15 @@ final class SpousalIraRmdPolicy {
     private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
             boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
             boolean appliedRothSuccession, boolean federal, boolean simplifiedEmployer, boolean contractProfile) {
+        this(plan, rules, treatment, ordinaryEnabled, deathYearPolicy, originalRolloverFamily, combinedFamilies,
+                appliedRothSuccession, federal, simplifiedEmployer, contractProfile, null);
+    }
+
+    private SpousalIraRmdPolicy(RetirementPlan plan, RmdRules rules, Treatment treatment, boolean ordinaryEnabled,
+            boolean deathYearPolicy, boolean originalRolloverFamily, boolean combinedFamilies,
+            boolean appliedRothSuccession, boolean federal, boolean simplifiedEmployer, boolean contractProfile,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
+        this.beneficiaryRules = beneficiaryRules;
         this.federal = federal;
         this.contractProfile = contractProfile;
         this.combinedFamilies = combinedFamilies;
@@ -558,7 +576,7 @@ final class SpousalIraRmdPolicy {
                         && (!federalRothSuccession || ownership.accounts().values().stream().anyMatch(disposition ->
                                 disposition.status() == RetirementOwnershipDisposition.Status.ELIGIBLE_SPOUSAL_BENEFICIARY))
                         ? Math.max(death.getYear() + 1, decedentFirstDistributionYear) : null,
-                deathYearPolicy && postRbd ? death.getYear() : null, originalRolloverFamily, ownerAccessibleSuccessors);
+                deathYearPolicy && postRbd ? death.getYear() : null, originalRolloverFamily, ownerAccessibleSuccessors, beneficiaryRules);
     }
 
     com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership ownership(int year) {

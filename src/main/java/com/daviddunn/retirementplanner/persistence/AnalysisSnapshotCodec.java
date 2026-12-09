@@ -222,8 +222,27 @@ public final class AnalysisSnapshotCodec {
         var raw = readDocument(compressed);
         if (explicitlyAllowedType == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class) {
             var root = exactTrees.readTree(raw);
-            if (root.path("version").isIntegralNumber() && root.path("version").intValue() ==
-                    com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.INDEPENDENT_FEDERAL_NIIT_VERSION) {
+            int version = root.path("version").isIntegralNumber() ? root.path("version").intValue() : 0;
+            if (version == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.FROZEN_ADVANCED_IRA_VERSION) {
+                var input = root.path("inputsDocument");
+                var digest = root.path("inputDigest");
+                if (!input.isTextual() || !digest.isTextual()
+                        || !com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest(input.textValue()).equals(digest.textValue())) {
+                    throw new IOException("Frozen federal IRA projection input digest mismatch.");
+                }
+                try {
+                    var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
+                            .FrozenAdvancedIraInputs.decode(input.textValue());
+                    return mapper.readerFor(explicitlyAllowedType)
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class,
+                                    com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
+                            .readValue(raw);
+                } catch (IllegalArgumentException invalid) {
+                    throw new IOException("Invalid frozen federal IRA projection.", invalid);
+                }
+            }
+            if (version == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.INDEPENDENT_FEDERAL_NIIT_VERSION) {
                 var input = root.path("inputsDocument");
                 var digest = root.path("inputDigest");
                 if (!input.isTextual() || !digest.isTextual() ||

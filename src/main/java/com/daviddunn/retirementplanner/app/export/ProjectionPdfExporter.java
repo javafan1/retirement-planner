@@ -201,7 +201,9 @@ public class ProjectionPdfExporter {
                             + " (original owner: " + account.getOwnership() + ")", GRAY);
                 }
             }
-            writeRetirementSuccessionReceipts(projection);
+            writeRetirementSuccessionReceipts(projection, firstYear.stateLocalTaxesDisabled()
+                    && plan.getFinancialCalculationMode()
+                            == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
             if (!report.independentTaxDisclosure().isEmpty()) {
                 writeSectionHeading("INDEPENDENT TAX POLICY", BLUE);
                 writeKeyValue("Accepted source", report.independentTaxDisclosure(), GRAY);
@@ -245,7 +247,7 @@ public class ProjectionPdfExporter {
         }
     }
 
-    private void writeRetirementSuccessionReceipts(Projection projection) throws IOException {
+    private void writeRetirementSuccessionReceipts(Projection projection, boolean advancedFederalOnly) throws IOException {
         var deathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1;
         var iraDeathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1;
         var treatments = projection.getYears().stream().flatMap(year -> year.getIncomeSources().stream())
@@ -254,7 +256,7 @@ public class ProjectionPdfExporter {
         for (var year : projection.getYears()) {
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
-                if (account == null || (!combinedDeathYear
+                if (account == null || (!advancedFederalOnly && !combinedDeathYear
                         && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
                         && !account.type().isSepOrSimpleIra()
                         && !account.type().requiresExpandedEmployerFederalProfile()

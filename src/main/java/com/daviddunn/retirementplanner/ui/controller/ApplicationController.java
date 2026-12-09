@@ -1708,7 +1708,13 @@ public class ApplicationController {
             boolean ownerAccessible = (federalOnly || appliedSpousal || originalRolloverFamily || combinedFamilies || rothSuccession)
                     && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan);
             if (ownerAccessible) engine = engine.withOwnerAccessibleSuccessors();
-            var outcome = federalOnly ? engine.projectFederalOnly(executionPlan)
+            var frozenIra = federalOnly
+                    && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+                    && engine.federalOnlyRetirementDecision(executionPlan).status()
+                        == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                    ? CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument) : null;
+            var outcome = frozenIra != null ? frozenIra.execute()
+                    : federalOnly ? engine.projectFederalOnly(executionPlan)
                     : federalTraditionalIra ? engine.projectFederalTraditionalIra(executionPlan)
                     : rothSuccession ? engine.projectSpousalRothEmployerSuccession(executionPlan)
                     : combinedFamilies ? engine.projectCombinedSpousalFamilies(executionPlan)
@@ -1739,7 +1745,9 @@ public class ApplicationController {
                         : deathYearIra ? RetainedProjectionSnapshot.captureSpousalIraDeathYear(projection)
                         : appliedSpousal ? RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(projection)
                         : RetainedProjectionSnapshot.capture(projection);
-                complete = new CompleteProjectionSnapshot(CompleteProjectionSnapshot.TAXABLE_SURVIVORSHIP_VERSION, java.util.UUID.randomUUID(), ownerIdentity, ownerIdentity, java.time.Instant.now(),
+                complete = frozenIra != null
+                        ? CompleteProjectionSnapshot.captureFrozenAdvancedIra(ownerIdentity, frozenIra, done, java.time.Instant.now())
+                        : new CompleteProjectionSnapshot(CompleteProjectionSnapshot.TAXABLE_SURVIVORSHIP_VERSION, java.util.UUID.randomUUID(), ownerIdentity, ownerIdentity, java.time.Instant.now(),
                         inputDocument, CompleteProjectionSnapshot.digest(inputDocument),
                         (federalOnly ? CompleteProjectionSnapshot.federalOnlyStamp(executionPlan, done)
                         : com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence.completed(

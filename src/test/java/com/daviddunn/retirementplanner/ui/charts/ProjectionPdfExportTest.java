@@ -1155,6 +1155,183 @@ class ProjectionPdfExportTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "true,true,false,1960", "true,false,false,1960", "false,true,false,1960", "false,false,false,1960",
+            "true,true,true,1960", "false,false,true,1960", "true,true,false,1975", "false,false,true,1975"})
+    void advancedIraSuccessionSurvivesProductionHistory(boolean primaryDies, boolean beneficiary, boolean rollover,
+            int decedentBirth,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.domain.projection.SpousalIraDeathYearExecutionTest
+                .opening(primaryDies, beneficiary, 2040, "808000", "246000", decedentBirth, 1965);
+        if (rollover) {
+            var portfolio = plan.getAccountPortfolio();
+            var original = portfolio.getAccounts().getFirst();
+            var replacement = new com.daviddunn.retirementplanner.domain.financial.RolloverIRA(
+                    original.getName(), original.getOwnership(), original.getCurrentBalance());
+            replacement.setOpeningRmdAccountData(original.getOpeningRmdAccountData());
+            portfolio.removeAccount(original);
+            portfolio.addAccount(replacement);
+        }
+        var basic = assertInstanceOf(com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed.class,
+                new com.daviddunn.retirementplanner.domain.projection.ProjectionEngine().projectFederalOnly(plan)).projection();
+        plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+        controller.newPlan(plan);
+        assertNotNull(controller.getCurrentProjection());
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        assertTrue(accepted.frozenAdvancedIra());
+        var replay = accepted.restoreProjection();
+        for (int index = 0; index < 2; index++) {
+            var control = basic.getYearAt(index);
+            var row = replay.getYearAt(index);
+            assertF1Money(control.getRequiredMinimumDistribution().toPlainString(), row.getRequiredMinimumDistribution());
+            assertF1Money(control.getFederalIncomeTax().toPlainString(), row.getFederalIncomeTax());
+            assertF1Money(control.getEndingInvestableAssets().toPlainString(), row.getEndingInvestableAssets());
+            assertF1Money("0", row.getStateIncomeTax());
+            var niit = row.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                    .findFirst().orElseThrow();
+            assertF1Money("0", niit.tax());
+            assertF1Money("0", niit.taxableAnnuities().add(niit.taxableInterest()));
+            assertF1Money(index == 0 ? "250000" : "200000", niit.threshold());
+            assertF1Money(control.getAdjustedGrossIncome().toPlainString(), niit.magi());
+            assertF1Money("2434.80", row.getAnnualMedicarePremium());
+        }
+        if (decedentBirth == 1960) {
+            assertF1Money("50000", replay.getFirstYear().getRequiredMinimumDistribution());
+            assertF1Money("1780", replay.getFirstYear().getFederalIncomeTax());
+            assertF1Money(beneficiary ? "64425.90" : "42362.87", replay.getYearAt(1).getRequiredMinimumDistribution());
+            var receipt = replay.getFirstYear().getIncomeSources().stream()
+                    .filter(source -> source.successorRmd().isPresent()).findFirst().orElseThrow();
+            assertF1Money("40000", receipt.grossAmount());
+            assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, receipt.owner().orElseThrow());
+            assertEquals(rollover ? com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
+                    : com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_IRA,
+                    receipt.account().orElseThrow().type());
+        }
+        controller.saveCurrentAsBaseline("Original Advanced succession");
+        controller.invalidateProjection();
+        assertNotNull(controller.getCurrentProjection());
+        var current = controller.getAcceptedProjectionSnapshot();
+        assertNotEquals(accepted.id(), current.id());
+        var file = folder.resolve("advanced-ira.json");
+        controller.saveAs(file);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        controller.newPlan();
+        controller.open(file);
+        controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(current.id(), controller.getAcceptedProjectionSnapshot().id());
+        assertEquals(current.annual(), controller.getAcceptedProjectionSnapshot().annual());
+        for (var expected : List.of(accepted, current)) {
+            assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS)));
+            assertEquals(expected.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertEquals(expected.inputsDocument(), controller.getAcceptedProjectionSnapshot().inputsDocument());
+            assertEquals(expected.annual(), controller.getAcceptedProjectionSnapshot().annual());
+            controller.save();
+        }
+        var copy = folder.resolve("advanced-ira-copy.json");
+        controller.saveAs(copy);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        controller.newPlan();
+        controller.open(copy);
+        controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(current.id(), controller.getAcceptedProjectionSnapshot().id());
+        assertEquals(current.sourcePlanId(), controller.getAcceptedProjectionSnapshot().sourcePlanId());
+        if (primaryDies && beneficiary && decedentBirth == 1960 && !rollover) {
+            assertFrozenIraIgnoresInstalledRules(copy, current.id(), null, null, null);
+            var modifiedNiit = folder.resolve("modified-niit.json");
+            var modifiedOrdinary = folder.resolve("modified-government.json");
+            var modifiedBeneficiary = folder.resolve("modified-beneficiary.txt");
+            java.nio.file.Files.writeString(modifiedNiit, ruleText("/rules/niit-2013-v1.json").replace("0.038", "0.047"));
+            java.nio.file.Files.writeString(modifiedOrdinary,
+                    ruleText("/rules/government-rules-2026.json").replace("32200", "32500"));
+            assertFrozenIraTamperingRefused(current);
+            java.nio.file.Files.writeString(modifiedBeneficiary, "# replaced");
+            assertFrozenIraIgnoresInstalledRules(copy, current.id(), modifiedNiit.toUri().toURL(),
+                    modifiedOrdinary.toUri().toURL(), modifiedBeneficiary.toUri().toURL());
+        }
+        ProjectionChartViewTest.fx(() -> {
+            var summary = new ResultsSummaryView(controller);
+            summary.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
+            var viewed = runResultsPdf(summary, folder, true);
+            assertEquals(viewed, runResultsPdf(summary, folder, false));
+            assertTrue(viewed.contains(current.id().toString()), viewed);
+            assertTrue(viewed.contains("Federal NIIT $0.00"), viewed);
+            assertTrue(viewed.contains("Federal calculation mode Advanced"), viewed);
+        });
+    }
+
+    private static String ruleText(String resource) throws java.io.IOException {
+        try (var stream = ProjectionPdfExportTest.class.getResourceAsStream(resource)) {
+            return new String(java.util.Objects.requireNonNull(stream).readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void assertFrozenIraTamperingRefused(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot source) throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        decode.setAccessible(true);
+        for (String fault : List.of("policy", "niitRules", "governmentRules", "beneficiaryRules", "digest", "missing", "annual", "niit", "mode")) {
+            com.fasterxml.jackson.databind.node.ObjectNode root = mapper.valueToTree(source);
+            var envelope = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(source.inputsDocument());
+            switch (fault) {
+                case "policy" -> envelope.put("policy", "UNKNOWN");
+                case "niitRules", "governmentRules", "beneficiaryRules" -> {
+                    var rules = (com.fasterxml.jackson.databind.node.ObjectNode) envelope.path(fault);
+                    rules.put("payload", rules.path("payload").textValue() + " ");
+                }
+                case "missing" -> envelope.remove("niitRules");
+                case "mode" -> envelope.put("planDocument", envelope.path("planDocument").textValue().replace("\"ADVANCED\"", "\"BASIC\""));
+                case "annual" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").path("years").path(0))
+                        .put("stateTax", BigDecimal.ONE);
+                case "niit" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").findValue("niit"))
+                        .put("tax", BigDecimal.ONE);
+                case "digest" -> root.put("inputDigest", "0".repeat(64));
+            }
+            if (!List.of("annual", "niit", "digest").contains(fault)) {
+                String document = mapper.writeValueAsString(envelope);
+                assertNotEquals(source.inputsDocument(), document, fault);
+                root.put("inputsDocument", document);
+                root.put("inputDigest", com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest(document));
+            }
+            var buffer = new java.io.ByteArrayOutputStream();
+            try (var gzip = new java.util.zip.GZIPOutputStream(buffer)) {
+                gzip.write(mapper.writeValueAsBytes(root));
+            }
+            var refusal = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                    () -> decode.invoke(codec, buffer.toByteArray(), source.getClass()), fault);
+            assertInstanceOf(java.io.IOException.class, refusal.getCause(), fault);
+        }
+    }
+
+    private static void assertFrozenIraIgnoresInstalledRules(Path file, java.util.UUID id,
+            java.net.URL niit, java.net.URL government, java.net.URL beneficiary) throws Exception {
+        var urls = java.util.Arrays.stream(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))
+                .split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
+                .map(Path::of).map(Path::toUri).map(uri -> {
+                    try { return uri.toURL(); }
+                    catch (java.net.MalformedURLException invalid) { throw new AssertionError(invalid); }
+                }).toArray(java.net.URL[]::new);
+        try (var isolated = new java.net.URLClassLoader(urls, ClassLoader.getPlatformClassLoader()) {
+            @Override public java.net.URL getResource(String name) {
+                return switch (name) {
+                    case "rules/niit-2013-v1.json" -> niit;
+                    case "rules/government-rules-2026.json" -> government;
+                    case "rules/rmd-single-life-v1.txt" -> beneficiary;
+                    default -> super.getResource(name);
+                };
+            }
+        }) {
+            isolated.loadClass(FrozenReplayProbe.class.getName()).getMethod("replayAdvancedIra", Path.class, java.util.UUID.class)
+                    .invoke(null, file, id);
+        }
+    }
+
     private static void assertReplayWithoutInstalledRules(Path file, boolean michigan) throws Exception {
         var urls = java.util.Arrays.stream(System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"))
                 .split(java.util.regex.Pattern.quote(java.io.File.pathSeparator)))
@@ -1174,6 +1351,21 @@ class ProjectionPdfExportTest {
     }
 
     public static final class FrozenReplayProbe {
+        public static void replayAdvancedIra(Path file, java.util.UUID id) throws Exception {
+            var plan = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().load(file);
+            var state = plan.getProjectionState();
+            var snapshot = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents()
+                    .read(file, state.owner(), state.current());
+            assertTrue(snapshot.frozenAdvancedIra());
+            assertEquals(id, snapshot.id());
+            var replay = snapshot.restoreProjection();
+            assertF1Money("1780", replay.getFirstYear().getFederalIncomeTax());
+            assertF1Money("64425.90", replay.getYearAt(1).getRequiredMinimumDistribution());
+            assertF1Money("0", replay.getYearAt(1).getIncomeSources().stream()
+                    .flatMap(source -> source.niit().stream()).findFirst().orElseThrow().tax());
+        }
+
+
         public static void replay(Path file, boolean michigan) throws Exception {
             if (FrozenReplayProbe.class.getResource("/rules/niit-2013-v1.json") != null)
                 throw new AssertionError("The isolated loader must hide the installed NIIT resource.");

@@ -30,6 +30,42 @@ public final class FederalRetirementIntegration {
     static void requireFederalOnlySuccession(RetirementPlan plan, FederalRetirementDecision decision) {
         decision.requireSupported();
         requireBasicMode(plan, decision);
+        requireFederalSuccessionSources(plan, decision);
+    }
+
+    static void requireFrozenAdvancedIraSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
+        decision.requireSupported();
+        requireFederalSuccessionSources(plan, decision);
+        com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
+        boolean originalIraSuccession = false;
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            switch (account.getType()) {
+                case TRADITIONAL_IRA, ROLLOVER_IRA -> {
+                    originalIraSuccession |= SpousalInheritanceAdmission.hasFinancialExposure(account)
+                            && deaths.deathDate(account.getOwnership())
+                                    .filter(date -> date.getYear() == decision.year()).isPresent();
+                }
+                case ROTH_IRA -> {
+                    if (SpousalInheritanceAdmission.hasFinancialExposure(account)
+                            && !deaths.isAlive(account.getOwnership(), decision.year())) {
+                        throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                                "Advanced federal IRA succession does not admit a deceased spouse's Roth IRA.");
+                    }
+                }
+                case CHECKING, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> { }
+                default -> throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                        "Advanced federal IRA succession does not support " + account.getType() + ".");
+            }
+        }
+        if (!originalIraSuccession) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    "Advanced federal IRA succession requires an original deceased spouse Traditional or Rollover IRA.");
+        }
+    }
+
+    private static void requireFederalSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
         var request = plan.getRothConversionRequest();
         if (!plan.getConditionalBenefits().isEmpty()) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,

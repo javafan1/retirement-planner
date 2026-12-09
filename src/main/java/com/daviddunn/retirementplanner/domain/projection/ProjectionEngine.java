@@ -635,12 +635,29 @@ public class ProjectionEngine {
         return new ProjectionEngine(new TaxFundingCalculator(), null, false, authorizedSurvivorFunding, true);
     }
 
+    public static ProjectionExecutionResult projectFrozenAdvancedIra(RetirementPlan plan, GovernmentRules rules,
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
+        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+                || plan.getIndependentTaxPolicy() != null) {
+            throw new IllegalArgumentException("Frozen federal IRA execution requires legacy Advanced inputs.");
+        }
+        var engine = new ProjectionEngine(new TaxFundingCalculator().withFrozenLegacyNiitRules(niitRules),
+                null, false, false, false, needsOwnerAccessibleSuccessorPolicy(plan), java.util.Objects.requireNonNull(rules));
+        return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules));
+    }
+
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
+        return projectFederalOnly(plan, null);
+    }
+
+    private ProjectionExecutionResult projectFederalOnly(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
         var decision = federalOnlyRetirementDecision(plan);
         var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true,
                 legacyTaxableOwnership, ownerAccessibleSuccessors,
-                taxFundingCalculator.explicitNiitMode().isPresent() ? governmentRules : null);
+                beneficiaryRules != null || taxFundingCalculator.explicitNiitMode().isPresent() ? governmentRules : null);
         SpousalIraRmdPolicy retirement = null;
         RothEmployerSuccession roth = null;
         boolean mixedIras = false;
@@ -652,7 +669,11 @@ public class ProjectionEngine {
                         "Version-1 Roth scheduling is not yet certified for federal-only execution.");
             }
         } else {
-            FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+            if (beneficiaryRules == null) {
+                FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+            } else {
+                FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(plan, decision);
+            }
             mixedIras = hasOriginalRothIra(plan);
             if (mixedIras || hasOriginalRothEmployer(plan)) {
                 try {
@@ -665,7 +686,7 @@ public class ProjectionEngine {
             }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
                     decision.election(), decision.deathYearMinimumPolicy(), mixedIras || roth != null, originalRolloverFamily,
-                    hasOriginal401k(plan), hasOriginal403b(plan));
+                    hasOriginal401k(plan), hasOriginal403b(plan), beneficiaryRules);
         }
         boolean survivorConversion = retirement != null && RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest());
         String policy = plan.getAccountPortfolio().getAccounts().stream()

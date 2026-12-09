@@ -922,6 +922,71 @@ public class FederalOnlyExecutionTest {
         return plan;
     }
 
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void advancedFederalIraConversionUsesOnlyTheSurvivorsOriginalAuthority(boolean primaryDies, boolean beneficiary) {
+        var plan = survivorConversionPlan(primaryDies, beneficiary, 1970, "100000");
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA
+                && account.getOwnership() != survivor).toList().forEach(portfolio::removeAccount);
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
+                RothConversionStrategy.FIXED_AMOUNT, false);
+        plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+        var inputs = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freezeAdvancedIra(
+                com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freeze(plan));
+        var done = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+        var death = done.projection().getFirstYear();
+        money("40000", death.getRequiredMinimumDistribution());
+        money("20000", death.getRothConversion());
+        money("60000", death.getAdjustedGrossIncome());
+        money("2840", death.getFederalIncomeTax());
+        money("2434.80", death.getAnnualMedicarePremium());
+        money("768000", death.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("80000", death.getEndingAccountSnapshots().get(1).getEndingBalance());
+        for (var year : done.projection().getYears()) {
+            var niit = year.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+            money("0", niit.tax());
+            money("0", niit.taxableInterest().add(niit.taxableAnnuities()));
+            assertEquals(0, year.getAdjustedGrossIncome().compareTo(niit.magi()));
+            var conversion = year.getIncomeSources().stream()
+                    .filter(source -> source.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION).findFirst().orElseThrow();
+            assertEquals(survivor, conversion.account().orElseThrow().owner());
+            assertEquals(survivor, conversion.destination().orElseThrow().owner());
+        }
+        if (beneficiary) assertTrue(done.projection().getYearAt(1).beneficiaryIraRmd().requiredAmount().signum() > 0);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"SEP_IRA", "SIMPLE_IRA", "TRADITIONAL_401K", "TRADITIONAL_403B",
+            "TRADITIONAL_GOVERNMENTAL_457B", "ROTH_401K", "ROTH_IRA", "BROKERAGE"})
+    void frozenAdvancedIraRefusesAdditionalUnsupportedProducts(AccountType type) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, false, 2040, "808000", "246000");
+        plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+        var owner = AccountOwnership.PRIMARY;
+        var balance = new BigDecimal("10000");
+        var unsupported = switch (type) {
+            case SEP_IRA -> new com.daviddunn.retirementplanner.domain.financial.SepIRA("Other", owner, balance);
+            case SIMPLE_IRA -> new com.daviddunn.retirementplanner.domain.financial.SimpleIRA("Other", owner, balance);
+            case TRADITIONAL_401K -> new com.daviddunn.retirementplanner.domain.financial.Traditional401K("Other", owner, balance);
+            case TRADITIONAL_403B -> new com.daviddunn.retirementplanner.domain.financial.Traditional403B("Other", owner, balance);
+            case TRADITIONAL_GOVERNMENTAL_457B ->
+                    new com.daviddunn.retirementplanner.domain.financial.TraditionalGovernmental457B("Other", owner, balance);
+            case ROTH_401K -> new com.daviddunn.retirementplanner.domain.financial.Roth401K("Other", owner, balance);
+            case ROTH_IRA -> new com.daviddunn.retirementplanner.domain.financial.RothIRA("Other", owner, balance);
+            case BROKERAGE -> new com.daviddunn.retirementplanner.domain.financial.BrokerageAccount("Other", owner, balance);
+            default -> throw new AssertionError(type);
+        };
+        plan.getAccountPortfolio().addAccount(unsupported);
+        var inputs = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freezeAdvancedIra(
+                com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freeze(plan));
+        if (type == AccountType.BROKERAGE) {
+            assertThrows(com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException.class, inputs::execute);
+        } else {
+            assertThrows(SpousalIraRmdUnavailable.class, inputs::execute);
+        }
+    }
+
     private static void configureSurvivorSchedule(RetirementPlan plan, int start, RothRmdSchedulingPolicy cutoff,
             RothConversionStrategy strategy, boolean ownSuccessor) {
         plan.setRothConversionRequest(new RothConversionRequest(true, start, new BigDecimal("20000"), null,
