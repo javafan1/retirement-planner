@@ -633,7 +633,8 @@ public class ApplicationController {
             var target = new RetirementPlan(inputs.getHousehold(), inputs.getAccountPortfolio(), inputs.getPlanningAssumptions(),
                     inputs.getRothConversionRequest(), inputs.getNonInvestableAssets(), owner.getPlanId(), inputs.getConditionalBenefits());
             target.setBasicStateTaxEstimatorAssumptions(originalBaseline.basicEstimated()
-                    ? originalBaseline.basicInputs().assumptions() : basicEstimator);
+                    ? originalBaseline.basicInputs().assumptions() : originalBaseline.independentEstimator()
+                            ? originalBaseline.restoreExecutionPlan().getBasicStateTaxEstimatorAssumptions() : basicEstimator);
             if (inputs.getFinancialCalculationMode() != null) target.setFinancialCalculationMode(inputs.getFinancialCalculationMode());
             if (inputs.getIndependentTaxPolicy() != null) target.setIndependentTaxPolicy(inputs.getIndependentTaxPolicy());
             target.setBaseline(new ProjectionBaseline(originalCurrent.restoreInputs(),
@@ -1258,13 +1259,16 @@ public class ApplicationController {
         }
         var policy = currentPlan.getIndependentTaxPolicy();
         policy.requireSupported(currentPlan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        boolean estimated = policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR;
+        if (estimated) requireBasicAdmission(currentPlan);
         var document = CompleteProjectionSnapshot.freeze(currentPlan);
         var accepted = getAcceptedProjectionSnapshot();
         var inputs = accepted != null && accepted.independentTaxPolicy() && accepted.matches(currentPlan)
                 ? CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(accepted.inputsDocument())
                 : new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(document, basicRulesForNewProjection(),
-                        policy.detailedMichiganRequested() ? null
-                                : com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled());
+                        policy.options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF ? null
+                                : com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled(),
+                        estimated ? currentPlan.getBasicStateTaxEstimatorAssumptions() : null);
         cancelControlledProjection();
         var owner = getAnalysisSessionId();
         var binding = new ControlledProjectionBinding(Thread.currentThread(), currentPlan, owner,
@@ -1387,6 +1391,8 @@ public class ApplicationController {
             return ControlledProjectionStatus.INSUFFICIENT_FUNDS;
         }
         var accepted = work.accepted();
+        if (accepted.snapshot().independentTaxPolicy() && !accepted.snapshot().matches(currentPlan))
+            return ControlledProjectionStatus.OBSOLETE;
         attachSnapshot(accepted.snapshot());
         controlledArkansasProjectionId = run.basicInputs == null && !accepted.snapshot().independentTaxPolicy()
                 ? accepted.snapshot().id() : null;

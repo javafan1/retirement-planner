@@ -253,6 +253,11 @@ public class FederalOnlyExecutionTest {
 
     @Test
     void independentJointTaxFundingFixedPoint() {
+        var row = compareAcrossStates(jointTaxFundingFixture()).getFirst();
+        assertJointTaxFunding(row);
+    }
+
+    public static RetirementPlan jointTaxFundingFixture() {
         var date = LocalDate.of(2026, 1, 1);
         var household = new Household(new Person("Synthetic", "Primary", LocalDate.of(1965, 1, 1)),
                 new Person("Synthetic", "Spouse", LocalDate.of(1966, 1, 1)));
@@ -262,7 +267,10 @@ public class FederalOnlyExecutionTest {
                 new TraditionalIRA("Synthetic IRA", AccountOwnership.PRIMARY, new BigDecimal("100000")))),
                 new PlanningAssumptions(BigDecimal.ZERO, BigDecimal.ZERO, 1, date));
         plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
-        var row = compareAcrossStates(plan).getFirst();
+        return plan;
+    }
+
+    public static void assertJointTaxFunding(ProjectionYear row) {
         // t = .10 × (41,200 + t − 32,200), hence t = 1,000 and gross withdrawals = 42,200.
         money("32200", row.getFederalStandardDeduction());
         money("10000", row.getFederalTaxableIncome());

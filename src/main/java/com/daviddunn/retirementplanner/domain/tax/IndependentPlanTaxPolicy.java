@@ -14,20 +14,12 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
     }
 
     public void requireSupported(com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction residence) {
-        if (detailedMichiganRequested()) {
+        if (options.stateMode() == StateIncomeTaxMode.FIFTY_STATES) {
             if (residence != com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI) {
-                throw new UnsupportedOperationException("Independent detailed state taxation without NIIT supports Michigan only.");
+                throw new UnsupportedOperationException("Independent detailed state taxation supports Michigan only.");
             }
-        } else if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR) {
-            throw new UnsupportedOperationException(options.niitMode() == NiitCalculationMode.ON
-                    ? "The state tax estimator with NIIT on is not supported."
-                    : "Use the existing Basic estimator until independent estimator routing is certified.");
-        } else if (options.stateMode() == StateIncomeTaxMode.FIFTY_STATES) {
-            throw new UnsupportedOperationException("Use the existing Advanced detailed-state path until independent detailed execution with NIIT is certified.");
-        } else if (options.niitMode() == NiitCalculationMode.OFF) {
-            throw new UnsupportedOperationException("Use the existing federal-only path until independent state and NIIT off routing is certified.");
-        } else {
-            requireFederalNiit();
+        } else if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.ON) {
+            throw new UnsupportedOperationException("The state tax estimator with NIIT on is not supported.");
         }
     }
 

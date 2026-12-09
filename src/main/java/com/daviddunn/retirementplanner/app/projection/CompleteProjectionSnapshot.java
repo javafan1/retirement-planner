@@ -37,7 +37,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public static final int INDEPENDENT_FEDERAL_NIIT_VERSION = 4;
     public static final String INDEPENDENT_FEDERAL_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_ON_V1";
 
+    private static final String INDEPENDENT_FEDERAL_NO_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_OFF_V1";
+    private static final String INDEPENDENT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_OFF_V1";
     private static final String INDEPENDENT_MICHIGAN_POLICY = "INDEPENDENT_MICHIGAN_DETAILED_NIIT_OFF_V1";
+    private static final String INDEPENDENT_MICHIGAN_NIIT_POLICY = "INDEPENDENT_MICHIGAN_DETAILED_NIIT_ON_V1";
     private static final Set<String> CERTIFIED_MICHIGAN_RULE_DIGESTS = Set.of(
             "ca8f1efa664ade989ad5c706ad54b340abcfb73c09348476f1d9e8244b8e0ce2",
             "6b2ab9e9ce09ce101d84b6d9c1128c2f40d1f22ed17f46f6b2df5292560bd0af");
@@ -45,19 +48,36 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public record FrozenIndependentTaxInputs(String planDocument,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions estimator) {
+        public FrozenIndependentTaxInputs(String planDocument,
+                com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
+                com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
+            this(planDocument, governmentRules, niitRules, null);
+        }
+
         public FrozenIndependentTaxInputs {
             Objects.requireNonNull(planDocument);
             Objects.requireNonNull(governmentRules);
             var inputs = restoreInputs(planDocument);
             var policy = Objects.requireNonNull(inputs.getIndependentTaxPolicy());
             policy.requireSupported(inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
-            if (policy.detailedMichiganRequested()) {
-                if (niitRules != null || !CERTIFIED_MICHIGAN_RULE_DIGESTS.contains(governmentRules.sha256())) {
-                    throw new IllegalArgumentException("Michigan requires certified government rules and NIIT not modeled.");
-                }
-            } else {
-                Objects.requireNonNull(niitRules, "Federal NIIT requires verified frozen rules.");
+            boolean estimated = policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR;
+            if (estimated != (estimator != null) || estimated &&
+                    com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.readiness(estimator,
+                            inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction())
+                            != com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
+                throw new IllegalArgumentException("Independent estimator requires frozen accepted assumptions for its residence.");
+            }
+            if (policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES
+                    && !CERTIFIED_MICHIGAN_RULE_DIGESTS.contains(governmentRules.sha256())) {
+                throw new IllegalArgumentException("Michigan requires certified government rules.");
+            }
+            if (policy.options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON) {
+                Objects.requireNonNull(niitRules, "NIIT requires verified frozen rules.");
+            } else if (niitRules != null) {
+                throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
             }
         }
 
@@ -75,9 +95,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             }
         }
 
-        public RetirementPlan plan() { return executionPlan(restoreInputs(planDocument)); }
+        public RetirementPlan plan() {
+            var plan = executionPlan(restoreInputs(planDocument));
+            if (estimator != null) plan.setBasicStateTaxEstimatorAssumptions(estimator);
+            return plan;
+        }
 
         public com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult execute() {
+            if (estimator != null) return ProjectionEngine.projectIndependentEstimated(plan(), governmentRules);
             return com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection
                     .executeFrozen(plan(), governmentRules.rules(), niitRules);
         }
@@ -91,10 +116,18 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return independentTaxPolicy() && provenance.startsWith(INDEPENDENT_FEDERAL_NIIT_POLICY + "/");
     }
 
+    public boolean independentEstimator() {
+        return independentTaxPolicy() && provenance.equals(INDEPENDENT_ESTIMATOR_POLICY);
+    }
+
     public String independentTaxDisclosure() {
         if (!independentTaxPolicy()) return "";
-        return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
-                : "State income tax: Detailed State Calculations | Michigan | NIIT: Not Modeled";
+        if (independentEstimator()) return "State income tax: ESTIMATOR | " + restoreInputs().getPlanningAssumptions()
+                .getStateTaxAssumptions().jurisdiction().displayName() + " | NIIT: Not Modeled";
+        if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
+                : "State income tax: OFF | NIIT: Not Modeled";
+        return "State income tax: Detailed State Calculations | Michigan | NIIT: "
+                + (provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY) ? "CALCULATED" : "Not Modeled");
     }
 
     public static CompleteProjectionSnapshot captureIndependentTaxPolicy(UUID owner, FrozenIndependentTaxInputs inputs,
@@ -110,18 +143,32 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static String independentProvenance(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.niitRules() == null) return INDEPENDENT_MICHIGAN_POLICY;
+        if (inputs.estimator() != null) return INDEPENDENT_ESTIMATOR_POLICY;
+        if (inputs.plan().getIndependentTaxPolicy().detailedMichiganRequested()) return INDEPENDENT_MICHIGAN_POLICY;
+        if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
+                == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) return INDEPENDENT_MICHIGAN_NIIT_POLICY;
         var evidence = Objects.requireNonNull(completed.federalOnly());
-        if (!evidence.modelsNiit()) throw new IllegalArgumentException("Independent federal evidence requires NIIT.");
-        return INDEPENDENT_FEDERAL_NIIT_POLICY + "/" + evidence.executionPolicy() + "/" + evidence.retirementDecision().status();
+        boolean niit = inputs.niitRules() != null;
+        if (evidence.modelsNiit() != niit) throw new IllegalArgumentException("Independent federal NIIT evidence differs from its policy.");
+        return (niit ? INDEPENDENT_FEDERAL_NIIT_POLICY : INDEPENDENT_FEDERAL_NO_NIIT_POLICY)
+                + "/" + evidence.executionPolicy() + "/" + evidence.retirementDecision().status();
     }
 
     private static RetainedProjectionSnapshot captureIndependentAnnual(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.niitRules() != null) return RetainedProjectionSnapshot.captureFederalOnly(completed);
+        if (inputs.estimator() != null) return RetainedProjectionSnapshot.captureBasicEstimated(completed.projection());
+        if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
+                == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF) {
+            if (inputs.niitRules() == null && completed.completedYears().stream().flatMap(year -> year.getIncomeSources().stream())
+                    .anyMatch(source -> source.niit().isPresent() || source.calculationMode().isPresent()))
+                throw new IllegalArgumentException("Independent federal NIIT-off evidence contains incompatible receipts.");
+            return RetainedProjectionSnapshot.captureFederalOnly(completed);
+        }
         if (completed.federalOnly() != null || completed.completedYears().stream().anyMatch(year ->
                 year.stateTaxCalculation().map(state -> state.jurisdiction() != StateTaxJurisdiction.MI).orElse(true)
-                || year.getIncomeSources().stream().anyMatch(source -> source.niit().isPresent() || source.calculationMode().isPresent()))) {
+                || year.getIncomeSources().stream().anyMatch(source -> source.calculationMode().isPresent())
+                || year.getIncomeSources().stream().filter(source -> source.niit().isPresent()).count()
+                        != (inputs.niitRules() == null ? 0 : 1))) {
             throw new IllegalArgumentException("Invalid Michigan independent annual evidence.");
         }
         return RetainedProjectionSnapshot.capture(completed.projection());
@@ -617,6 +664,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public RetirementPlan restoreExecutionPlan() {
+        if (independentEstimator()) return FrozenIndependentTaxInputs.decode(inputsDocument).plan();
         return basicEstimated() ? basicInputs().executionPlan() : executionPlan(restoreInputs());
     }
 
@@ -792,7 +840,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         catch (Exception failure) { throw new IllegalArgumentException("Invalid projection inputs.", failure); }
     }
     public boolean matches(RetirementPlan plan) {
-        if (independentTaxPolicy()) return planDocument().equals(freeze(plan));
+        if (independentTaxPolicy()) {
+            var inputs = FrozenIndependentTaxInputs.decode(inputsDocument);
+            return inputs.planDocument().equals(freeze(plan))
+                    && (inputs.estimator() == null || inputs.estimator().equals(plan.getBasicStateTaxEstimatorAssumptions()));
+        }
         if (!basicEstimated()) return inputDigest.equals(digest(freeze(plan)));
         var frozen = basicInputs();
         return frozen.planDocument().equals(freeze(plan))

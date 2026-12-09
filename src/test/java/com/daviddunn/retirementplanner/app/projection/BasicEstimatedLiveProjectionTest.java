@@ -19,7 +19,7 @@ import java.util.List;
 import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
-class BasicEstimatedLiveProjectionTest {
+public class BasicEstimatedLiveProjectionTest {
     @Test
     void zeroRateEstimateAndBothOffModesRetainDistinctPolicyEvidence() {
         var plan = plan();
@@ -400,7 +400,7 @@ class BasicEstimatedLiveProjectionTest {
         }
     }
 
-    private static RetirementPlan plan() {
+    public static RetirementPlan plan() {
         var household = new Household(new Person("Synthetic", "Owner", LocalDate.of(1964, 1, 1)));
         household.addExpense(new Expense("Spending", new BigDecimal("40000")));
         var plan = new RetirementPlan(household, new AccountPortfolio(List.of(

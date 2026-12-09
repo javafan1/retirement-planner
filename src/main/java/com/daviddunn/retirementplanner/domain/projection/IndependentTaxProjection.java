@@ -22,8 +22,20 @@ public final class IndependentTaxProjection {
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
         policy.requireSupported(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
-        requireCapability(plan, policy.detailedMichiganRequested());
         var funding = new TaxFundingCalculator();
+        if (policy.options().stateMode() == StateIncomeTaxMode.OFF && policy.options().niitMode() == NiitCalculationMode.OFF) {
+            if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
+                throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
+            if (niitRules != null) throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
+            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withNiitMode(NiitCalculationMode.OFF),
+                    governmentRules, ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)).projectFederalOnly(plan);
+        }
+        boolean detailed = policy.options().stateMode() == StateIncomeTaxMode.FIFTY_STATES;
+        requireCapability(plan, detailed);
+        if (detailed && !policy.detailedMichiganRequested()) {
+            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules),
+                    governmentRules).projectLiveNormalWithoutSpousalTreatment(plan);
+        }
         if (policy.detailedMichiganRequested()) {
             if (niitRules != null) throw new IllegalArgumentException("Michigan with NIIT off cannot bind NIIT rules.");
             return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withNiitMode(NiitCalculationMode.OFF),

@@ -2605,6 +2605,7 @@ public class ResultsSummaryView extends BorderPane {
         appliedRothSchedule.setVisible(!rothDisclosure.isEmpty());
         appliedRothSchedule.setManaged(!rothDisclosure.isEmpty());
         calculationModeDisclosure.setText(projection == null || projection.isEmpty() ? ""
+                : displayedSnapshot != null && displayedSnapshot.independentTaxPolicy() ? displayedSnapshot.independentTaxDisclosure()
                 : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.disclosure(projection.getYearAt(0).getIncomeSources()));
 
         loadAssumptions(plan);
@@ -2665,7 +2666,8 @@ public class ResultsSummaryView extends BorderPane {
                         + years.size()
                         + " years | " + first.getStateTaxJurisdiction() + " State Income Tax"
                         + (first.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL ? ": $0" : ""));
-        if (first.basicEstimatedStateTax().isPresent()) {
+        if (first.basicEstimatedStateTax().isPresent()
+                && (displayedSnapshot == null || !displayedSnapshot.independentEstimator())) {
             projectionRangeLabel.setText("Estimated State Income Tax (Basic) | " + first.getStateTaxJurisdiction());
             projectionRangeLabel.setTooltip(null);
         } else if (displayedSnapshot != null && displayedSnapshot.independentFederalNiit()) {

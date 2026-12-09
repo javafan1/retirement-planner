@@ -73,8 +73,9 @@ class IndependentTaxPolicyPersistenceTest {
             assertEquals(id, controller.getCurrentPlan().getPlanId());
             assertNull(controller.getAcceptedProjectionSnapshot());
             assertTrue(controller.blocksFreshBasicAnalysis());
-            if (!(options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.ON)
-                    && !(options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && options.niitMode() == NiitCalculationMode.OFF)) {
+            if (options.stateMode() != StateIncomeTaxMode.OFF
+                    && !(options.stateMode() == StateIncomeTaxMode.FIFTY_STATES)
+                    && !(options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.OFF)) {
                 assertThrows(UnsupportedOperationException.class, controller::beginIndependentTaxProjection);
                 assertNull(controller.getAcceptedProjectionSnapshot());
             }

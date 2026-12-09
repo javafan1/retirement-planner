@@ -256,7 +256,12 @@ public class ProjectionEngine {
     }
 
     static ProjectionEngine forFrozenIndependentTaxPolicy(TaxFundingCalculator calculator, GovernmentRules rules) {
-        return new ProjectionEngine(calculator, null, false, false, false, false, java.util.Objects.requireNonNull(rules));
+        return forFrozenIndependentTaxPolicy(calculator, rules, false);
+    }
+
+    static ProjectionEngine forFrozenIndependentTaxPolicy(TaxFundingCalculator calculator, GovernmentRules rules,
+            boolean ownerAccessibleSuccessors) {
+        return new ProjectionEngine(calculator, null, false, false, false, ownerAccessibleSuccessors, java.util.Objects.requireNonNull(rules));
     }
 
     static ProjectionEngine forIndependentTaxPolicy(TaxFundingCalculator calculator) {
@@ -408,10 +413,24 @@ public class ProjectionEngine {
 
     public static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
+        return projectBasicEstimated(plan, binding, false);
+    }
+
+    public static ProjectionExecutionResult projectIndependentEstimated(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
+        var policy = java.util.Objects.requireNonNull(plan.getIndependentTaxPolicy());
+        if (policy.options().stateMode() != com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR
+                || policy.options().niitMode() != com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF)
+            throw new UnsupportedOperationException("Independent estimator execution requires NIIT off.");
+        return projectBasicEstimated(plan, binding, true);
+    }
+
+    private static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding, boolean independent) {
         var rules = java.util.Objects.requireNonNull(binding, "Frozen Basic government rules are required.").rules();
         var assumptions = plan.getBasicStateTaxEstimatorAssumptions();
         var planning = plan.getPlanningAssumptions();
-        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+        if ((!independent && plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)
                 || BasicStateTaxEstimatorAssumptions.readiness(assumptions, planning.getStateTaxAssumptions().jurisdiction())
                         != BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
             throw new IllegalArgumentException("Review and Apply Basic state-tax assumptions for the plan residence.");
@@ -427,7 +446,9 @@ public class ProjectionEngine {
             throw new IllegalArgumentException("Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
         var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding);
-        var engine = new ProjectionEngine(new TaxFundingCalculator().withoutStateLocalTax(), null, false, true,
+        var funding = new TaxFundingCalculator().withoutStateLocalTax();
+        if (independent) funding = funding.withNiitMode(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF);
+        var engine = new ProjectionEngine(funding, null, false, true,
                 false, false, estimatedPolicy.rules().rules(), estimatedPolicy);
         SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
