@@ -1157,15 +1157,24 @@ class ProjectionPdfExportTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
-            "true,true,false,1960", "true,false,false,1960", "false,true,false,1960", "false,false,false,1960",
-            "true,true,true,1960", "false,false,true,1960", "true,true,false,1975", "false,false,true,1975"})
-    void advancedIraSuccessionSurvivesProductionHistory(boolean primaryDies, boolean beneficiary, boolean rollover,
-            int decedentBirth,
+            "true,true,TRADITIONAL_IRA,1960", "true,false,TRADITIONAL_IRA,1960", "false,true,TRADITIONAL_IRA,1960", "false,false,TRADITIONAL_IRA,1960",
+            "true,true,ROLLOVER_IRA,1960", "false,false,ROLLOVER_IRA,1960", "true,true,TRADITIONAL_IRA,1975", "false,false,ROLLOVER_IRA,1975",
+            "true,true,SEP_IRA,1960", "false,false,SEP_IRA,1960", "false,true,SEP_IRA,1975", "true,false,SEP_IRA,1975",
+            "false,true,SIMPLE_IRA,1960", "true,false,SIMPLE_IRA,1960", "true,true,SIMPLE_IRA,1975", "false,false,SIMPLE_IRA,1975"})
+    void advancedIraSuccessionSurvivesProductionHistory(boolean primaryDies, boolean beneficiary,
+            com.daviddunn.retirementplanner.domain.model.AccountType product, int decedentBirth,
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalIraDeathYearExecutionTest
                 .opening(primaryDies, beneficiary, 2040, "808000", "246000", decedentBirth, 1965);
-        if (rollover) {
+        if (product.isSepOrSimpleIra()) {
+            com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 0, product);
+            var otherProduct = product == com.daviddunn.retirementplanner.domain.model.AccountType.SEP_IRA
+                    ? com.daviddunn.retirementplanner.domain.model.AccountType.SIMPLE_IRA
+                    : com.daviddunn.retirementplanner.domain.model.AccountType.SEP_IRA;
+            com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 1, otherProduct);
+        }
+        if (product == com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA) {
             var portfolio = plan.getAccountPortfolio();
             var original = portfolio.getAccounts().getFirst();
             var replacement = new com.daviddunn.retirementplanner.domain.financial.RolloverIRA(
@@ -1180,7 +1189,7 @@ class ProjectionPdfExportTest {
         controller.newPlan(plan);
         assertNotNull(controller.getCurrentProjection());
         var accepted = controller.getAcceptedProjectionSnapshot();
-        assertTrue(accepted.frozenAdvancedIra());
+        assertEquals(product.isSepOrSimpleIra() ? 6 : 5, accepted.version());
         var replay = accepted.restoreProjection();
         for (int index = 0; index < 2; index++) {
             var control = basic.getYearAt(index);
@@ -1205,9 +1214,7 @@ class ProjectionPdfExportTest {
                     .filter(source -> source.successorRmd().isPresent()).findFirst().orElseThrow();
             assertF1Money("40000", receipt.grossAmount());
             assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, receipt.owner().orElseThrow());
-            assertEquals(rollover ? com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
-                    : com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_IRA,
-                    receipt.account().orElseThrow().type());
+            assertEquals(product, receipt.account().orElseThrow().type());
         }
         controller.saveCurrentAsBaseline("Original Advanced succession");
         controller.invalidateProjection();
@@ -1238,7 +1245,7 @@ class ProjectionPdfExportTest {
         controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
         assertEquals(current.id(), controller.getAcceptedProjectionSnapshot().id());
         assertEquals(current.sourcePlanId(), controller.getAcceptedProjectionSnapshot().sourcePlanId());
-        if (primaryDies && beneficiary && decedentBirth == 1960 && !rollover) {
+        if (primaryDies && beneficiary && decedentBirth == 1960) {
             assertFrozenIraIgnoresInstalledRules(copy, current.id(), null, null, null);
             var modifiedNiit = folder.resolve("modified-niit.json");
             var modifiedOrdinary = folder.resolve("modified-government.json");
@@ -1259,6 +1266,7 @@ class ProjectionPdfExportTest {
             assertTrue(viewed.contains(current.id().toString()), viewed);
             assertTrue(viewed.contains("Federal NIIT $0.00"), viewed);
             assertTrue(viewed.contains("Federal calculation mode Advanced"), viewed);
+            if (product.isSepOrSimpleIra()) assertTrue(viewed.contains(product.toString()), viewed);
         });
     }
 
@@ -1276,7 +1284,8 @@ class ProjectionPdfExportTest {
         var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
         var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
         decode.setAccessible(true);
-        for (String fault : List.of("policy", "niitRules", "governmentRules", "beneficiaryRules", "digest", "missing", "annual", "niit", "mode")) {
+        for (String fault : List.of("policy", "niitRules", "governmentRules", "beneficiaryRules", "digest", "missing", "annual",
+                "niit", "mode", "version", "product", "owner", "payee", "election", "rmd")) {
             com.fasterxml.jackson.databind.node.ObjectNode root = mapper.valueToTree(source);
             var envelope = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(source.inputsDocument());
             switch (fault) {
@@ -1292,8 +1301,19 @@ class ProjectionPdfExportTest {
                 case "niit" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").findValue("niit"))
                         .put("tax", BigDecimal.ONE);
                 case "digest" -> root.put("inputDigest", "0".repeat(64));
+                case "version" -> root.put("version", source.version() == 5 ? 6 : 5);
+                case "product" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").path("accounts").path(0))
+                        .put("type", "ROLLOVER_IRA");
+                case "owner" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").path("accounts").path(0))
+                        .put("owner", "SPOUSE");
+                case "payee" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").path("years").path(0)
+                        .path("sources").path(0)).put("owner", "PRIMARY");
+                case "election" -> envelope.put("planDocument", envelope.path("planDocument").textValue()
+                        .replace("SPOUSE_AS_BENEFICIARY", "SPOUSE_AS_OWNER"));
+                case "rmd" -> ((com.fasterxml.jackson.databind.node.ObjectNode) root.path("annual").path("years").path(0))
+                        .put("rmd", new BigDecimal("50001"));
             }
-            if (!List.of("annual", "niit", "digest").contains(fault)) {
+            if (List.of("policy", "niitRules", "governmentRules", "beneficiaryRules", "missing", "mode", "election").contains(fault)) {
                 String document = mapper.writeValueAsString(envelope);
                 assertNotEquals(source.inputsDocument(), document, fault);
                 root.put("inputsDocument", document);
@@ -1356,7 +1376,7 @@ class ProjectionPdfExportTest {
             var state = plan.getProjectionState();
             var snapshot = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents()
                     .read(file, state.owner(), state.current());
-            assertTrue(snapshot.frozenAdvancedIra());
+            assertTrue(com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.isFrozenAdvancedIraVersion(snapshot.version()));
             assertEquals(id, snapshot.id());
             var replay = snapshot.restoreProjection();
             assertF1Money("1780", replay.getFirstYear().getFederalIncomeTax());

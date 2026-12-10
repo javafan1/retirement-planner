@@ -36,6 +36,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public static final int BASIC_ESTIMATED_VERSION = 3;
     public static final int INDEPENDENT_FEDERAL_NIIT_VERSION = 4;
     public static final int FROZEN_ADVANCED_IRA_VERSION = 5;
+    public static final int FROZEN_ADVANCED_SEP_SIMPLE_VERSION = 6;
+    public static final String FROZEN_ADVANCED_SEP_SIMPLE_POLICY = "LEGACY_ADVANCED_FEDERAL_SEP_SIMPLE_IRA_FROZEN_RULES_V1";
     public static final String FROZEN_ADVANCED_IRA_POLICY = "LEGACY_ADVANCED_FEDERAL_IRA_SUCCESSION_FROZEN_RULES_V1";
     public static final String INDEPENDENT_FEDERAL_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_ON_V1";
 
@@ -115,8 +117,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
             com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
         public FrozenAdvancedIraInputs {
-            if (!FROZEN_ADVANCED_IRA_POLICY.equals(policy)) throw new IllegalArgumentException("Unsupported frozen federal IRA policy.");
             var original = restoreInputs(Objects.requireNonNull(planDocument));
+            boolean sepSimple = ProjectionEngine.hasSepSimpleIra(executionPlan(original));
+            if (!FROZEN_ADVANCED_IRA_POLICY.equals(policy)
+                    && !(sepSimple && FROZEN_ADVANCED_SEP_SIMPLE_POLICY.equals(policy))) {
+                throw new IllegalArgumentException("Unsupported frozen federal IRA policy for the original account inventory.");
+            }
             if (original.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED
                     || original.getIndependentTaxPolicy() != null) {
                 throw new IllegalArgumentException("Frozen federal IRA history requires genuine legacy Advanced inputs.");
@@ -146,13 +152,31 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
         public RetirementPlan plan() { return executionPlan(restoreInputs(planDocument)); }
 
+        public int snapshotVersion() {
+            return FROZEN_ADVANCED_SEP_SIMPLE_POLICY.equals(policy)
+                    ? FROZEN_ADVANCED_SEP_SIMPLE_VERSION : FROZEN_ADVANCED_IRA_VERSION;
+        }
+
+        public static FrozenAdvancedIraInputs decode(int version, String document) {
+            var inputs = decode(document);
+            if (inputs.snapshotVersion() != version) {
+                throw new IllegalArgumentException("Frozen federal IRA policy does not match the complete snapshot version.");
+            }
+            return inputs;
+        }
+
         public com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult execute() {
-            return ProjectionEngine.projectFrozenAdvancedIra(plan(), governmentRules.rules(), niitRules, beneficiaryRules);
+            return ProjectionEngine.projectFrozenAdvancedIra(plan(), governmentRules.rules(), niitRules, beneficiaryRules,
+                    snapshotVersion() == FROZEN_ADVANCED_SEP_SIMPLE_VERSION);
         }
     }
 
     public static FrozenAdvancedIraInputs freezeAdvancedIra(String planDocument) {
-        return new FrozenAdvancedIraInputs(FROZEN_ADVANCED_IRA_POLICY, planDocument,
+        return freezeAdvancedIra(planDocument, false);
+    }
+
+    public static FrozenAdvancedIraInputs freezeAdvancedIra(String planDocument, boolean sepSimple) {
+        return new FrozenAdvancedIraInputs(sepSimple ? FROZEN_ADVANCED_SEP_SIMPLE_POLICY : FROZEN_ADVANCED_IRA_POLICY, planDocument,
                 com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled(),
                 com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled(),
                 com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled());
@@ -163,7 +187,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var plan = inputs.plan();
         var projection = completed.projection();
         var document = inputs.document();
-        return new CompleteProjectionSnapshot(FROZEN_ADVANCED_IRA_VERSION, UUID.randomUUID(), owner, owner, acceptedAt,
+        return new CompleteProjectionSnapshot(inputs.snapshotVersion(), UUID.randomUUID(), owner, owner, acceptedAt,
                 document, digest(document), frozenAdvancedIraStamp(plan, completed),
                 RetainedProjectionSnapshot.captureFederalOnly(completed), basicAssets(plan, projection),
                 basicSummary(plan, projection), BreakEvenPlanSummary.from(plan));
@@ -171,13 +195,17 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public boolean frozenAdvancedIra() { return version == FROZEN_ADVANCED_IRA_VERSION; }
 
-    private static Projection replayFrozenAdvancedIra(String document, String provenance, RetainedProjectionSnapshot annual,
+    public static boolean isFrozenAdvancedIraVersion(int version) {
+        return version == FROZEN_ADVANCED_IRA_VERSION || version == FROZEN_ADVANCED_SEP_SIMPLE_VERSION;
+    }
+
+    private static Projection replayFrozenAdvancedIra(int version, String document, String provenance, RetainedProjectionSnapshot annual,
             List<NonInvestableYear> assets, Summary summary, BreakEvenPlanSummary people) {
-        var inputs = FrozenAdvancedIraInputs.decode(document);
+        var inputs = FrozenAdvancedIraInputs.decode(version, document);
         var plan = inputs.plan();
         if (annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA
                 || !(inputs.execute() instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed)
-                || completed.federalOnly().retirementDecision().status()
+                || version == FROZEN_ADVANCED_IRA_VERSION && completed.federalOnly().retirementDecision().status()
                         != com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
                 || !frozenAdvancedIraStamp(plan, completed).equals(provenance)
                 || !RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
@@ -289,7 +317,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     public CompleteProjectionSnapshot {
-        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION && version != BASIC_ESTIMATED_VERSION && version != INDEPENDENT_FEDERAL_NIIT_VERSION && version != FROZEN_ADVANCED_IRA_VERSION)
+        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION && version != BASIC_ESTIMATED_VERSION && version != INDEPENDENT_FEDERAL_NIIT_VERSION && !isFrozenAdvancedIraVersion(version))
             throw new IllegalArgumentException("Unsupported complete projection schema.");
         Objects.requireNonNull(id); Objects.requireNonNull(owner); Objects.requireNonNull(sourcePlanId); Objects.requireNonNull(acceptedAt);
         Objects.requireNonNull(inputsDocument); Objects.requireNonNull(inputDigest); Objects.requireNonNull(provenance);
@@ -301,8 +329,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
         if (version == INDEPENDENT_FEDERAL_NIIT_VERSION) {
             replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
-        } else if (version == FROZEN_ADVANCED_IRA_VERSION) {
-            replayFrozenAdvancedIra(inputsDocument, provenance, annual, nonInvestable, summary, people);
+        } else if (isFrozenAdvancedIraVersion(version)) {
+            replayFrozenAdvancedIra(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         } else if (version == BASIC_ESTIMATED_VERSION) {
             if (!BASIC_POLICY.equals(provenance) || annual.schemaVersion() != RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA)
                 throw new IllegalArgumentException("Basic estimated complete history requires matching policy and annual schema.");
@@ -398,7 +426,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String planDocument() {
         if (independentTaxPolicy()) return FrozenIndependentTaxInputs.decode(inputsDocument).planDocument();
-        if (frozenAdvancedIra()) return FrozenAdvancedIraInputs.decode(inputsDocument).planDocument();
+        if (isFrozenAdvancedIraVersion(version)) return FrozenAdvancedIraInputs.decode(inputsDocument).planDocument();
         return basicEstimated() ? basicInputs().planDocument() : inputsDocument;
     }
 
@@ -932,7 +960,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         catch (Exception failure) { throw new IllegalArgumentException("Invalid projection inputs.", failure); }
     }
     public boolean matches(RetirementPlan plan) {
-        if (frozenAdvancedIra()) return planDocument().equals(freeze(plan));
+        if (isFrozenAdvancedIraVersion(version)) return planDocument().equals(freeze(plan));
         if (independentTaxPolicy()) {
             var inputs = FrozenIndependentTaxInputs.decode(inputsDocument);
             return inputs.planDocument().equals(freeze(plan))
@@ -981,8 +1009,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private String recordedInheritancePlanningDisclosure() {
-        if (frozenAdvancedIra()) {
+        if (isFrozenAdvancedIraVersion(version)) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            if (version == FROZEN_ADVANCED_SEP_SIMPLE_VERSION
+                    && (election == null || provenance.contains("/NO_FEDERAL_SUCCESSION_REQUIRED/"))) {
+                return "Original IRA accounts and federal rules are frozen. Projection " + id + ".";
+            }
             return election.treatment().label() + ". Original IRA account and survivor authority are retained. "
                     + "Original federal, RMD, Medicare and NIIT rules are frozen. Projection " + id + ".";
         }
@@ -1051,7 +1083,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
         if (independentTaxPolicy()) return replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
-        if (frozenAdvancedIra()) return replayFrozenAdvancedIra(inputsDocument, provenance, annual, nonInvestable, summary, people);
+        if (isFrozenAdvancedIraVersion(version)) return replayFrozenAdvancedIra(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         if (basicEstimated()) return replayBasic(inputsDocument, inputDigest, annual, nonInvestable, summary, people);
         boolean ownerAccessible = hasOwnerAccessibleSuccessors();
         if (federalOnly()) return replayFederalOnly(executionPlan(restoreInputs(inputsDocument)), annual, provenance);
@@ -1133,7 +1165,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
     public boolean matchesDeterministicInputs(RetirementPlan plan) {
         if (basicEstimated()) return matches(plan);
-        if (independentTaxPolicy() || frozenAdvancedIra()) return matches(plan);
+        if (independentTaxPolicy() || isFrozenAdvancedIraVersion(version)) return matches(plan);
         return sameDeterministicInputs(inputsDocument, freeze(plan));
     }
     public static boolean sameDeterministicInputs(String original, String current) {

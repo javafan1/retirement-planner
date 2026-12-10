@@ -1,5 +1,7 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.financial.AccountPortfolio;
@@ -985,6 +987,155 @@ public class FederalOnlyExecutionTest {
         } else {
             assertThrows(SpousalIraRmdUnavailable.class, inputs::execute);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"SEP_IRA", "SIMPLE_IRA"})
+    void frozenAdvancedSepSimpleKeepsOriginalConversionAndSpendingAuthority(AccountType type) {
+        var owner = survivorConversionPlan(true, false, 1970, "0");
+        replaceIraProduct(owner, 0, type);
+        owner.getAccountPortfolio().getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA
+                && account.getOwnership() == AccountOwnership.PRIMARY).toList().forEach(owner.getAccountPortfolio()::removeAccount);
+        configureSurvivorSchedule(owner, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, true);
+        owner.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        assertTrue(ProjectionEngine.supportsFederalOnlySurvivorScheduling(owner));
+        var rows = advancedSepSimple(owner);
+        money("40000", rows.getFirst().getRequiredMinimumDistribution());
+        money("0", rows.getFirst().getRothConversion());
+        var next = rows.getLast();
+        money("36100", next.getRothConversion());
+        money("20000", next.getFederalTaxableIncome());
+        var conversion = next.getIncomeSources().stream().filter(source -> source.successorConversion().isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(type, conversion.account().orElseThrow().type());
+        assertEquals(AccountOwnership.PRIMARY, conversion.account().orElseThrow().owner());
+        assertEquals(AccountOwnership.SPOUSE, conversion.destination().orElseThrow().owner());
+        var niit = next.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+        money("0", niit.tax());
+        money("0", niit.taxableInterest().add(niit.taxableAnnuities()));
+        money(next.getAdjustedGrossIncome().toPlainString(), niit.magi());
+
+        var ordinary = ordinary(FinancialCalculationMode.BASIC);
+        replaceIraProduct(ordinary, 0, type);
+        ordinary.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1976, 1, 1));
+        ordinary.getHousehold().addExpense(new Expense("Synthetic expenses", new BigDecimal("40000")));
+        var funded = advancedSepSimple(ordinary).getFirst();
+        money("866.67", funded.getFederalIncomeTax().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertTrue(funded.getIncomeSources().stream().anyMatch(source ->
+                source.account().filter(account -> account.type() == type).isPresent()
+                        && source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"SEP_IRA", "SIMPLE_IRA"})
+    void frozenAdvancedSepSimpleRejectsConversionAuthorityTampering(AccountType type) throws Exception {
+        var plan = survivorConversionPlan(true, false, 1970, "0");
+        replaceIraProduct(plan, 0, type);
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().stream().filter(account -> account.getType() == AccountType.ROTH_IRA
+                && account.getOwnership() == AccountOwnership.PRIMARY).toList().forEach(portfolio::removeAccount);
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, true);
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        var inputs = CompleteProjectionSnapshot.freezeAdvancedIra(CompleteProjectionSnapshot.freeze(plan), true);
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+        var snapshot = CompleteProjectionSnapshot.captureFrozenAdvancedIra(
+                java.util.UUID.randomUUID(), inputs, completed, java.time.Instant.now());
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var encode = codec.getClass().getDeclaredMethod("encodeDocument", Object.class);
+        encode.setAccessible(true);
+        var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        decode.setAccessible(true);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        var encoded = (com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.Encoded)
+                encode.invoke(codec, snapshot);
+        var restored = assertInstanceOf(CompleteProjectionSnapshot.class,
+                decode.invoke(codec, encoded.bytes(), CompleteProjectionSnapshot.class));
+        com.fasterxml.jackson.databind.node.ObjectNode original;
+        try (var gzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(encoded.bytes()))) {
+            original = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(gzip);
+        }
+        assertEquals(restored, decode.invoke(codec, compressConversionSnapshot(mapper, original), CompleteProjectionSnapshot.class));
+        assertEquals(snapshot.id(), restored.id());
+        assertEquals(snapshot.annual(), restored.annual());
+        assertEquals(6, restored.version());
+        assertEquals(16, restored.annual().schemaVersion());
+        var projection = restored.restoreProjection();
+        money("40000", projection.getFirstYear().getRequiredMinimumDistribution());
+        money("0", projection.getFirstYear().getRothConversion());
+        var year = projection.getYearAt(1);
+        assertTrue(year.stateLocalTaxesDisabled());
+        money("36100", year.getRothConversion());
+        money("20000", year.getFederalTaxableIncome());
+        var receipt = year.getIncomeSources().stream().filter(row -> row.successorConversion().isPresent())
+                .findFirst().orElseThrow();
+        assertEquals(type, receipt.account().orElseThrow().type());
+        assertEquals(AccountOwnership.PRIMARY, receipt.account().orElseThrow().owner());
+        assertEquals(AccountOwnership.SPOUSE, receipt.owner().orElseThrow());
+        assertEquals(AccountType.ROTH_IRA, receipt.destination().orElseThrow().type());
+        assertEquals(AccountOwnership.SPOUSE, receipt.destination().orElseThrow().owner());
+        money("36100", receipt.modeledTaxableAmount().orElseThrow());
+        money("0", year.getIncomeSources().stream().flatMap(row -> row.niit().stream()).findFirst().orElseThrow().tax());
+
+        for (String fault : List.of("source occurrence", "source product", "effective owner", "receiving account",
+                "election", "receipt year")) {
+            var document = original.deepCopy();
+            var annual = document.path("annual");
+            var sources = annual.path("years").path(1).path("sources");
+            var conversion = (com.fasterxml.jackson.databind.node.ObjectNode)
+                    java.util.stream.StreamSupport.stream(sources.spliterator(), false)
+                            .filter(row -> "ROTH_CONVERSION".equals(row.path("kind").asText())).findFirst().orElseThrow();
+            var source = (com.fasterxml.jackson.databind.node.ObjectNode) conversion.path("account");
+            var destination = (com.fasterxml.jackson.databind.node.ObjectNode) conversion.path("destination");
+            int sourceOccurrence = source.path("account").intValue();
+            int destinationOccurrence = destination.path("account").intValue();
+            assertNotEquals(sourceOccurrence, destinationOccurrence);
+            assertEquals(type.name(), annual.path("accounts").path(sourceOccurrence).path("type").asText());
+            switch (fault) {
+                case "source occurrence" -> source.put("account", destinationOccurrence);
+                case "source product" -> ((com.fasterxml.jackson.databind.node.ObjectNode) annual.path("accounts").path(sourceOccurrence))
+                        .put("type", type == AccountType.SEP_IRA ? "SIMPLE_IRA" : "SEP_IRA");
+                case "effective owner" -> conversion.put("owner", "PRIMARY");
+                case "receiving account" -> destination.put("account", sourceOccurrence);
+                case "receipt year" -> conversion.put("taxYear", 2040);
+                case "election" -> {
+                    var envelope = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(snapshot.inputsDocument());
+                    String frozenPlan = envelope.path("planDocument").asText();
+                    String alteredPlan = frozenPlan.replace("SPOUSE_AS_OWNER", "SPOUSE_AS_BENEFICIARY");
+                    assertNotEquals(frozenPlan, alteredPlan);
+                    envelope.put("planDocument", alteredPlan);
+                    String frozen = mapper.writeValueAsString(envelope);
+                    document.put("inputsDocument", frozen).put("inputDigest", CompleteProjectionSnapshot.digest(frozen));
+                }
+            }
+            assertNotEquals(original, document, fault);
+            var bytes = compressConversionSnapshot(mapper, document);
+            var failure = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                    () -> decode.invoke(codec, bytes, CompleteProjectionSnapshot.class), fault);
+            var cause = assertInstanceOf(java.io.IOException.class, failure.getCause(), fault);
+            String expected = fault.equals("election") ? "Beneficiary-retained assets cannot be converted"
+                    : "Frozen federal IRA history differs from Advanced replay";
+            assertTrue(cause.getMessage().contains(expected), () -> fault + ": " + cause.getMessage());
+        }
+    }
+
+    private static byte[] compressConversionSnapshot(com.fasterxml.jackson.databind.ObjectMapper mapper,
+            com.fasterxml.jackson.databind.node.ObjectNode snapshot) throws java.io.IOException {
+        var output = new java.io.ByteArrayOutputStream();
+        try (var gzip = new java.util.zip.GZIPOutputStream(output)) {
+            gzip.write(mapper.writeValueAsBytes(snapshot));
+        }
+        return output.toByteArray();
+    }
+
+    private static List<ProjectionYear> advancedSepSimple(RetirementPlan plan) {
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        var inputs = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freezeAdvancedIra(
+                com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freeze(plan), true);
+        return assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute()).completedYears();
     }
 
     private static void configureSurvivorSchedule(RetirementPlan plan, int start, RothRmdSchedulingPolicy cutoff,

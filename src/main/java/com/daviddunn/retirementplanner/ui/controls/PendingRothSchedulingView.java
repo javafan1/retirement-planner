@@ -73,7 +73,7 @@ public final class PendingRothSchedulingView extends GridPane {
         survivorRoute.set(off ? supported && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance().treatment()
                 == com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                 : ProjectionEngine.supportsSurvivorIraConversionSources(plan));
-        pending.setText(supported ? "" : off ? "Apply a supported Basic federal-only spousal death to enable versioned scheduling."
+        pending.setText(supported ? "" : off ? "Apply a supported federal-only spousal death to enable versioned scheduling."
                 : "Versioned scheduling requires a supported Florida Basic normal projection.");
         pending.setManaged(versioned.isDisabled());
     }

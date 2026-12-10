@@ -223,7 +223,7 @@ public final class AnalysisSnapshotCodec {
         if (explicitlyAllowedType == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class) {
             var root = exactTrees.readTree(raw);
             int version = root.path("version").isIntegralNumber() ? root.path("version").intValue() : 0;
-            if (version == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.FROZEN_ADVANCED_IRA_VERSION) {
+            if (com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.isFrozenAdvancedIraVersion(version)) {
                 var input = root.path("inputsDocument");
                 var digest = root.path("inputDigest");
                 if (!input.isTextual() || !digest.isTextual()
@@ -232,7 +232,7 @@ public final class AnalysisSnapshotCodec {
                 }
                 try {
                     var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
-                            .FrozenAdvancedIraInputs.decode(input.textValue());
+                            .FrozenAdvancedIraInputs.decode(version, input.textValue());
                     return mapper.readerFor(explicitlyAllowedType)
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class,
