@@ -1709,11 +1709,14 @@ public class ApplicationController {
                     && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan);
             if (ownerAccessible) engine = engine.withOwnerAccessibleSuccessors();
             boolean sepSimple = ProjectionEngine.hasSepSimpleIra(executionPlan);
+            boolean pretaxEmployer = ProjectionEngine.hasPretaxEmployerPlan(executionPlan);
             var frozenIra = federalOnly
                     && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
-                    && (sepSimple || engine.federalOnlyRetirementDecision(executionPlan).status()
+                    && (sepSimple || executionPlan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                            account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_GOVERNMENTAL_457B)
+                            || engine.federalOnlyRetirementDecision(executionPlan).status()
                         == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED)
-                    ? CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument, sepSimple) : null;
+                    ? CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument, sepSimple, pretaxEmployer) : null;
             var outcome = frozenIra != null ? frozenIra.execute()
                     : federalOnly ? engine.projectFederalOnly(executionPlan)
                     : federalTraditionalIra ? engine.projectFederalTraditionalIra(executionPlan)

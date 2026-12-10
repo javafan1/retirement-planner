@@ -253,9 +253,29 @@ public class ProjectionPdfExporter {
         var treatments = projection.getYears().stream().flatMap(year -> year.getIncomeSources().stream())
                 .flatMap(source -> source.successorRmd().stream()).map(receipt -> receipt.treatment()).toList();
         boolean combinedDeathYear = treatments.contains(deathYear) && treatments.contains(iraDeathYear);
+        boolean advancedEmployerSuccession = advancedFederalOnly && projection.getYears().stream()
+                .anyMatch(year -> !year.spousal401kRollovers().isEmpty() || !year.beneficiary401kRmds().isEmpty());
         for (var year : projection.getYears()) {
+            if (advancedEmployerSuccession) {
+                for (var rollover : year.spousal401kRollovers()) {
+                    var original = rollover.source();
+                    writeKeyValue(year.getCalendarYear() + " / Pretax direct rollover",
+                            original.type() + " " + original.name() + " (" + original.owner() + ") to "
+                                    + rollover.survivor() + " virtual Traditional IRA, "
+                                    + conditionalMoney(rollover.eligibleTransferredBalance()), GRAY);
+                }
+            }
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
+                if (advancedEmployerSuccession && account != null && source.destination().isPresent()
+                        && source.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION) {
+                    var destination = source.destination().orElseThrow();
+                    writeKeyValue(year.getCalendarYear() + " / Roth conversion",
+                            account.type() + " " + account.name() + " (" + account.owner() + ") to "
+                                    + destination.type() + " " + destination.name() + " (" + destination.owner() + "), "
+                                    + conditionalMoney(source.grossAmount()), GRAY);
+                    continue;
+                }
                 if (account == null || (!advancedFederalOnly && !combinedDeathYear
                         && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
                         && !account.type().isSepOrSimpleIra()

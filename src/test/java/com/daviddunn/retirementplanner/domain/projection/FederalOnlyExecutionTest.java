@@ -1131,6 +1131,111 @@ public class FederalOnlyExecutionTest {
         return output.toByteArray();
     }
 
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"TRADITIONAL_401K", "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void advancedFrozenEmployerKeepsOrdinaryFundingAndSuccessorConversion(AccountType type) throws Exception {
+        var ordinary = ordinary(FinancialCalculationMode.ADVANCED);
+        replaceIraProduct(ordinary, 0, type);
+        ordinary.getHousehold().getPrimaryPerson().setBirthDate(LocalDate.of(1976, 1, 1));
+        ordinary.getHousehold().addExpense(new Expense("Synthetic expenses", new BigDecimal("40000")));
+        var first = advancedEmployer(ordinary).getFirst();
+        // $40,000 spending plus tax funding is ordinary income. The fixture has a $32,200 deduction.
+        money("866.67", first.getFederalIncomeTax().setScale(2, java.math.RoundingMode.HALF_UP));
+        money("40866.67", first.getAdjustedGrossIncome().setScale(2, java.math.RoundingMode.HALF_UP));
+        money("459133.33", first.getEndingAccountSnapshots().getFirst().getEndingBalance()
+                .setScale(2, java.math.RoundingMode.HALF_UP));
+        assertTrue(first.getIncomeSources().stream().anyMatch(row -> row.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING
+                && row.account().filter(account -> account.type() == type).isPresent()));
+
+        var successor = CombinedSpousalExecutionTest.fixture(true, true, false);
+        replaceIraProduct(successor, 0, type);
+        successor.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        successor.setRothConversionRequest(new RothConversionRequest(true, 2041, BigDecimal.ZERO, null,
+                RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, RothConversionFrequency.ONE_TIME,
+                new BigDecimal("50000"),
+                new RothConversionRequest.Scheduling(1, 2041, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR),
+                RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA));
+        var inputs = CompleteProjectionSnapshot.freezeAdvancedIra(
+                CompleteProjectionSnapshot.freeze(successor), false, true);
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+        var year = outcome.completedYears().getLast();
+        money("45293.11", year.getRequiredMinimumDistribution());
+        money("20806.89", year.getRothConversion());
+        money("66100", year.getAdjustedGrossIncome());
+        money("50000", year.getFederalTaxableIncome());
+        assertEquals(type, year.spousal401kRollovers().getFirst().source().type());
+        var conversion = year.getIncomeSources().stream().filter(row -> row.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION)
+                .findFirst().orElseThrow();
+        assertEquals(AccountType.TRADITIONAL_IRA, conversion.account().orElseThrow().type());
+        assertEquals(AccountType.ROTH_IRA, conversion.destination().orElseThrow().type());
+        for (var row : List.of(first, year)) {
+            assertTrue(row.stateLocalTaxesDisabled());
+            var niit = row.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+            money("0", niit.tax());
+            money("0", niit.taxableInterest().add(niit.taxableAnnuities()));
+        }
+        var snapshot = CompleteProjectionSnapshot.captureFrozenAdvancedIra(
+                java.util.UUID.randomUUID(), inputs, outcome, java.time.Instant.now());
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var encode = codec.getClass().getDeclaredMethod("encodeDocument", Object.class);
+        var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        encode.setAccessible(true);
+        decode.setAccessible(true);
+        var bytes = ((com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.Encoded)
+                encode.invoke(codec, snapshot)).bytes();
+        assertEquals(snapshot, decode.invoke(codec, bytes, CompleteProjectionSnapshot.class));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        try (var gzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            var original = (com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(gzip);
+            for (String fault : List.of("source", "destination", "year")) {
+                var altered = original.deepCopy();
+                var sourceRows = altered.path("annual").path("years").path(1).path("sources");
+                var receipt = (com.fasterxml.jackson.databind.node.ObjectNode) java.util.stream.StreamSupport
+                        .stream(sourceRows.spliterator(), false)
+                        .filter(row -> "ROTH_CONVERSION".equals(row.path("kind").asText())).findFirst().orElseThrow();
+                int sourceIndex = receipt.path("account").path("account").intValue();
+                int destinationIndex = receipt.path("destination").path("account").intValue();
+                assertNotEquals(sourceIndex, destinationIndex);
+                switch (fault) {
+                    case "source" -> ((com.fasterxml.jackson.databind.node.ObjectNode) receipt.path("account"))
+                            .put("account", destinationIndex);
+                    case "destination" -> ((com.fasterxml.jackson.databind.node.ObjectNode) receipt.path("destination"))
+                            .put("account", sourceIndex);
+                    case "year" -> receipt.put("taxYear", 2040);
+                }
+                var corrupted = compressConversionSnapshot(mapper, altered);
+                var rejected = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                        () -> decode.invoke(codec, corrupted, CompleteProjectionSnapshot.class), fault);
+                var cause = assertInstanceOf(java.io.IOException.class, rejected.getCause());
+                assertTrue(cause.getMessage().contains("Frozen federal IRA history differs from Advanced replay"), cause::getMessage);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"TRADITIONAL_401K", "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void advancedFrozenEmployerRefusesBeneficiaryConversionAndBroaderComposition(AccountType type) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "808000", "246000");
+        replaceIraProduct(plan, 0, type);
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR,
+                RothConversionStrategy.FIXED_AMOUNT, true);
+        var refused = assertThrows(SpousalIraRmdUnavailable.class, () -> advancedEmployer(plan));
+        assertTrue(refused.getMessage().contains("Beneficiary-retained assets cannot be converted"));
+        plan.setRothConversionRequest(null);
+        var other = type == AccountType.TRADITIONAL_401K ? AccountType.TRADITIONAL_403B : AccountType.TRADITIONAL_401K;
+        plan.getAccountPortfolio().addAccount(AccountFactory.create(other, "Out-of-scope family", AccountOwnership.SPOUSE,
+                new BigDecimal("10000")));
+        assertThrows(SpousalIraRmdUnavailable.class, () -> advancedEmployer(plan));
+    }
+
+    private static List<ProjectionYear> advancedEmployer(RetirementPlan plan) {
+        var inputs = CompleteProjectionSnapshot.freezeAdvancedIra(CompleteProjectionSnapshot.freeze(plan), false, true);
+        return assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute()).completedYears();
+    }
+
     private static List<ProjectionYear> advancedSepSimple(RetirementPlan plan) {
         plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
         var inputs = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freezeAdvancedIra(

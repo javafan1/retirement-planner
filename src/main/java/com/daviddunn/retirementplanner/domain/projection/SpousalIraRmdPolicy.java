@@ -460,7 +460,8 @@ final class SpousalIraRmdPolicy {
 
     SpousalIraRmdMembership mandatoryBeforeRollover(int year, ProjectedPortfolio portfolio, RmdBalanceSnapshot prior) {
         if (!postRbdRollover || year != death.getYear() + 1) return null;
-        return new SpousalIraRmdMembership(rolloverPaymentOwnership(year), survivor, prior, portfolio, Map.of(), year, death.getYear());
+        return new SpousalIraRmdMembership(rolloverPaymentOwnership(year), survivor, prior, portfolio, Map.of(), year,
+                death.getYear(), false, false, beneficiaryRules);
     }
 
     com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership rolloverPaymentOwnership(int year) {

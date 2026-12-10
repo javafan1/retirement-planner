@@ -34,24 +34,29 @@ public final class FederalRetirementIntegration {
     }
 
     static void requireFrozenAdvancedIraSuccession(RetirementPlan plan, FederalRetirementDecision decision,
-            boolean sepSimple) {
+            boolean sepSimple, boolean employer) {
         boolean succession = decision.status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED;
-        if (succession || !sepSimple) {
+        if (succession || !sepSimple && !employer) {
             decision.requireSupported();
             requireFederalSuccessionSources(plan, decision);
         } else if (!plan.getConditionalBenefits().isEmpty()) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
                     "Frozen Advanced SEP/SIMPLE does not support conditional benefits.");
         }
-        requireFrozenAdvancedIraAccounts(plan, decision, sepSimple, succession);
+        requireFrozenAdvancedIraAccounts(plan, decision, sepSimple, employer, succession);
     }
 
     static void requireFrozenAdvancedIraAccounts(RetirementPlan plan, FederalRetirementDecision decision,
-            boolean sepSimple, boolean succession) {
+            boolean sepSimple, boolean employer, boolean succession) {
         com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
         boolean originalIraSuccession = false;
+        if (employer && plan.getAccountPortfolio().getAccounts().stream()
+                .filter(account -> account.getType().isPretaxEmployerPlan()).map(account -> account.getType()).distinct().count() != 1) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    "Frozen Advanced employer execution requires one original pretax employer product family.");
+        }
         for (var account : plan.getAccountPortfolio().getAccounts()) {
             switch (account.getType()) {
                 case SEP_IRA, SIMPLE_IRA, TRADITIONAL_IRA, ROLLOVER_IRA -> {
@@ -59,6 +64,13 @@ public final class FederalRetirementIntegration {
                         throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                                 "The original frozen Advanced IRA policy does not admit " + account.getType() + ".");
                     }
+                    originalIraSuccession |= SpousalInheritanceAdmission.hasFinancialExposure(account)
+                            && deaths.deathDate(account.getOwnership())
+                                    .filter(date -> date.getYear() == decision.year()).isPresent();
+                }
+                case TRADITIONAL_401K, TRADITIONAL_403B, TRADITIONAL_GOVERNMENTAL_457B -> {
+                    if (!employer) throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                            "The frozen Advanced IRA policy does not admit " + account.getType() + ".");
                     originalIraSuccession |= SpousalInheritanceAdmission.hasFinancialExposure(account)
                             && deaths.deathDate(account.getOwnership())
                                     .filter(date -> date.getYear() == decision.year()).isPresent();
@@ -76,7 +88,7 @@ public final class FederalRetirementIntegration {
                         "Advanced federal IRA succession does not support " + account.getType() + ".");
             }
         }
-        if ((succession || !sepSimple) && !originalIraSuccession) {
+        if ((succession || !sepSimple && !employer) && !originalIraSuccession) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                     "Advanced federal IRA succession requires an original deceased spouse Traditional or Rollover IRA.");
         }

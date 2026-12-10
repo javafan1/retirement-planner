@@ -551,6 +551,14 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                         event.eligibleTransferredBalance()));
             }
         }
+        if (federalOnly && com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
+                .isFrozenAdvancedIraVersion(verified.version())) {
+            var resolver = verified.frozenFederalOwnershipForReporting(frozen, Map.copyOf(events));
+            return resolver == null ? year -> List.of() : year -> {
+                var dispositions = resolver.apply(year).accounts();
+                return references.stream().map(dispositions::get).toList();
+            };
+        }
         var engine = new ProjectionEngine();
         if (federalOnly && engine.federalOnlyRetirementDecision(frozen).status()
                 == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {

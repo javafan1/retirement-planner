@@ -1160,13 +1160,21 @@ class ProjectionPdfExportTest {
             "true,true,TRADITIONAL_IRA,1960", "true,false,TRADITIONAL_IRA,1960", "false,true,TRADITIONAL_IRA,1960", "false,false,TRADITIONAL_IRA,1960",
             "true,true,ROLLOVER_IRA,1960", "false,false,ROLLOVER_IRA,1960", "true,true,TRADITIONAL_IRA,1975", "false,false,ROLLOVER_IRA,1975",
             "true,true,SEP_IRA,1960", "false,false,SEP_IRA,1960", "false,true,SEP_IRA,1975", "true,false,SEP_IRA,1975",
-            "false,true,SIMPLE_IRA,1960", "true,false,SIMPLE_IRA,1960", "true,true,SIMPLE_IRA,1975", "false,false,SIMPLE_IRA,1975"})
+            "false,true,SIMPLE_IRA,1960", "true,false,SIMPLE_IRA,1960", "true,true,SIMPLE_IRA,1975", "false,false,SIMPLE_IRA,1975",
+            "true,true,TRADITIONAL_401K,1960", "false,false,TRADITIONAL_401K,1960",
+            "true,true,TRADITIONAL_403B,1960", "false,false,TRADITIONAL_403B,1975",
+            "true,true,TRADITIONAL_GOVERNMENTAL_457B,1960", "false,false,TRADITIONAL_GOVERNMENTAL_457B,1960",
+            "false,true,TRADITIONAL_401K,1975", "true,false,TRADITIONAL_403B,1960",
+            "false,true,TRADITIONAL_GOVERNMENTAL_457B,1975"})
     void advancedIraSuccessionSurvivesProductionHistory(boolean primaryDies, boolean beneficiary,
             com.daviddunn.retirementplanner.domain.model.AccountType product, int decedentBirth,
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.domain.projection.SpousalIraDeathYearExecutionTest
                 .opening(primaryDies, beneficiary, 2040, "808000", "246000", decedentBirth, 1965);
+        if (product.isPretaxEmployerPlan()) {
+            com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 0, product);
+        }
         if (product.isSepOrSimpleIra()) {
             com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 0, product);
             var otherProduct = product == com.daviddunn.retirementplanner.domain.model.AccountType.SEP_IRA
@@ -1189,7 +1197,7 @@ class ProjectionPdfExportTest {
         controller.newPlan(plan);
         assertNotNull(controller.getCurrentProjection());
         var accepted = controller.getAcceptedProjectionSnapshot();
-        assertEquals(product.isSepOrSimpleIra() ? 6 : 5, accepted.version());
+        assertEquals(product.isPretaxEmployerPlan() ? 7 : product.isSepOrSimpleIra() ? 6 : 5, accepted.version());
         var replay = accepted.restoreProjection();
         for (int index = 0; index < 2; index++) {
             var control = basic.getYearAt(index);
@@ -1209,7 +1217,17 @@ class ProjectionPdfExportTest {
         if (decedentBirth == 1960) {
             assertF1Money("50000", replay.getFirstYear().getRequiredMinimumDistribution());
             assertF1Money("1780", replay.getFirstYear().getFederalIncomeTax());
-            assertF1Money(beneficiary ? "64425.90" : "42362.87", replay.getYearAt(1).getRequiredMinimumDistribution());
+            if (product.isPretaxEmployerPlan()) {
+                if (beneficiary) {
+                    assertF1Money("54468.09", replay.getYearAt(1).beneficiary401kRmds().getFirst().requiredAmount());
+                } else {
+                    var rollover = replay.getYearAt(1).spousal401kRollovers().getFirst();
+                    assertF1Money("713531.91", rollover.eligibleTransferredBalance());
+                    assertEquals(product, rollover.source().type());
+                }
+            } else {
+                assertF1Money(beneficiary ? "64425.90" : "42362.87", replay.getYearAt(1).getRequiredMinimumDistribution());
+            }
             var receipt = replay.getFirstYear().getIncomeSources().stream()
                     .filter(source -> source.successorRmd().isPresent()).findFirst().orElseThrow();
             assertF1Money("40000", receipt.grossAmount());
@@ -1235,6 +1253,7 @@ class ProjectionPdfExportTest {
             assertEquals(expected.id(), controller.getAcceptedProjectionSnapshot().id());
             assertEquals(expected.inputsDocument(), controller.getAcceptedProjectionSnapshot().inputsDocument());
             assertEquals(expected.annual(), controller.getAcceptedProjectionSnapshot().annual());
+            assertAcceptedLedgerWorkspace(controller, product, primaryDies);
             controller.save();
         }
         var copy = folder.resolve("advanced-ira-copy.json");
@@ -1258,6 +1277,11 @@ class ProjectionPdfExportTest {
             assertFrozenIraIgnoresInstalledRules(copy, current.id(), modifiedNiit.toUri().toURL(),
                     modifiedOrdinary.toUri().toURL(), modifiedBeneficiary.toUri().toURL());
         }
+        if (product.isPretaxEmployerPlan() && !beneficiary && decedentBirth == 1960) {
+            assertFrozenIraIgnoresInstalledRules(copy, current.id(), null, null, null);
+            assertFrozenEmployerRolloverTamperingRefused(current);
+        }
+        assertAcceptedLedgerWorkspace(controller, product, primaryDies);
         ProjectionChartViewTest.fx(() -> {
             var summary = new ResultsSummaryView(controller);
             summary.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
@@ -1266,8 +1290,88 @@ class ProjectionPdfExportTest {
             assertTrue(viewed.contains(current.id().toString()), viewed);
             assertTrue(viewed.contains("Federal NIIT $0.00"), viewed);
             assertTrue(viewed.contains("Federal calculation mode Advanced"), viewed);
-            if (product.isSepOrSimpleIra()) assertTrue(viewed.contains(product.toString()), viewed);
+            if (product.isSepOrSimpleIra() || product.isPretaxEmployerPlan()) assertTrue(viewed.contains(product.toString()), viewed);
+            if (product.isPretaxEmployerPlan() && !beneficiary && decedentBirth == 1960) {
+                assertTrue(viewed.contains("Pretax direct rollover"), viewed);
+                assertTrue(viewed.contains("virtual Traditional IRA"), viewed);
+                assertTrue(viewed.contains("713,531.91"), viewed);
+            }
         });
+    }
+
+    private static void assertAcceptedLedgerWorkspace(ApplicationController controller,
+            com.daviddunn.retirementplanner.domain.model.AccountType product, boolean primaryDies) throws Exception {
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        var uncaught = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        var previousHandler = new java.util.concurrent.atomic.AtomicReference<Thread.UncaughtExceptionHandler>();
+        try {
+            ProjectionChartViewTest.fx(() -> {
+                var thread = Thread.currentThread();
+                previousHandler.set(thread.getUncaughtExceptionHandler());
+                thread.setUncaughtExceptionHandler((ignored, failure) -> uncaught.compareAndSet(null, failure));
+                var root = new com.daviddunn.retirementplanner.ui.MainWindow(controller).createScene().getRoot();
+                var projection = controller.peekCurrentProjection();
+                long revision = controller.getSourcePlanRevision();
+                var viewMenu = com.daviddunn.retirementplanner.ui.MainWindowTestSupport.menuBar(root).getMenus().get(1);
+                var ledger = viewMenu.getItems().stream().filter(item -> "view-account-projection-ledger".equals(item.getId()))
+                        .findFirst().orElseThrow();
+                var results = viewMenu.getItems().stream().filter(item -> "view-results-summary".equals(item.getId()))
+                        .findFirst().orElseThrow();
+                ledger.fire();
+                results.fire();
+                ledger.fire();
+                ((javafx.scene.control.Button) root.lookup("#ledger-next-year")).fire();
+                var table = (javafx.scene.control.TableView<?>) root.lookup("#ledger-accounts");
+                var originalOwner = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+                var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+                int row = java.util.stream.IntStream.range(0, table.getItems().size())
+                        .filter(index -> product.toString().equals(table.getColumns().get(2).getCellData(index))
+                                && originalOwner.toString().equals(table.getColumns().get(3).getCellData(index)))
+                        .findFirst().orElseThrow();
+                assertTrue(table.getColumns().get(4).getCellData(row).toString().contains(survivor.toString()),
+                        () -> product + " authority: " + table.getColumns().get(4).getCellData(row));
+                var year = accepted.annual().years().get(1);
+                var balance = year.balances().stream().filter(item -> item.account() == row).findFirst().orElseThrow();
+                assertEquals(java.text.NumberFormat.getCurrencyInstance().format(balance.endingBalance()),
+                        table.getColumns().getLast().getCellData(row));
+                assertSame(projection, controller.peekCurrentProjection());
+                assertEquals(revision, controller.getSourcePlanRevision());
+                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+            });
+            ProjectionChartViewTest.fx(() -> assertNull(uncaught.get(), () -> String.valueOf(uncaught.get())));
+        } finally {
+            ProjectionChartViewTest.fx(() -> Thread.currentThread().setUncaughtExceptionHandler(previousHandler.get()));
+        }
+    }
+
+    private static void assertFrozenEmployerRolloverTamperingRefused(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot snapshot) throws Exception {
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var encode = codec.getClass().getDeclaredMethod("encodeDocument", Object.class);
+        var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        encode.setAccessible(true);
+        decode.setAccessible(true);
+        var encoded = (com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.Encoded)
+                encode.invoke(codec, snapshot);
+        assertEquals(snapshot, decode.invoke(codec, encoded.bytes(), snapshot.getClass()));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        var original = mapper.readTree(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(encoded.bytes())));
+        for (String field : List.of("eligibleTransferredBalance", "effectiveDate")) {
+            var altered = original.deepCopy();
+            var rollover = (com.fasterxml.jackson.databind.node.ObjectNode) altered.path("annual").path("spousal401kRollovers").path(0);
+            if (field.equals("effectiveDate")) rollover.put(field, "2041-01-02");
+            else rollover.put(field, new BigDecimal("713531.92"));
+            var corrupt = (com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.Encoded)
+                    encode.invoke(codec, altered);
+            var failure = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                    () -> decode.invoke(codec, corrupt.bytes(), snapshot.getClass()));
+            var cause = assertInstanceOf(java.io.IOException.class, failure.getCause());
+            String boundary = field.equals("effectiveDate") ? "Invalid retained direct rollover"
+                    : "Frozen federal IRA history differs from Advanced replay";
+            assertTrue(cause.getMessage().contains(boundary), cause::getMessage);
+        }
     }
 
     private static String ruleText(String resource) throws java.io.IOException {
@@ -1379,8 +1483,19 @@ class ProjectionPdfExportTest {
             assertTrue(com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.isFrozenAdvancedIraVersion(snapshot.version()));
             assertEquals(id, snapshot.id());
             var replay = snapshot.restoreProjection();
+            assertTrue(snapshot.annual().traditionalOwnershipForReporting(snapshot).apply(2041)
+                    .stream().anyMatch(java.util.Objects::nonNull));
             assertF1Money("1780", replay.getFirstYear().getFederalIncomeTax());
-            assertF1Money("64425.90", replay.getYearAt(1).getRequiredMinimumDistribution());
+            if (snapshot.version() == 7) {
+                var next = replay.getYearAt(1);
+                if (next.spousal401kRollovers().isEmpty()) {
+                    assertF1Money("54468.09", next.beneficiary401kRmds().getFirst().requiredAmount());
+                } else {
+                    assertF1Money("713531.91", next.spousal401kRollovers().getFirst().eligibleTransferredBalance());
+                }
+            } else {
+                assertF1Money("64425.90", replay.getYearAt(1).getRequiredMinimumDistribution());
+            }
             assertF1Money("0", replay.getYearAt(1).getIncomeSources().stream()
                     .flatMap(source -> source.niit().stream()).findFirst().orElseThrow().tax());
         }
