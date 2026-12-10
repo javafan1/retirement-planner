@@ -56,6 +56,8 @@ public class ProjectionEngine {
 
     public static final String FEDERAL_ONLY_POLICY = "FEDERAL-ONLY-STATE-LOCAL-OFF-V1";
 
+    private enum FrozenEmployerProfile { NONE, PRETAX, DESIGNATED_ROTH }
+
     /** Shared admission checks, including runs ending at opening without annual execution. */
     public static void validateSinglePersonProjection(RetirementPlan plan, ProjectionEvaluationContext context) {
         validateProjectionInputs(plan, context, com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.ENABLED,
@@ -64,15 +66,18 @@ public class ProjectionEngine {
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit) {
-        validateProjectionInputs(plan, context, policy, modelsNiit, false, false);
+        validateProjectionInputs(plan, context, policy, modelsNiit, false, FrozenEmployerProfile.NONE);
     }
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
-            com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit, boolean frozenSepSimple, boolean frozenEmployer) {
+            com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit,
+            boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer) {
         if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                 account.getType().isSepOrSimpleIra() && !frozenSepSimple
                 || account.getType().requiresExpandedEmployerFederalProfile()
-                    && !(frozenEmployer && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B))
+                    && !(frozenEmployer == FrozenEmployerProfile.PRETAX
+                            && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
+                    && !(frozenEmployer == FrozenEmployerProfile.DESIGNATED_ROTH && account.getType().isRothEmployerPlan()))
                 && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
                     || com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
                         != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)) {
@@ -566,7 +571,7 @@ public class ProjectionEngine {
     public static final String FEDERAL_ONLY_ROTH_EMPLOYER_POLICY =
             "FEDERAL-ONLY-ROTH-401K-SUCCESSION-V1";
 
-    private static boolean hasOriginalRothEmployer(RetirementPlan plan) {
+    public static boolean hasOriginalRothEmployer(RetirementPlan plan) {
         return plan.getAccountPortfolio().getAccounts().stream()
                 .anyMatch(account -> account.getType().isRothEmployerPlan());
     }
@@ -575,8 +580,21 @@ public class ProjectionEngine {
         if (!hasOriginalRothEmployer(plan)) return false;
         var decision = new ProjectionEngine().federalOnlyRetirementDecision(plan);
         if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
-        FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+        if (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+                && plan.getIndependentTaxPolicy() == null) {
+            FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
+        } else {
+            FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
+        }
         return true;
+    }
+
+    /** The existing ordinary Roth 401(k) profile continues through its established route. */
+    public boolean requiresFrozenAdvancedRothEmployer(RetirementPlan plan) {
+        return hasOriginalRothEmployer(plan)
+                && (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                        account.getType().isRothEmployerPlan() && account.getType().requiresExpandedEmployerFederalProfile())
+                    || federalOnlyRetirementDecision(plan).status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED);
     }
 
     private static boolean hasOriginal403b(RetirementPlan plan) {
@@ -687,16 +705,31 @@ public class ProjectionEngine {
         }
         var engine = new ProjectionEngine(new TaxFundingCalculator().withFrozenLegacyNiitRules(niitRules),
                 null, false, false, false, needsOwnerAccessibleSuccessorPolicy(plan), java.util.Objects.requireNonNull(rules));
-        return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules), sepSimple, employer);
+        return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules), sepSimple,
+                employer ? FrozenEmployerProfile.PRETAX : FrozenEmployerProfile.NONE);
+    }
+
+    public static ProjectionExecutionResult projectFrozenAdvancedRothEmployer(RetirementPlan plan, GovernmentRules rules,
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
+        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+                || plan.getIndependentTaxPolicy() != null) {
+            throw new IllegalArgumentException("Frozen designated Roth employer execution requires legacy Advanced inputs.");
+        }
+        var engine = new ProjectionEngine(new TaxFundingCalculator().withFrozenLegacyNiitRules(niitRules),
+                null, false, false, false, false, java.util.Objects.requireNonNull(rules));
+        return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules), false,
+                FrozenEmployerProfile.DESIGNATED_ROTH);
     }
 
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
-        return projectFederalOnly(plan, null, false, false);
+        return projectFederalOnly(plan, null, false, FrozenEmployerProfile.NONE);
     }
 
     private ProjectionExecutionResult projectFederalOnly(RetirementPlan plan,
-            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules, boolean sepSimple, boolean employer) {
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules,
+            boolean sepSimple, FrozenEmployerProfile employerProfile) {
         var decision = federalOnlyRetirementDecision(plan);
         var engine = new ProjectionEngine(taxFundingCalculator.withoutStateLocalTax(), null, false, true,
                 legacyTaxableOwnership, ownerAccessibleSuccessors,
@@ -705,7 +738,13 @@ public class ProjectionEngine {
         RothEmployerSuccession roth = null;
         boolean mixedIras = false;
         boolean originalRolloverFamily = hasOriginalRolloverIra(plan);
-        if (sepSimple || employer) FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(plan, decision, sepSimple, employer);
+        boolean employer = employerProfile == FrozenEmployerProfile.PRETAX;
+        boolean designatedRoth = employerProfile == FrozenEmployerProfile.DESIGNATED_ROTH;
+        if (designatedRoth) {
+            FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
+        } else if (sepSimple || employer) {
+            FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(plan, decision, sepSimple, employer);
+        }
         if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
             SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
             if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
@@ -715,7 +754,7 @@ public class ProjectionEngine {
         } else {
             if (beneficiaryRules == null) {
                 FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
-            } else if (!sepSimple && !employer) {
+            } else if (!sepSimple && !employer && !designatedRoth) {
                 FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(plan, decision, false, false);
             }
             mixedIras = hasOriginalRothIra(plan);
@@ -736,7 +775,7 @@ public class ProjectionEngine {
         String policy = plan.getAccountPortfolio().getAccounts().stream()
                 .anyMatch(account -> account.getType().requiresExpandedEmployerFederalProfile())
                 ? FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY
-                : retirement != null && hasOriginalRothEmployer(plan) ? FEDERAL_ONLY_ROTH_EMPLOYER_POLICY
+                : designatedRoth || retirement != null && hasOriginalRothEmployer(plan) ? FEDERAL_ONLY_ROTH_EMPLOYER_POLICY
                 : (retirement != null || employer) && hasOriginal403b(plan) ? FEDERAL_ONLY_403B_POLICY
                 : (retirement != null || employer) && hasOriginal401k(plan) ? FEDERAL_ONLY_EMPLOYER_POLICY
                 : retirement != null && originalRolloverFamily
@@ -744,7 +783,8 @@ public class ProjectionEngine {
                 : survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
-                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth, sepSimple, employer);
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
+                sepSimple, employerProfile);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
                     new ProjectionExecutionResult.FederalOnlyEvidence(policy,
@@ -1297,12 +1337,13 @@ public class ProjectionEngine {
     private ProjectionExecutionResult runProjection(RetirementPlan plan, ProjectionEvaluationContext evaluationContext,
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
             RothEmployerSuccession rothSuccession) {
-        return runProjection(plan, evaluationContext, economicPath, structured, spousalIra, versionedRoth, rothSuccession, false, false);
+        return runProjection(plan, evaluationContext, economicPath, structured, spousalIra, versionedRoth, rothSuccession,
+                false, FrozenEmployerProfile.NONE);
     }
 
     private ProjectionExecutionResult runProjection(RetirementPlan plan, ProjectionEvaluationContext evaluationContext,
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
-            RothEmployerSuccession rothSuccession, boolean frozenSepSimple, boolean frozenEmployer) {
+            RothEmployerSuccession rothSuccession, boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer) {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();

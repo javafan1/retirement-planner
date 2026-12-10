@@ -1231,6 +1231,309 @@ public class FederalOnlyExecutionTest {
         assertThrows(SpousalIraRmdUnavailable.class, () -> advancedEmployer(plan));
     }
 
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"ROTH_401K", "ROTH_403B", "ROTH_GOVERNMENTAL_457B"})
+    void advancedDesignatedRothGrowthAndQualifiedSpending(AccountType type) {
+        var date = LocalDate.of(2026, 1, 1);
+        var primary = new Person("Synthetic", "Primary", LocalDate.of(1946, 1, 1));
+        var household = new Household(primary);
+        household.addExpense(new Expense("Synthetic spending", new BigDecimal("40000")));
+        var account = AccountFactory.create(type, "Synthetic designated Roth", AccountOwnership.PRIMARY,
+                new BigDecimal("500000"));
+        var plan = new RetirementPlan(household, new AccountPortfolio(List.of(account)),
+                new PlanningAssumptions(new BigDecimal("0.05"), BigDecimal.ZERO, 1, date));
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        // One annual base Medicare premium is payable at this age, in addition to ordinary spending.
+        var result = type == AccountType.ROTH_401K ? engine.projectFederalOnly(plan)
+                : CompleteProjectionSnapshot.freezeAdvancedRothEmployer(CompleteProjectionSnapshot.freeze(plan)).execute();
+        var row = assertInstanceOf(ProjectionExecutionResult.Completed.class, result).completedYears().getFirst();
+        money("500000", row.getBeginningInvestableAssets());
+        money("25000", row.getInvestmentGrowth());
+        money("2434.80", row.getAnnualMedicarePremium());
+        money("482565.20", row.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("0", row.getRequiredMinimumDistribution());
+        money("0", row.getFederalIncomeTax());
+        money("0", row.getAdjustedGrossIncome());
+        assertTrue(row.stateLocalTaxesDisabled());
+        var receipt = row.getIncomeSources().stream().filter(source -> source.account()
+                .filter(ref -> ref.type() == type).isPresent()).findFirst().orElseThrow();
+        money("42434.80", receipt.grossAmount());
+        money("0", receipt.modeledTaxableAmount().orElseThrow());
+        var niit = row.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+        money("0", niit.magi());
+        money("0", niit.taxableInterest().add(niit.taxableAnnuities()));
+        money("0", niit.tax());
+        money("500000", account.getCurrentBalance());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"ROTH_401K,true,false,1960,true", "ROTH_401K,false,true,1980,false",
+            "ROTH_403B,false,true,1960,true", "ROTH_403B,true,false,1980,false",
+            "ROTH_GOVERNMENTAL_457B,true,true,1980,true", "ROTH_GOVERNMENTAL_457B,false,false,1960,false"})
+    void advancedDesignatedRothSuccessorSpendingAndTaxFunding(AccountType type,
+            boolean primaryDies, boolean beneficiary, int decedentBirth, boolean cashReserve) {
+        var plan = designatedRothSuccessor(type, primaryDies, beneficiary, decedentBirth, cashReserve);
+        assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                CompleteProjectionSnapshot.freezeAdvancedRothEmployer(CompleteProjectionSnapshot.freeze(plan)).execute());
+        assertDesignatedRothSuccessorOracle(completed.projection(), cashReserve);
+        var event = completed.rothSuccession().transfers().getFirst();
+        assertEquals(type, event.source().type());
+        assertEquals(primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE, event.source().owner());
+        assertEquals(AccountType.ROTH_IRA, event.destination().type());
+        assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, event.destination().owner());
+        assertEquals(LocalDate.of(2041, 1, 1), event.effectiveDate());
+        money(cashReserve ? "350000" : "367500", event.amount());
+    }
+
+    public static RetirementPlan designatedRothSuccessor(AccountType type,
+            boolean primaryDies, boolean beneficiary, int decedentBirth, boolean cashReserve) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "0", "0", decedentBirth, 1965);
+        var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().forEach(portfolio::removeAccount);
+        portfolio.addAccount(AccountFactory.create(type, "Synthetic employer Roth", deceased, new BigDecimal("350000")));
+        if (cashReserve) {
+            portfolio.addAccount(AccountFactory.create(AccountType.CHECKING, "Synthetic reserve",
+                    AccountOwnership.JOINT, new BigDecimal("4000")));
+        }
+        var person = plan.getHousehold().peopleByOwner().get(survivor);
+        var oldBenefit = person.getIncomeSources().getFirst();
+        person.replaceIncomeSource(oldBenefit, new com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome(
+                "Synthetic tax threshold control", survivor, person.getBirthDate().plusYears(67), null,
+                new BigDecimal("8000"), 67, BigDecimal.ZERO, 2040));
+        if (!cashReserve) {
+            var economic = plan.getPlanningAssumptions().getEconomicAssumptions();
+            plan.setPlanningAssumptions(plan.getPlanningAssumptions().withEconomicAssumptions(
+                    new EconomicAssumptions(new BigDecimal("0.05"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
+                            .withSpousalInheritance(economic.getSpousalInheritance())));
+            plan.getHousehold().addExpense(new Expense("Synthetic opening expenses", new BigDecimal("93565.20"),
+                    GrowthCategory.GENERAL, LocalDate.of(2040, 1, 1), LocalDate.of(2040, 12, 31), ExpenseType.RECURRING));
+        }
+        plan.getHousehold().addExpense(new Expense("Synthetic recurring expenses", new BigDecimal("97000"),
+                GrowthCategory.GENERAL, LocalDate.of(cashReserve ? 2040 : 2041, 1, 1), null, ExpenseType.RECURRING));
+        plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
+        return plan;
+    }
+
+    public static void assertDesignatedRothSuccessorOracle(Projection projection, boolean cashReserve) {
+        var death = projection.getFirstYear();
+        var next = projection.getYearAt(1);
+        // $96,000 gross Social Security yields $48,000 provisional income. The single
+        // calculation includes $4,500 + 85% of $14,000. $300 after deduction costs $30.
+        money("9400", death.getTaxableSocialSecurity());
+        money("0", death.getFederalIncomeTax());
+        money("16400", next.getTaxableSocialSecurity());
+        money("16400", next.getAdjustedGrossIncome());
+        money("300", next.getFederalTaxableIncome());
+        money("30", next.getFederalIncomeTax());
+        money("30", next.getTaxFundingWithdrawal());
+        money(cashReserve ? "350000" : "367500", death.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money("0", next.getEndingAccountSnapshots().getFirst().getEndingBalance());
+        money(cashReserve ? "347100.40" : "382410.20", next.getEndingAccountSnapshots().getLast().getEndingBalance());
+        money(cashReserve ? "0" : "18375", next.getInvestmentGrowth());
+        for (var year : List.of(death, next)) {
+            money("2434.80", year.getAnnualMedicarePremium());
+            money("0", year.getRequiredMinimumDistribution());
+            money("0", year.getRothConversion());
+            money("0", year.getStateIncomeTax());
+            assertTrue(year.stateLocalTaxesDisabled());
+            var niit = year.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+            money(year == death ? "9400" : "16400", niit.magi());
+            money("0", niit.taxableInterest().add(niit.taxableAnnuities()));
+            money("0", niit.tax());
+        }
+        var rothDebits = next.getIncomeSources().stream()
+                .filter(source -> source.account().filter(ref -> ref.type() == AccountType.ROTH_IRA).isPresent()).toList();
+        assertEquals(2, rothDebits.size());
+        rothDebits.forEach(source -> money("0", source.modeledTaxableAmount().orElseThrow()));
+        money(cashReserve ? "2869.60" : "3434.80", rothDebits.stream()
+                .filter(source -> source.purpose() != IncomeSourceAttribution.Purpose.TAX_FUNDING)
+                .findFirst().orElseThrow().grossAmount());
+        money("30", rothDebits.stream().filter(source -> source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING)
+                .findFirst().orElseThrow().grossAmount());
+    }
+
+    @Test
+    void advancedDesignatedRothCanExhaustReceivingAccountAtExactSettlement() {
+        var plan = designatedRothSuccessor(AccountType.ROTH_403B, true, true, 1960, true);
+        plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(new BigDecimal("2899.60"));
+        assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                CompleteProjectionSnapshot.freezeAdvancedRothEmployer(CompleteProjectionSnapshot.freeze(plan)).execute());
+        var next = outcome.completedYears().getLast();
+        money("2899.60", outcome.rothSuccession().transfers().getFirst().amount());
+        money("30", next.getTaxFundingWithdrawal());
+        money("0", next.getEndingInvestableAssets());
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "inherited,An inherited opening account requires separate federal distribution treatment",
+            "chronology,Death falls in the final projection year",
+            "mixedRoth,one original designated Roth employer product family",
+            "mixedPretax,does not support Traditional 401(k)",
+            "brokerage,no supported realized-gain/basis attribution",
+            "authority,Confirm the Roth 403(b) rollover",
+            "receiver,A Roth IRA owned by the surviving spouse is required",
+            "ambiguous,Multiple survivor Roth IRAs require an explicit rollover linkage",
+            "cashGrowth,no recognized-interest or realized-gain split",
+            "state,expanded employer accounts require Basic mode with state and local income taxes OFF"})
+    void advancedDesignatedRothRefusesUnsupportedInputs(String fault, String diagnostic) {
+        var plan = designatedRothSuccessor(AccountType.ROTH_403B, true, true, 1960, true);
+        var portfolio = plan.getAccountPortfolio();
+        var receiving = new RothIRA("Synthetic receiving Roth IRA", AccountOwnership.SPOUSE, BigDecimal.ZERO);
+        if (!fault.equals("receiver")) portfolio.addAccount(receiving);
+        switch (fault) {
+            case "inherited" -> portfolio.addAccount(AccountFactory.createInherited(AccountType.INHERITED_ROTH_IRA,
+                    "Synthetic inherited Roth", AccountOwnership.SPOUSE, BigDecimal.ONE,
+                    new com.daviddunn.retirementplanner.domain.financial.InheritedAccountInformation(
+                            LocalDate.of(1940, 1, 1), LocalDate.of(2039, 1, 1), BeneficiaryRelationship.SPOUSE)));
+            case "chronology" -> {
+                var old = plan.getPlanningAssumptions();
+                plan.setPlanningAssumptions(new PlanningAssumptions(old.getEconomicAssumptions(), old.getTaxAssumptions(),
+                        old.getWithdrawalAssumptions(), old.getDeathScenarioAssumptions(), 1,
+                        old.getProjectionStartDate(), old.getStateTaxAssumptions()));
+            }
+            case "mixedRoth" -> portfolio.addAccount(AccountFactory.create(AccountType.ROTH_401K,
+                    "Different designated Roth product", AccountOwnership.SPOUSE, BigDecimal.ONE));
+            case "mixedPretax" -> portfolio.addAccount(AccountFactory.create(AccountType.TRADITIONAL_401K,
+                    "Different pretax product", AccountOwnership.SPOUSE, BigDecimal.ONE));
+            case "brokerage" -> portfolio.addAccount(AccountFactory.create(AccountType.BROKERAGE,
+                    "Unclassified brokerage", AccountOwnership.SPOUSE, BigDecimal.ONE));
+            case "ambiguous" -> portfolio.addAccount(new RothIRA("Second receiving Roth IRA", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+            case "cashGrowth" -> {
+                var old = plan.getPlanningAssumptions();
+                plan.setPlanningAssumptions(old.withEconomicAssumptions(
+                        new EconomicAssumptions(new BigDecimal("0.05"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
+                                .withSpousalInheritance(old.getEconomicAssumptions().getSpousalInheritance())));
+                assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+            }
+            case "authority", "receiver", "state" -> { }
+            default -> throw new AssertionError(fault);
+        }
+        var refusal = assertThrows(RuntimeException.class, () -> {
+            if (fault.equals("ambiguous")) new RothConversionDestinationService().applyRolloverDestinations(plan);
+            else if (fault.equals("state")) new ProjectionEngine().project(plan);
+            else CompleteProjectionSnapshot.freezeAdvancedRothEmployer(CompleteProjectionSnapshot.freeze(plan)).execute();
+        });
+        assertTrue(refusal.getMessage().contains(diagnostic), refusal::getMessage);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"ROTH_401K", "ROTH_403B", "ROTH_GOVERNMENTAL_457B"})
+    void advancedDesignatedRothHistoryRejectsIndependentFinancialMutations(AccountType product) throws Exception {
+        var plan = designatedRothSuccessor(product, true, true, 1960, true);
+        assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+        var inputs = CompleteProjectionSnapshot.freezeAdvancedRothEmployer(CompleteProjectionSnapshot.freeze(plan));
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+        var snapshot = CompleteProjectionSnapshot.captureFrozenAdvancedIra(
+                java.util.UUID.randomUUID(), inputs, outcome, java.time.Instant.now());
+        var codec = new com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec();
+        var encode = codec.getClass().getDeclaredMethod("encodeProjectionDocument", Object.class);
+        var decode = codec.getClass().getDeclaredMethod("decodeDocument", byte[].class, Class.class);
+        encode.setAccessible(true);
+        decode.setAccessible(true);
+        var encoded = (com.daviddunn.retirementplanner.persistence.AnalysisSnapshotCodec.Encoded)
+                encode.invoke(codec, snapshot);
+        assertEquals(snapshot, decode.invoke(codec, encoded.bytes(), CompleteProjectionSnapshot.class));
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper()
+                .enable(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(com.fasterxml.jackson.databind.node.JsonNodeFactory.withExactBigDecimals(true));
+        var original = mapper.readTree(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(encoded.bytes())));
+        assertEquals(snapshot, decode.invoke(codec, compressConversionSnapshot(mapper, asObject(original)),
+                CompleteProjectionSnapshot.class));
+        for (String fault : List.of("version", "policy", "digest", "missingRules", "governmentRules", "niitRules",
+                "beneficiaryRules", "product", "pretaxProduct", "sourceOccurrence", "originalOwner", "survivor",
+                "destination", "rolloverDate", "rolloverAmount", "qualifiedAmount", "qualifiedTax",
+                "rmd", "state", "niitReceipt")) {
+            var altered = original.deepCopy();
+            var envelope = asObject(mapper.readTree(altered.path("inputsDocument").asText()));
+            var annual = altered.path("annual");
+            var account = asObject(annual.path("accounts").path(0));
+            var next = asObject(annual.path("years").path(1));
+            var transfer = asObject(annual.path("rothSuccession").path("transfers").path(0));
+            int destination = transfer.path("destination").path("account").asInt();
+            var withdrawal = asObject(java.util.stream.StreamSupport.stream(next.path("sources").spliterator(), false)
+                    .filter(node -> node.path("account").path("account").asInt(-1) == destination
+                            && "TAX_FUNDING".equals(node.path("purpose").asText()))
+                    .findFirst().orElseThrow());
+            String boundary = "Frozen federal IRA history differs from Advanced replay";
+            switch (fault) {
+                case "version" -> {
+                    asObject(altered).put("version", 7);
+                    boundary = "policy does not match the complete snapshot version";
+                }
+                case "policy" -> {
+                    envelope.put("policy", CompleteProjectionSnapshot.FROZEN_ADVANCED_IRA_POLICY);
+                    boundary = "policy does not match the complete snapshot version";
+                }
+                case "digest" -> {
+                    asObject(altered).put("inputDigest", "0".repeat(64));
+                    boundary = "projection input digest mismatch";
+                }
+                case "missingRules" -> {
+                    envelope.remove("niitRules");
+                    boundary = "Frozen NIIT rules required";
+                }
+                case "governmentRules", "niitRules", "beneficiaryRules" -> {
+                    var payload = asObject(envelope.path(fault));
+                    payload.put("payload", payload.path("payload").asText() + " ");
+                    boundary = switch (fault) {
+                        case "governmentRules" -> "SHA-256 mismatch";
+                        case "niitRules" -> "Frozen NIIT rules SHA-256 mismatch";
+                        default -> "Unverified frozen Single Life RMD table";
+                    };
+                }
+                case "product" -> account.put("type", product == AccountType.ROTH_GOVERNMENTAL_457B
+                        ? "ROTH_403B" : "ROTH_GOVERNMENTAL_457B");
+                case "pretaxProduct" -> account.put("type", "TRADITIONAL_" + product.name().substring("ROTH_".length()));
+                case "sourceOccurrence" -> asObject(transfer.path("source")).put("account", destination);
+                case "originalOwner" -> account.put("owner", "SPOUSE");
+                case "survivor" -> asObject(transfer.path("authorization")).put("survivor", "PRIMARY");
+                case "destination" -> asObject(transfer.path("destination")).put("account", 1);
+                case "rolloverDate" -> transfer.put("effectiveDate", "2041-01-02");
+                case "rolloverAmount" -> transfer.put("amount", new BigDecimal("350000.01"));
+                case "qualifiedAmount" -> withdrawal.put("gross", new BigDecimal("30.01"));
+                case "qualifiedTax" -> withdrawal.put("taxable", BigDecimal.ONE);
+                case "rmd" -> next.put("rmd", BigDecimal.ONE);
+                case "state" -> {
+                    next.put("stateTax", BigDecimal.ONE);
+                    boundary = "Federal-only history requires complete years without state tax";
+                }
+                case "niitReceipt" -> {
+                    asObject(next.findValue("niit")).put("tax", BigDecimal.ONE);
+                    boundary = "NIIT";
+                }
+                default -> throw new AssertionError(fault);
+            }
+            if (fault.equals("product") && product == AccountType.ROTH_401K
+                    || fault.equals("pretaxProduct") && product == AccountType.ROTH_403B) {
+                boundary = "Expanded employer account types require their federal-only schema";
+            }
+            if (List.of("policy", "missingRules", "governmentRules", "niitRules", "beneficiaryRules").contains(fault)) {
+                String document = mapper.writeValueAsString(envelope);
+                asObject(altered).put("inputsDocument", document);
+                asObject(altered).put("inputDigest", CompleteProjectionSnapshot.digest(document));
+            }
+            assertNotEquals(original, altered, fault);
+            var refused = assertThrows(java.lang.reflect.InvocationTargetException.class,
+                    () -> decode.invoke(codec, compressConversionSnapshot(mapper, asObject(altered)),
+                            CompleteProjectionSnapshot.class), fault);
+            assertInstanceOf(java.io.IOException.class, refused.getCause(), fault);
+            var diagnosis = new StringBuilder();
+            for (Throwable error = refused.getCause(); error != null; error = error.getCause()) {
+                diagnosis.append(error.getMessage()).append('\n');
+            }
+            assertTrue(diagnosis.toString().contains(boundary), fault + " failed at " + diagnosis);
+        }
+    }
+
+    private static com.fasterxml.jackson.databind.node.ObjectNode asObject(com.fasterxml.jackson.databind.JsonNode node) {
+        return (com.fasterxml.jackson.databind.node.ObjectNode) node;
+    }
+
     private static List<ProjectionYear> advancedEmployer(RetirementPlan plan) {
         var inputs = CompleteProjectionSnapshot.freezeAdvancedIra(CompleteProjectionSnapshot.freeze(plan), false, true);
         return assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute()).completedYears();

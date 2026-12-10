@@ -1710,8 +1710,11 @@ public class ApplicationController {
             if (ownerAccessible) engine = engine.withOwnerAccessibleSuccessors();
             boolean sepSimple = ProjectionEngine.hasSepSimpleIra(executionPlan);
             boolean pretaxEmployer = ProjectionEngine.hasPretaxEmployerPlan(executionPlan);
-            var frozenIra = federalOnly
-                    && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+            boolean frozenAdvancedFederal = federalOnly
+                    && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED;
+            var frozenIra = frozenAdvancedFederal && engine.requiresFrozenAdvancedRothEmployer(executionPlan)
+                    ? CompleteProjectionSnapshot.freezeAdvancedRothEmployer(inputDocument)
+                    : frozenAdvancedFederal
                     && (sepSimple || executionPlan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                             account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_GOVERNMENTAL_457B)
                             || engine.federalOnlyRetirementDecision(executionPlan).status()

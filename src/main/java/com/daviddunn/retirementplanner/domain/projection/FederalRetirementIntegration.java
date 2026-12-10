@@ -46,6 +46,40 @@ public final class FederalRetirementIntegration {
         requireFrozenAdvancedIraAccounts(plan, decision, sepSimple, employer, succession);
     }
 
+    static void requireFrozenAdvancedRothEmployer(RetirementPlan plan, FederalRetirementDecision decision) {
+        if (decision.status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
+            decision.requireSupported();
+        }
+        com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+        if (!supportsTaxSources(plan)) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
+                    "Advanced designated Roth employer execution requires conversions and conditional benefits to be off.");
+        }
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        if (accounts.stream().map(account -> account.getType()).filter(type -> type.isRothEmployerPlan())
+                .distinct().count() != 1) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                    "Advanced designated Roth employer execution requires one original designated Roth employer product family.");
+        }
+        for (var account : accounts) {
+            switch (account.getType()) {
+                case ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B, ROTH_IRA -> {
+                    if (account.getOpeningRmdAccountData() != null) {
+                        throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNRESOLVED_MANDATORY_DISTRIBUTION,
+                                account.getType() + " has unresolved opening RMD evidence.");
+                    }
+                }
+                case CHECKING, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> { }
+                default -> throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
+                        "Advanced designated Roth employer execution does not support " + account.getType() + ".");
+            }
+        }
+        if (plan.getPlanningAssumptions().getProjectionStartDate().getYear() < 2024) {
+            throw new SpousalIraRmdUnavailable(decision.year(), Reason.INVALID_OWNERSHIP_CHRONOLOGY,
+                    "The designated Roth employer profile requires a projection start in 2024 or later.");
+        }
+    }
+
     static void requireFrozenAdvancedIraAccounts(RetirementPlan plan, FederalRetirementDecision decision,
             boolean sepSimple, boolean employer, boolean succession) {
         com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);

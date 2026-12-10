@@ -39,6 +39,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public static final int FROZEN_ADVANCED_SEP_SIMPLE_VERSION = 6;
     public static final int FROZEN_ADVANCED_EMPLOYER_VERSION = 7;
     public static final String FROZEN_ADVANCED_EMPLOYER_POLICY = "LEGACY_ADVANCED_FEDERAL_PRETAX_EMPLOYER_FROZEN_RULES_V1";
+    public static final int FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION = 8;
+    public static final String FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY =
+            "LEGACY_ADVANCED_FEDERAL_DESIGNATED_ROTH_EMPLOYER_FROZEN_RULES_V1";
     public static final String FROZEN_ADVANCED_SEP_SIMPLE_POLICY = "LEGACY_ADVANCED_FEDERAL_SEP_SIMPLE_IRA_FROZEN_RULES_V1";
     public static final String FROZEN_ADVANCED_IRA_POLICY = "LEGACY_ADVANCED_FEDERAL_IRA_SUCCESSION_FROZEN_RULES_V1";
     public static final String INDEPENDENT_FEDERAL_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_ON_V1";
@@ -120,11 +123,13 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
         public FrozenAdvancedIraInputs {
             var original = restoreInputs(Objects.requireNonNull(planDocument));
-            boolean sepSimple = ProjectionEngine.hasSepSimpleIra(executionPlan(original));
+            var plan = executionPlan(original);
+            boolean sepSimple = ProjectionEngine.hasSepSimpleIra(plan);
             if (!FROZEN_ADVANCED_IRA_POLICY.equals(policy)
                     && !(sepSimple && FROZEN_ADVANCED_SEP_SIMPLE_POLICY.equals(policy))
                     && !(!sepSimple && FROZEN_ADVANCED_EMPLOYER_POLICY.equals(policy)
-                            && ProjectionEngine.hasPretaxEmployerPlan(executionPlan(original)))) {
+                            && ProjectionEngine.hasPretaxEmployerPlan(plan))
+                    && !(FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY.equals(policy) && ProjectionEngine.hasOriginalRothEmployer(plan))) {
                 throw new IllegalArgumentException("Unsupported frozen federal IRA policy for the original account inventory.");
             }
             if (original.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED
@@ -157,6 +162,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         public RetirementPlan plan() { return executionPlan(restoreInputs(planDocument)); }
 
         public int snapshotVersion() {
+            if (FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY.equals(policy)) return FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION;
             if (FROZEN_ADVANCED_EMPLOYER_POLICY.equals(policy)) return FROZEN_ADVANCED_EMPLOYER_VERSION;
             return FROZEN_ADVANCED_SEP_SIMPLE_POLICY.equals(policy)
                     ? FROZEN_ADVANCED_SEP_SIMPLE_VERSION : FROZEN_ADVANCED_IRA_VERSION;
@@ -171,6 +177,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
 
         public com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult execute() {
+            if (snapshotVersion() == FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION) {
+                return ProjectionEngine.projectFrozenAdvancedRothEmployer(plan(), governmentRules.rules(), niitRules, beneficiaryRules);
+            }
             return ProjectionEngine.projectFrozenAdvancedIra(plan(), governmentRules.rules(), niitRules, beneficiaryRules,
                     snapshotVersion() == FROZEN_ADVANCED_SEP_SIMPLE_VERSION,
                     snapshotVersion() == FROZEN_ADVANCED_EMPLOYER_VERSION);
@@ -186,8 +195,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public static FrozenAdvancedIraInputs freezeAdvancedIra(String planDocument, boolean sepSimple, boolean employer) {
-        return new FrozenAdvancedIraInputs(employer ? FROZEN_ADVANCED_EMPLOYER_POLICY
-                : sepSimple ? FROZEN_ADVANCED_SEP_SIMPLE_POLICY : FROZEN_ADVANCED_IRA_POLICY, planDocument,
+        return freezeAdvancedFederal(planDocument, employer ? FROZEN_ADVANCED_EMPLOYER_POLICY
+                : sepSimple ? FROZEN_ADVANCED_SEP_SIMPLE_POLICY : FROZEN_ADVANCED_IRA_POLICY);
+    }
+
+    public static FrozenAdvancedIraInputs freezeAdvancedRothEmployer(String planDocument) {
+        return freezeAdvancedFederal(planDocument, FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY);
+    }
+
+    private static FrozenAdvancedIraInputs freezeAdvancedFederal(String planDocument, String policy) {
+        return new FrozenAdvancedIraInputs(policy, planDocument,
                 com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled(),
                 com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled(),
                 com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled());
@@ -216,18 +233,22 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public static boolean isFrozenAdvancedIraVersion(int version) {
         return version == FROZEN_ADVANCED_IRA_VERSION || version == FROZEN_ADVANCED_SEP_SIMPLE_VERSION
-                || version == FROZEN_ADVANCED_EMPLOYER_VERSION;
+                || version == FROZEN_ADVANCED_EMPLOYER_VERSION || version == FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION;
     }
 
     private static Projection replayFrozenAdvancedIra(int version, String document, String provenance, RetainedProjectionSnapshot annual,
             List<NonInvestableYear> assets, Summary summary, BreakEvenPlanSummary people) {
         var inputs = FrozenAdvancedIraInputs.decode(version, document);
         var plan = inputs.plan();
-        if ((version == FROZEN_ADVANCED_EMPLOYER_VERSION
-                ? annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
-                    && annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
-                    && annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA
-                : annual.schemaVersion() != RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA)
+        boolean supportedSchema = switch (version) {
+            case FROZEN_ADVANCED_EMPLOYER_VERSION -> annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
+                    || annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
+                    || annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA;
+            case FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION -> annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA
+                    || annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA;
+            default -> annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_SCHEMA;
+        };
+        if (!supportedSchema
                 || !(inputs.execute() instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed)
                 || version == FROZEN_ADVANCED_IRA_VERSION && completed.federalOnly().retirementDecision().status()
                         != com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
@@ -1033,6 +1054,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private String recordedInheritancePlanningDisclosure() {
+        if (version == FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION) {
+            return designatedRothEmployerPlanningDisclosure();
+        }
         if (isFrozenAdvancedIraVersion(version)) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             if (version != FROZEN_ADVANCED_IRA_VERSION
@@ -1101,6 +1125,27 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return description.append("Following-January succession assumes qualified Roth withdrawals. ")
                 .append("Deceased Roth principal is unavailable for death-year funding.")
                 .append(fundingDisclosure).toString();
+    }
+
+    private String designatedRothEmployerPlanningDisclosure() {
+        var products = annual.accounts().stream().filter(account -> account.type().isRothEmployerPlan())
+                .map(account -> account.type() + " (original owner " + account.owner() + ")")
+                .distinct().collect(java.util.stream.Collectors.joining(", "));
+        var description = new StringBuilder(products).append(". Withdrawals are modeled as qualified and tax-free. ")
+                .append("No lifetime owner RMD. Actual plan access and Roth qualification are outside the model. ");
+        if (annual.rothSuccession() != null) {
+            for (var event : annual.rothSuccession().transfers()) {
+                var source = annual.accounts().get(event.source().account());
+                var destination = annual.accounts().get(event.destination().account());
+                description.append("Tax-free direct rollover from ").append(source.name()).append(" (")
+                        .append(source.owner()).append(") to ").append(destination.owner()).append("'s ")
+                        .append(destination.type()).append(" ").append(destination.name()).append(" on ")
+                        .append(event.effectiveDate()).append(" for $")
+                        .append(event.amount().stripTrailingZeros().toPlainString()).append(". ");
+            }
+            description.append("Assumes sole eligible spouse and compatible direct rollover terms. ");
+        }
+        return description.append("Frozen federal rules. Projection ").append(id).append(".").toString();
     }
 
     public String survivorFundingPolicy() {

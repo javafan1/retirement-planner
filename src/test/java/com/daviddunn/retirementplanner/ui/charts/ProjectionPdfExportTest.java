@@ -1299,6 +1299,155 @@ class ProjectionPdfExportTest {
         });
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "ROTH_401K,true,false,1960,true",
+            "ROTH_403B,false,true,1960,true",
+            "ROTH_GOVERNMENTAL_457B,true,true,1980,false"})
+    void advancedDesignatedRothSurvivesProductionHistory(AccountType product, boolean primaryDies,
+            boolean beneficiary, int decedentBirth, boolean cashReserve,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var plan = FederalOnlyExecutionTest.designatedRothSuccessor(product, primaryDies, beneficiary, decedentBirth, cashReserve);
+        var input = folder.resolve("synthetic.json");
+        Files.createDirectories(folder);
+        new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().save(plan, input);
+        var controller = pdfTestController(folder, false);
+        controller.open(input);
+        awaitProjectionRestoration(controller);
+        recalculateDesignatedRothInWorkspace(controller, product, primaryDies);
+        var baseline = controller.getAcceptedProjectionSnapshot();
+        assertNotNull(baseline, controller::getProjectionSnapshotNotice);
+        assertEquals(8, baseline.version());
+        assertEquals(product == AccountType.ROTH_401K ? 19 : 20, baseline.annual().schemaVersion());
+        assertTrue(baseline.federalOnly());
+        FederalOnlyExecutionTest.assertDesignatedRothSuccessorOracle(baseline.restoreProjection(), cashReserve);
+        controller.saveCurrentAsBaseline("Synthetic designated Roth baseline");
+        controller.invalidateProjection();
+        assertNotNull(controller.getCurrentProjection());
+        var current = controller.getAcceptedProjectionSnapshot();
+        assertNotEquals(baseline.id(), current.id());
+        controller.save();
+        var copy = folder.resolve("copy.json");
+        controller.saveAs(copy);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+        controller.newPlan();
+        controller.open(copy);
+        awaitProjectionRestoration(controller);
+        var copyOwner = controller.getAnalysisSessionId();
+        assertNotEquals(current.owner(), copyOwner);
+        assertEquals(current.ownedBy(copyOwner), controller.getAcceptedProjectionSnapshot());
+        assertAcceptedLedgerWorkspace(controller, product, primaryDies);
+        for (var expected : List.of(baseline, current)) {
+            assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                    .get(20, java.util.concurrent.TimeUnit.SECONDS)));
+            assertEquals(expected.ownedBy(copyOwner), controller.getAcceptedProjectionSnapshot());
+            assertAcceptedLedgerWorkspace(controller, product, primaryDies);
+            controller.save();
+        }
+        ProjectionChartViewTest.fx(() -> {
+            var results = new ResultsSummaryView(controller);
+            results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), current.restoreNonInvestable());
+            var viewed = runResultsPdf(results, folder, true);
+            assertEquals(viewed, runResultsPdf(results, folder, false));
+            for (String evidence : List.of(current.id().toString(), product.toString(), "Federal calculation mode Advanced",
+                    "Federal NIIT $0.00", "Disabled ($0)", "No lifetime owner RMD", "qualified and tax-free",
+                    "Tax-free direct rollover", "Roth IRA", cashReserve ? "350000" : "367500")) {
+                assertTrue(viewed.contains(evidence), () -> evidence + " missing from " + viewed);
+            }
+        });
+        if (product == AccountType.ROTH_403B) assertDesignatedRothRefusalPreservesHistory(controller);
+        controller.getSettingsService().close();
+    }
+
+    private static void assertDesignatedRothRefusalPreservesHistory(ApplicationController controller) throws Exception {
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        var baseline = controller.getCurrentPlan().getBaseline().getProjectionSnapshotId();
+        var components = Map.copyOf(controller.getCurrentPlan().getProjectionComponents());
+        var uncaught = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        ProjectionChartViewTest.fx(() -> {
+            var thread = Thread.currentThread();
+            var previous = thread.getUncaughtExceptionHandler();
+            thread.setUncaughtExceptionHandler((ignored, failure) -> uncaught.compareAndSet(null, failure));
+            var stage = new javafx.stage.Stage();
+            try {
+                var window = new com.daviddunn.retirementplanner.ui.MainWindow(controller);
+                stage.setScene(window.createScene());
+                window.setStage(stage);
+                stage.show();
+                var plan = controller.getCurrentPlan();
+                var portfolio = plan.getAccountPortfolio();
+                var receiver = portfolio.getAccounts().getLast();
+                portfolio.removeAccount(receiver);
+                portfolio.addAccount(AccountFactory.create(AccountType.ROTH_IRA, "Unlinked replacement",
+                        receiver.getOwnership(), BigDecimal.ZERO));
+                controller.markModified();
+                ((javafx.scene.control.Button) stage.getScene().lookup("#recalculate-projection")).fire();
+                var warning = javafx.stage.Window.getWindows().stream().filter(javafx.stage.Window::isShowing)
+                        .map(w -> w.getScene().lookup("#projection-failure-message"))
+                        .filter(java.util.Objects::nonNull).map(javafx.scene.control.Label.class::cast).findFirst().orElseThrow();
+                assertTrue(warning.getText().contains("Confirm the Roth 403(b) rollover"), warning::getText);
+                assertTrue(warning.getText().contains("previous successful projection is retained"), warning::getText);
+                assertNull(controller.peekCurrentProjection());
+                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+                assertEquals(baseline, plan.getBaseline().getProjectionSnapshotId());
+                assertEquals(components, plan.getProjectionComponents());
+            } finally {
+                stage.hide();
+                javafx.application.Platform.runLater(() -> thread.setUncaughtExceptionHandler(previous));
+            }
+        });
+        ProjectionChartViewTest.fx(() -> assertNull(uncaught.get(), () -> String.valueOf(uncaught.get())));
+    }
+
+    private static void awaitProjectionRestoration(ApplicationController controller) throws Exception {
+        controller.getProjectionRestoration().toCompletableFuture().get(20, java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    private static void recalculateDesignatedRothInWorkspace(ApplicationController controller,
+            AccountType product, boolean primaryDies) throws Exception {
+        var uncaught = new java.util.concurrent.atomic.AtomicReference<Throwable>();
+        ProjectionChartViewTest.fx(() -> {
+            var thread = Thread.currentThread();
+            var previous = thread.getUncaughtExceptionHandler();
+            thread.setUncaughtExceptionHandler((ignored, failure) -> uncaught.compareAndSet(null, failure));
+            var stage = new javafx.stage.Stage();
+            try {
+                var window = new com.daviddunn.retirementplanner.ui.MainWindow(controller);
+                stage.setScene(window.createScene());
+                window.setStage(stage);
+                stage.show();
+                javafx.application.Platform.runLater(() -> {
+                    for (var dialog : List.copyOf(javafx.stage.Window.getWindows())) {
+                        var root = dialog.getScene().getRoot();
+                        if (root instanceof javafx.scene.control.DialogPane pane
+                                && pane.getStyleClass().contains("roth-destination-confirmation")) {
+                            ((javafx.scene.control.Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire();
+                            return;
+                        }
+                    }
+                });
+                var root = stage.getScene().getRoot();
+                ((javafx.scene.control.Button) root.lookup("#recalculate-projection")).fire();
+                assertNotNull(controller.peekCurrentProjection());
+                var accepted = controller.getAcceptedProjectionSnapshot();
+                root.applyCss();
+                root.layout();
+                var chart = (javafx.scene.chart.XYChart<?, ?>) root.lookup("#projection-chart");
+                assertNotNull(chart);
+                var roth = chart.getData().stream().filter(series -> "Roth".equals(series.getName())).findFirst().orElseThrow();
+                assertEquals(2, roth.getData().size());
+                assertF1Money(accepted.annual().years().getLast().ending().toPlainString(),
+                        new BigDecimal(roth.getData().getLast().getYValue().toString()));
+                assertLedgerNavigation(controller, root, product, primaryDies, accepted);
+            } finally {
+                stage.hide();
+                // Run after queued rendering callbacks, with the exception observer still installed.
+                javafx.application.Platform.runLater(() -> thread.setUncaughtExceptionHandler(previous));
+            }
+        });
+        ProjectionChartViewTest.fx(() -> assertNull(uncaught.get(), () -> String.valueOf(uncaught.get())));
+    }
+
     private static void assertAcceptedLedgerWorkspace(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.AccountType product, boolean primaryDies) throws Exception {
         var accepted = controller.getAcceptedProjectionSnapshot();
@@ -1310,38 +1459,67 @@ class ProjectionPdfExportTest {
                 previousHandler.set(thread.getUncaughtExceptionHandler());
                 thread.setUncaughtExceptionHandler((ignored, failure) -> uncaught.compareAndSet(null, failure));
                 var root = new com.daviddunn.retirementplanner.ui.MainWindow(controller).createScene().getRoot();
-                var projection = controller.peekCurrentProjection();
-                long revision = controller.getSourcePlanRevision();
-                var viewMenu = com.daviddunn.retirementplanner.ui.MainWindowTestSupport.menuBar(root).getMenus().get(1);
-                var ledger = viewMenu.getItems().stream().filter(item -> "view-account-projection-ledger".equals(item.getId()))
-                        .findFirst().orElseThrow();
-                var results = viewMenu.getItems().stream().filter(item -> "view-results-summary".equals(item.getId()))
-                        .findFirst().orElseThrow();
-                ledger.fire();
-                results.fire();
-                ledger.fire();
-                ((javafx.scene.control.Button) root.lookup("#ledger-next-year")).fire();
-                var table = (javafx.scene.control.TableView<?>) root.lookup("#ledger-accounts");
-                var originalOwner = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
-                var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
-                int row = java.util.stream.IntStream.range(0, table.getItems().size())
-                        .filter(index -> product.toString().equals(table.getColumns().get(2).getCellData(index))
-                                && originalOwner.toString().equals(table.getColumns().get(3).getCellData(index)))
-                        .findFirst().orElseThrow();
-                assertTrue(table.getColumns().get(4).getCellData(row).toString().contains(survivor.toString()),
-                        () -> product + " authority: " + table.getColumns().get(4).getCellData(row));
-                var year = accepted.annual().years().get(1);
-                var balance = year.balances().stream().filter(item -> item.account() == row).findFirst().orElseThrow();
-                assertEquals(java.text.NumberFormat.getCurrencyInstance().format(balance.endingBalance()),
-                        table.getColumns().getLast().getCellData(row));
-                assertSame(projection, controller.peekCurrentProjection());
-                assertEquals(revision, controller.getSourcePlanRevision());
-                assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+                assertLedgerNavigation(controller, root, product, primaryDies, accepted);
             });
             ProjectionChartViewTest.fx(() -> assertNull(uncaught.get(), () -> String.valueOf(uncaught.get())));
         } finally {
             ProjectionChartViewTest.fx(() -> Thread.currentThread().setUncaughtExceptionHandler(previousHandler.get()));
         }
+    }
+
+    private static void assertLedgerNavigation(ApplicationController controller, javafx.scene.Parent root,
+            AccountType product, boolean primaryDies,
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot accepted) {
+        var projection = controller.peekCurrentProjection();
+        long revision = controller.getSourcePlanRevision();
+        var viewMenu = com.daviddunn.retirementplanner.ui.MainWindowTestSupport.menuBar(root).getMenus().get(1);
+        var ledger = viewMenu.getItems().stream().filter(item -> "view-account-projection-ledger".equals(item.getId()))
+                .findFirst().orElseThrow();
+        var results = viewMenu.getItems().stream().filter(item -> "view-results-summary".equals(item.getId()))
+                .findFirst().orElseThrow();
+        ledger.fire();
+        results.fire();
+        ledger.fire();
+        var table = (javafx.scene.control.TableView<?>) root.lookup("#ledger-accounts");
+        var originalOwner = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        int row = java.util.stream.IntStream.range(0, table.getItems().size())
+                .filter(index -> product.toString().equals(table.getColumns().get(2).getCellData(index))
+                        && originalOwner.toString().equals(table.getColumns().get(3).getCellData(index)))
+                .findFirst().orElseThrow();
+        if (product.isRothEmployerPlan()) {
+            assertEquals("Restricted", table.getColumns().get(5).getCellData(row));
+        }
+        ((javafx.scene.control.Button) root.lookup("#ledger-next-year")).fire();
+        assertTrue(table.getColumns().get(4).getCellData(row).toString().contains(survivor.toString()),
+                () -> product + " authority: " + table.getColumns().get(4).getCellData(row));
+        var year = accepted.annual().years().get(1);
+        var balance = year.balances().stream().filter(item -> item.account() == row).findFirst().orElseThrow();
+        assertEquals(java.text.NumberFormat.getCurrencyInstance().format(balance.endingBalance()),
+                table.getColumns().getLast().getCellData(row));
+        if (product.isRothEmployerPlan()) {
+            var transfer = accepted.annual().rothSuccession().transfers().getFirst();
+            int destination = transfer.destination().account();
+            assertEquals("Transferred out", table.getColumns().get(5).getCellData(row));
+            assertEquals("Roth IRA", table.getColumns().get(2).getCellData(destination));
+            assertEquals(survivor.toString(), table.getColumns().get(4).getCellData(destination));
+            table.getSelectionModel().select(row);
+            var detail = (javafx.scene.control.TextArea) root.lookup("#ledger-account-detail");
+            assertTrue(detail.getText().contains("Tax-free rollover to"), detail::getText);
+            table.getSelectionModel().select(destination);
+            assertTrue(detail.getText().contains("Tax-free rollover from"), detail::getText);
+            assertTrue(detail.getText().contains("Tax funding"), detail::getText);
+            var history = (javafx.scene.control.CheckBox) root.lookup("#ledger-account-history");
+            history.setSelected(true);
+            assertEquals(2, table.getItems().size());
+            if (controller.getCurrentPlan().getBaseline() != null) {
+                var choices = (ComboBox<?>) root.lookup("#ledger-projection");
+                assertTrue(choices.getItems().size() >= 2);
+            }
+        }
+        assertSame(projection, controller.peekCurrentProjection());
+        assertEquals(revision, controller.getSourcePlanRevision());
+        assertSame(accepted, controller.getAcceptedProjectionSnapshot());
     }
 
     private static void assertFrozenEmployerRolloverTamperingRefused(

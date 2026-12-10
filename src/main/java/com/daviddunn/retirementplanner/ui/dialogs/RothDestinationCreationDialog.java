@@ -40,7 +40,7 @@ public final class RothDestinationCreationDialog {
         if (owner != null) dialog.initOwner(owner);
         dialog.initModality(owner == null ? Modality.APPLICATION_MODAL : Modality.WINDOW_MODAL);
         dialog.setTitle("Create Modeled Roth IRA");
-        dialog.setHeaderText(rollover ? "A survivor Roth IRA is needed for this Roth 401(k) rollover."
+        dialog.setHeaderText(rollover ? "A survivor Roth IRA is needed for this designated Roth employer plan rollover."
                 : "A Roth IRA destination is needed for this conversion schedule.");
         dialog.getDialogPane().getStyleClass().add("roth-destination-confirmation");
 

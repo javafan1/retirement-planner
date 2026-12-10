@@ -1441,7 +1441,7 @@ public class MainWindow {
                 var plan = controller.getCurrentPlan();
                 var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
                 if (!RothDestinationCreationDialog.confirm(stage, owners, true)) {
-                    statusLabel.setText("Roth 401(k) rollover needs a survivor Roth IRA. Recalculate to create one.");
+                    statusLabel.setText("A designated Roth employer plan rollover needs a survivor Roth IRA. Recalculate to create one.");
                     return;
                 }
                 if (rothDestinationService.applyRolloverDestinations(plan)) {

@@ -229,7 +229,8 @@ public final class AccountProjectionLedgerView extends VBox {
         var assumptions = frozen.getPlanningAssumptions();
         var death = assumptions.getDeathScenarioAssumptions();
         var roth = snapshot.annual().rothSuccession();
-        var traditional = roth == null
+        boolean designatedRoth = snapshot.version() == CompleteProjectionSnapshot.FROZEN_ADVANCED_ROTH_EMPLOYER_VERSION;
+        var traditional = designatedRoth ? "" : roth == null
                 ? java.util.regex.Pattern.compile("spousal-inheritance-applied=([^;]+)")
                         .matcher(snapshot.provenance()).results().findFirst().map(match -> match.group(1)).orElse("")
                 : roth.traditionalPolicy();
@@ -244,6 +245,7 @@ public final class AccountProjectionLedgerView extends VBox {
         policyDetails.setText("Projection ID: " + snapshot.id()
                 + (snapshot.federalOnly() ? "\nState and local income taxes: Disabled ($0)" : "")
                 + "\nRetained schema " + snapshot.annual().schemaVersion()
+                + (designatedRoth ? "\nFrozen policy: " + CompleteProjectionSnapshot.FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY : "")
                 + "\nFrozen calculation: " + assumptions.getStateTaxAssumptions().jurisdiction() + " / "
                 + com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen)
                 + "\nFrozen death scenario: " + death.getDeathScenario()
