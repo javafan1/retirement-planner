@@ -1,0 +1,333 @@
+package com.daviddunn.retirementplanner.ui.controller;
+
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisResultStore;
+import com.daviddunn.retirementplanner.application.settings.ApplicationTheme;
+import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
+import com.daviddunn.retirementplanner.domain.projection.Projection;
+import com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable;
+import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
+import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
+import com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules;
+import com.daviddunn.retirementplanner.domain.tax.LegacyTaxPolicyCompatibility;
+import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
+import com.daviddunn.retirementplanner.persistence.*;
+import com.daviddunn.retirementplanner.ui.views.CompatibilityLedger;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
+
+import static com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Executes the actual CALC-COMPAT-A entry points. Never predicts a snapshot from the requested pair. */
+class TaxCompatibilityTest {
+    private static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule());
+    private static final Path REGISTER = Path.of("ALEDRIX-CALCULATION-COMPATIBILITY-MATRIX.csv");
+    private static final String ABSENT = "NOT_APPLICABLE";
+    private static final List<String> SUPPLEMENT = List.of(
+            "I02-FL-all18Owner", "I02-FL-all18Ben", "I02-FL-all18SpouseDiesOwner", "I02-FL-all18SpouseDiesBen",
+            "U01-FL-annuity", "U02-FL-annuity", "L03-FL-annuity", "L04-FL-annuity",
+            "U02-AR-singleRegular", "L04-AR-singleRegular", "U02-AR-singleHigh", "U02-AR-couplePrimaryDiesNoExposureCondLife");
+
+    @TempDir Path directory;
+
+    @Test
+    void reproduceRegisterAndObserveAcceptedHistory() throws Exception {
+        // Refuse a mismatched build environment before attributing failures to any scenario.
+        FrozenNiitRules.captureBundled();
+        FrozenSingleLifeRmdTable.captureBundled();
+        assertEquals("ca8f1efa664ade989ad5c706ad54b340abcfb73c09348476f1d9e8244b8e0ce2",
+                BasicEstimatedGovernmentRules.captureBundled().sha256(),
+                "Use the B1 comparison's CRLF government rules and LF NIIT and RMD resources");
+        var fixtures = new CompatibilityFixtures(directory);
+        var attempts = new HashSet<String>();
+        var distinct = new HashSet<String>();
+        var totals = new TreeMap<String, Integer>();
+        var output = Path.of("target", "tax-compatibility.jsonl");
+        try (var off = new Session(directory, false);
+             var on = new Session(directory, true);
+             var reader = Files.newBufferedReader(REGISTER);
+             var policies = Files.newBufferedWriter(Path.of("target", "tax-policy.jsonl"));
+             var writer = Files.newBufferedWriter(output)) {
+            var header = columns(reader.readLine().replace("\uFEFF", ""));
+            assertEquals(48, header.size());
+            for (String line; (line = reader.readLine()) != null; ) {
+                var fields = columns(line);
+                assertEquals(header.size(), fields.size());
+                var row = new HashMap<String, String>();
+                for (int i = 0; i < fields.size(); i++) row.put(header.get(i), fields.get(i));
+                String hash = row.get("Frozen probe SHA256");
+                assertTrue(distinct.add(hash), hash);
+                for (String id : List.of(row.get("Scenario ID"), row.get("Alias IDs"))) {
+                    if (ABSENT.equals(id)) continue;
+                    assertTrue(attempts.add(id), id);
+                    var scenario = fixtures.create(id);
+                    var session = scenario.enabled() ? on : off;
+                    var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
+                    var result = session.observe(id, scenario);
+                    assertEquals(hash, result.get("fingerprint"), id);
+                    verify(row, result, id);
+                    var pair = request.prospective().orElseThrow();
+                    assertEquals(row.get("State-tax treatment").replace("DETAILED", "FIFTY_STATES"),
+                            pair.stateMode().name(), id);
+                    String niit = switch (row.get("Federal NIIT treatment")) {
+                        case "modeled" -> "ON";
+                        case "not modeled" -> "OFF";
+                        default -> row.get("Federal NIIT treatment");
+                    };
+                    assertEquals(niit, pair.niitMode().name(), id);
+                    policies.write(JSON.writeValueAsString(session.describe(request, result)) + "\n");
+                    writer.write(JSON.writeValueAsString(result) + "\n");
+                    if (id.equals(row.get("Scenario ID"))) {
+                        totals.merge(result.get("outcome").toString(), 1, Integer::sum);
+                    }
+                }
+            }
+            assertEquals(3083, attempts.size());
+            assertEquals(3051, distinct.size());
+            assertEquals(Map.of("CALCULATED", 1489, "EXPECTED_REFUSAL", 1554, "EXECUTION_ERROR", 8), totals);
+            for (String id : SUPPLEMENT) {
+                var scenario = fixtures.create(id);
+                var session = scenario.enabled() ? on : off;
+                var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
+                var result = session.observe(id, scenario);
+                assertTrue(distinct.add(result.get("fingerprint").toString()), id);
+                if (id.startsWith("I02-")) {
+                    var legacy = TaxPolicyResolution.fresh(fixtures.create(id.replace("I02-", "L03-")).plan(), false);
+                    assertEquals(legacy.prospective(), request.prospective(), id);
+                    assertNotEquals(legacy.independent(), request.independent(), id);
+                    assertEquals("SpousalIraRmdUnavailable", result.get("result"), id);
+                    assertFalse(result.containsKey("authority"), id);
+                }
+                policies.write(JSON.writeValueAsString(session.describe(request, result)) + "\n");
+                writer.write(JSON.writeValueAsString(result) + "\n");
+            }
+        }
+        // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
+        assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
+                digest(Files.readString(output)), "Compare tax-compatibility.jsonl with the protected baseline");
+    }
+
+    // This fixed register has one physical line per row and all fields quoted, including embedded JSON.
+    private static List<String> columns(String line) {
+        assertTrue(line.startsWith("\"") && line.endsWith("\""));
+        String escaped = line.substring(1, line.length() - 1).replace("\"\"", "\0");
+        return Arrays.stream(escaped.split("\",\"", -1)).map(value -> value.replace('\0', '"')).toList();
+    }
+
+    private static void verify(Map<String, String> row, Map<String, Object> result, String id) {
+        assertEquals(row.get("Actual outcome"), result.get("outcome"), () -> id + " " + result.get("msg"));
+        if (result.containsKey("authority")) {
+            if (id.startsWith("L03-FL-all18")) {
+                assertEquals(CompleteProjectionSnapshot.FROZEN_ADVANCED_BOUNDED_NIIT_VERSION, result.get("authority"), id);
+            }
+            assertEquals(row.get("Calculation authority"), "V" + result.get("authority"), id);
+            assertEquals(row.get("Annual schema"), result.get("schema").toString(), id);
+            assertEquals(row.get("Authority detail"), result.get("stamp"), id);
+            assertEquals(row.get("Ledger observation"), result.get("ledger"), id);
+        } else {
+            assertEquals(row.get("Refusal message"), result.getOrDefault("funding", result.get("msg")), id);
+            if (!result.containsKey("funding")) {
+                assertEquals(row.get("Notes"), result.get("result") + " / " + result.get("stage"), id);
+            }
+        }
+        result.put("registerClassification", row.get("Restriction classification"));
+    }
+
+    private enum Admission { SUPPORTED, REFUSED, INVALID, FUNDING_FAILURE, EXECUTION_ERROR }
+
+    private record Observation(String id, String intent, TaxCalculationOptions prospective, String readiness,
+            String entry, Admission admission, Integer authority, Integer annualSchema) { }
+
+    static final class Session implements AutoCloseable {
+        final ApplicationController controller;
+
+        Session(Path directory, boolean enabled) throws Exception {
+            controller = new ApplicationController(new JsonRetirementPlanRepository(),
+                    new JsonApplicationSettingsRepository(directory.resolve(enabled + ".json")),
+                    new AnalysisResultStore(new JsonAnalysisSnapshotRepository(directory.resolve("history" + enabled))));
+            controller.getSettingsService().savePreferences(ApplicationTheme.LIGHT, null, null, false,
+                    FinancialCalculationMode.BASIC, enabled).toCompletableFuture().get();
+        }
+
+        // Unexecuted requests have no observation. Only an accepted role supplies actual authority.
+        private Observation describe(TaxPolicyResolution.Fresh request, Map<String, Object> result) {
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            var id = result.get("id").toString();
+            String intent = request.independent().isPresent() ? "INDEPENDENT"
+                    : request.intent() instanceof LegacyTaxPolicyCompatibility.Unresolved unresolved
+                        ? unresolved.name() : request.rawMode().orElseThrow().name();
+            var admission = switch (result.get("outcome").toString()) {
+                case "CALCULATED" -> Admission.SUPPORTED;
+                case "EXPECTED_REFUSAL" -> result.containsKey("funding") ? Admission.FUNDING_FAILURE
+                        : "INVALID_INPUT".equals(result.get("registerClassification")) ? Admission.INVALID : Admission.REFUSED;
+                case "EXECUTION_ERROR" -> Admission.EXECUTION_ERROR;
+                default -> throw new AssertionError(id);
+            };
+            assertEquals(admission == Admission.SUPPORTED, accepted != null, id);
+            if (accepted != null) {
+                var history = TaxPolicyResolution.historical(accepted);
+                assertEquals(request.rawMode(), history.rawMode(), id);
+                assertEquals(request.independent(), history.independent(), id);
+                assertEquals(result.get("inputDigest"), history.inputDigest(), id);
+                assertEquals(result.get("stamp"), history.provenance(), id);
+            }
+            return new Observation(id, intent, request.prospective().orElseThrow(),
+                    request.estimatorReadiness().map(Enum::name).orElse(ABSENT), result.get("entry").toString(),
+                    admission, (Integer) result.get("authority"), (Integer) result.get("schema"));
+        }
+
+        Map<String, Object> observe(String id, CompatibilityFixtures.Scenario scenario) throws Exception {
+            var p = scenario.plan();
+            var result = new LinkedHashMap<String, Object>();
+            result.put("id", id);
+            result.put("mode", p.getFinancialCalculationMode());
+            result.put("resolved", FinancialCalculationPolicy.resolved(p));
+            result.put("independent", p.getIndependentTaxPolicy());
+            result.put("preference", controller.getSettingsService().taxPreference());
+            assertEquals(scenario.enabled(), controller.stateLocalIncomeTaxesEnabled());
+            var residence = p.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            result.put("residence", residence);
+            var document = CompleteProjectionSnapshot.freeze(p);
+            result.put("planDigest", digest(document));
+            result.put("fingerprint", digest(document + "|" + p.getBasicStateTaxEstimatorAssumptions()
+                    + "|" + scenario.enabled()));
+            controller.newPlan(p);
+            String stage = "dispatch";
+            Projection projection;
+            try {
+                ApplicationController.ControlledProjectionRun run = null;
+                if (p.getIndependentTaxPolicy() != null) {
+                    stage = "independent admission";
+                    result.put("entry", "independent");
+                    run = controller.beginIndependentTaxProjection();
+                } else if (controller.selectsFreshBasicEstimate()) {
+                    stage = "estimator admission";
+                    result.put("entry", "estimator");
+                    run = controller.beginBasicProjection();
+                } else if (controller.usesControlledArkansasProjection()) {
+                    stage = "Arkansas admission";
+                    result.put("entry", "Arkansas");
+                    run = controller.beginArkansasProjection(progress -> { });
+                } else {
+                    result.put("entry", !scenario.enabled() ? "federal"
+                            : residence.usesNoGeneralIndividualIncomeTaxModel() ? "no general tax" : "individual state");
+                }
+                if (run != null) {
+                    run.completion().handle((value, failure) -> null).toCompletableFuture().get(60, TimeUnit.SECONDS);
+                    stage = "controlled execution/publication";
+                    assertEquals("ACCEPTED", controller.finishControlledArkansasProjection(run).name(), id);
+                }
+                stage = "controller projection";
+                projection = controller.getCurrentProjection();
+            } catch (RuntimeException thrown) {
+                Throwable failure = thrown;
+                while (failure instanceof CompletionException && failure.getCause() != null) {
+                    failure = failure.getCause();
+                }
+                assertNull(controller.getAcceptedProjectionSnapshot(), id);
+                result.put("stage", stage);
+                result.put("result", failure.getClass().getSimpleName());
+                result.put("msg", failure.getMessage());
+                String type = failure.getClass().getSimpleName();
+                boolean knownRefusal = switch (type) {
+                    case "IllegalArgumentException" -> failure.getMessage().startsWith("SEP, SIMPLE and the expanded")
+                            || failure.getMessage().startsWith("Unsupported production state tax jurisdiction");
+                    case "BasicProjectionUnavailable", "NiitUnsupportedInputException", "UnsupportedOperationException",
+                            "SpousalIraRmdUnavailable", "Refusal", "SchedulingUnavailable", "StateTaxUnavailableException",
+                            "UnsupportedExecutionException", "ArkansasProjectionUnavailableException" -> true;
+                    default -> false;
+                };
+                result.put("outcome", knownRefusal ? "EXPECTED_REFUSAL" : "EXECUTION_ERROR");
+                return result;
+            }
+            if (projection == null) {
+                assertTrue(controller.getCurrentFundingFailure().isPresent(), id);
+                assertNull(controller.getAcceptedProjectionSnapshot(), id);
+                result.put("outcome", "EXPECTED_REFUSAL");
+                result.put("funding", controller.getCurrentFundingFailure().toString());
+                return result;
+            }
+            var snapshot = controller.getAcceptedProjectionSnapshot();
+            assertNotNull(snapshot, id);
+            result.put("outcome", "CALCULATED");
+            result.put("authority", snapshot.version());
+            result.put("schema", snapshot.annual().schemaVersion());
+            result.put("stamp", snapshot.provenance());
+            result.put("inputDigest", snapshot.inputDigest());
+            result.put("ownerAccessible", snapshot.hasOwnerAccessibleSuccessors());
+            result.put("taxableSuccession", snapshot.appliesTaxableSurvivorship());
+            // Map.copyOf does not preserve Arkansas version-map iteration order across JVMs.
+            String evidence = JSON.writer(com.fasterxml.jackson.databind.SerializationFeature.ORDER_MAP_ENTRIES_BY_KEYS)
+                    .writeValueAsString(List.of(snapshot.annual(), snapshot.nonInvestable(), snapshot.summary(), snapshot.people()));
+            result.put("evidence", digest(evidence));
+            var ledger = CompatibilityLedger.capture(snapshot);
+            result.put("ledger", ledger.observation());
+            result.put("ledgerDigest", ledger.rowsDigest());
+            var rows = annual(projection);
+            result.put("rows", rows);
+            result.put("replay", digest(JSON.writeValueAsString(annual(snapshot.restoreProjection()))));
+            return result;
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            controller.getAnalysisParameters().drain(Duration.ofSeconds(10));
+            controller.getAnalysisParameters().shutdown();
+            controller.getAnalysisResults().drain(Duration.ofSeconds(10));
+            controller.getAnalysisResults().shutdownAfterSuccessfulDrain();
+            controller.getSettingsService().close();
+        }
+    }
+
+    private static List<Map<String, Object>> annual(Projection projection) {
+        var rows = new ArrayList<Map<String, Object>>();
+        for (var y : projection.getYears()) {
+            var row = new LinkedHashMap<String, Object>();
+            rows.add(row);
+            row.put("year", y.getCalendarYear());
+            row.put("fed", y.getFederalIncomeTax());
+            row.put("state", y.getStateIncomeTax());
+            row.put("off", y.stateLocalTaxesDisabled());
+            row.put("rmd", y.getRequiredMinimumDistribution());
+            row.put("distributed", y.getRmdDistributedInProjection());
+            row.put("conv", y.getRothConversion());
+            row.put("primary", y.getPrimaryRothConversion());
+            row.put("spouse", y.spouseRothConversion().orElse(null));
+            row.put("fund", y.getTaxFundingWithdrawal());
+            row.put("withdraw", y.getPortfolioWithdrawal());
+            row.put("income", y.getGuaranteedIncome());
+            row.put("agi", y.getAdjustedGrossIncome());
+            row.put("magi", y.getModifiedAdjustedGrossIncome());
+            row.put("medicare", y.getAnnualMedicarePremium());
+            row.put("growth", y.getInvestmentGrowth());
+            row.put("retained", y.getRetainedNonQualifiedAssetGrowth());
+            row.put("retainedBalance", y.getEndingRetainedNonQualifiedAssets());
+            row.put("end", y.getEndingInvestableAssets());
+            row.put("estate", y.getAfterTaxEstateValue());
+            row.put("balances", y.getEndingAccountSnapshots().stream().map(b -> b.getEndingBalance()).toList());
+            row.put("debits", y.getIncomeSources().stream().filter(source -> source.account().isPresent())
+                    .map(source -> List.of(source.kind(), source.purpose(), source.account().orElseThrow().type(),
+                            source.account().orElseThrow().name(), source.account().orElseThrow().owner(),
+                            source.owner().toString(), source.grossAmount())).toList());
+            for (var source : y.getIncomeSources()) {
+                source.niit().ifPresent(receipt -> {
+                    row.put("niit", receipt.tax());
+                    row.put("bounded", receipt.boundedExclusions());
+                    row.put("status", receipt.filingStatus());
+                });
+            }
+        }
+        return rows;
+    }
+}
