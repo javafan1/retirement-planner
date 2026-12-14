@@ -9,7 +9,9 @@ import java.util.Objects;
 public record NetInvestmentIncomeTaxCalculation(String model, FilingStatus filingStatus,
         BigDecimal magi, BigDecimal taxableAnnuities, BigDecimal taxableInterest,
         BigDecimal deductions, BigDecimal magiAdjustment, BigDecimal threshold, BigDecimal rate, BigDecimal tax,
-        @com.fasterxml.jackson.annotation.JsonIgnore FrozenNiitRules frozenRules) {
+        @com.fasterxml.jackson.annotation.JsonIgnore FrozenNiitRules frozenRules,
+        @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+        BoundedNiitAuthority.Exclusions boundedExclusions) {
     public static final String MODEL = "DOMESTIC_RECOGNIZED_INVESTMENT_INCOME_1411_V1";
     @com.fasterxml.jackson.annotation.JsonCreator
     public NetInvestmentIncomeTaxCalculation(
@@ -26,6 +28,18 @@ public record NetInvestmentIncomeTaxCalculation(String model, FilingStatus filin
         this(model, filingStatus, magi, taxableAnnuities, taxableInterest, deductions, magiAdjustment, threshold, rate, tax, null);
     }
 
+    public NetInvestmentIncomeTaxCalculation(String model, FilingStatus filingStatus,
+            BigDecimal magi, BigDecimal taxableAnnuities, BigDecimal taxableInterest, BigDecimal deductions,
+            BigDecimal magiAdjustment, BigDecimal threshold, BigDecimal rate, BigDecimal tax, FrozenNiitRules frozenRules) {
+        this(model, filingStatus, magi, taxableAnnuities, taxableInterest, deductions, magiAdjustment, threshold, rate, tax,
+                frozenRules, null);
+    }
+
+    NetInvestmentIncomeTaxCalculation withBoundedExclusions(BoundedNiitAuthority.Exclusions exclusions) {
+        return new NetInvestmentIncomeTaxCalculation(model, filingStatus, magi, taxableAnnuities, taxableInterest,
+                deductions, magiAdjustment, threshold, rate, tax, frozenRules, Objects.requireNonNull(exclusions));
+    }
+
     public NetInvestmentIncomeTaxCalculation {
         Objects.requireNonNull(filingStatus);
         for (var value : new BigDecimal[]{magi, taxableAnnuities, taxableInterest, deductions, magiAdjustment, threshold, rate, tax}) {
@@ -33,7 +47,8 @@ public record NetInvestmentIncomeTaxCalculation(String model, FilingStatus filin
             if (value.signum() < 0 || value.precision() > 4096 || value.scale() < -1024 || value.scale() > 4096)
                 throw new IllegalArgumentException("Invalid NIIT amount.");
         }
-        if (!MODEL.equals(model) || deductions.signum() != 0 || magiAdjustment.signum() != 0
+        if (!MODEL.equals(model) || boundedExclusions != null && frozenRules == null
+                || deductions.signum() != 0 || magiAdjustment.signum() != 0
                 || threshold.compareTo(frozenRules == null ? NetInvestmentIncomeTaxRules.threshold(filingStatus) : frozenRules.threshold(filingStatus)) != 0
                 || rate.compareTo(frozenRules == null ? NetInvestmentIncomeTaxRules.rate() : frozenRules.rate()) != 0
                 || tax.compareTo(taxableAnnuities.add(taxableInterest).min(magi.subtract(threshold).max(BigDecimal.ZERO))

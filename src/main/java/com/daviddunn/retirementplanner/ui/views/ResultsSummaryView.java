@@ -2666,7 +2666,16 @@ public class ResultsSummaryView extends BorderPane {
                         + years.size()
                         + " years | " + first.getStateTaxJurisdiction() + " State Income Tax"
                         + (first.getStateTaxJurisdiction() == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.FL ? ": $0" : ""));
-        if (first.basicEstimatedStateTax().isPresent()
+        var boundedNiit = first.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                .filter(receipt -> receipt.boundedExclusions() != null).findFirst();
+        if (boundedNiit.isPresent()) {
+            projectionRangeLabel.setText("State income tax: OFF | NIIT: CALCULATED ON MODELED SOURCES"
+                    + " | Investment income exclusions apply");
+            var disclosure = new Tooltip(boundedNiit.orElseThrow().boundedExclusions().disclosure());
+            disclosure.setWrapText(true);
+            disclosure.setMaxWidth(480);
+            projectionRangeLabel.setTooltip(disclosure);
+        } else if (first.basicEstimatedStateTax().isPresent()
                 && (displayedSnapshot == null || !displayedSnapshot.independentEstimator())) {
             projectionRangeLabel.setText("Estimated State Income Tax (Basic) | " + first.getStateTaxJurisdiction());
             projectionRangeLabel.setTooltip(null);

@@ -109,14 +109,14 @@ class ArkansasProjectionFailureUiTest {
                 assertNotNull(benefits);
                 assertTrue(benefits.isVisible());
                 fixture.menu("View", "Household");
-                fixture.menu("View", "Assumptions");
+                fixture.menu("View", "Planning Mode & State Taxes");
                 assertFalse(fixture.stateChoice().isDisabled());
                 fixture.stateChoice().setValue(StateTaxJurisdiction.TX);
                 fixture.assumptionsButton("Cancel").fire();
                 assertEquals(StateTaxJurisdiction.AR, fixture.state());
-                fixture.menu("View", "Assumptions");
+                fixture.menu("View", "Planning Mode & State Taxes");
                 fixture.stateChoice().setValue(StateTaxJurisdiction.TX);
-                fixture.assumptionsButton("Apply").fire();
+                fixture.assumptionsButton("Apply Configuration").fire();
                 assertEquals(StateTaxJurisdiction.TX, fixture.state());
                 assertNotEquals(original.id(), fixture.controller.getAcceptedProjectionSnapshot().id());
                 fixture.recalculate();
@@ -381,7 +381,7 @@ class ArkansasProjectionFailureUiTest {
         }
 
         Button assumptionsButton(String title) {
-            return owner.getScene().getRoot().lookupAll(".button").stream()
+            return owner.getScene().lookup("#planning-mode-editor").lookupAll(".button").stream()
                     .filter(node -> node instanceof Button button && title.equals(button.getText()))
                     .map(Button.class::cast).filter(button -> button.getParent().isVisible() && !button.isDisabled())
                     .findFirst().orElseThrow();

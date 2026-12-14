@@ -45,6 +45,7 @@ import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssump
 
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.HouseholdPensionIncomeCalculator.PensionIncomeResult;
+import com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -66,13 +67,13 @@ public class ProjectionEngine {
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit) {
-        validateProjectionInputs(plan, context, policy, modelsNiit, false, FrozenEmployerProfile.NONE);
+        validateProjectionInputs(plan, context, policy, modelsNiit, false, FrozenEmployerProfile.NONE, false);
     }
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit,
-            boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer) {
-        if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+            boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer, boolean boundedNiit) {
+        if (!boundedNiit && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                 account.getType().isSepOrSimpleIra() && !frozenSepSimple
                 || account.getType().requiresExpandedEmployerFederalProfile()
                     && !(frozenEmployer == FrozenEmployerProfile.PRETAX
@@ -90,7 +91,11 @@ public class ProjectionEngine {
             throw new IllegalArgumentException("The expanded designated Roth profile requires 2024 or later and no unresolved opening RMD evidence.");
         }
         if (policy == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED) {
-            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireSupported(plan, false, modelsNiit);
+            if (boundedNiit) {
+                com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+            } else {
+                com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireSupported(plan, false, modelsNiit);
+            }
         } else {
             if (!plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().productionAdmitted()) {
                 throw new IllegalArgumentException("Unsupported production state tax jurisdiction.");
@@ -578,9 +583,13 @@ public class ProjectionEngine {
 
     public static boolean supportsFederalOnlyRothEmployerSetup(RetirementPlan plan) {
         if (!hasOriginalRothEmployer(plan)) return false;
-        var decision = new ProjectionEngine().federalOnlyRetirementDecision(plan);
+        var engine = new ProjectionEngine();
+        var decision = engine.federalOnlyRetirementDecision(plan);
         if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
-        if (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+        if (engine.requiresBoundedFederalNiit(plan)) {
+            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+            FederalRetirementIntegration.requireFederalSuccessionSources(plan, decision);
+        } else if (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
                 && plan.getIndependentTaxPolicy() == null) {
             FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
         } else {
@@ -624,13 +633,20 @@ public class ProjectionEngine {
     public static boolean supportsFederalOnlySurvivorScheduling(RetirementPlan plan) {
         if (plan == null || !plan.getConditionalBenefits().isEmpty()) return false;
         var mode = com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan);
-        var decision = new ProjectionEngine().federalOnlyRetirementDecision(plan);
+        var engine = new ProjectionEngine();
+        var decision = engine.federalOnlyRetirementDecision(plan);
         if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
         if (mode == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC) return true;
-        boolean employer = hasPretaxEmployerPlan(plan) && !hasSepSimpleIra(plan);
-        if (plan.getIndependentTaxPolicy() != null || !hasSepSimpleIra(plan) && !employer) return false;
+        if (plan.getIndependentTaxPolicy() != null) return false;
         try {
-            FederalRetirementIntegration.requireFrozenAdvancedIraAccounts(plan, decision, !employer, employer, true);
+            if (engine.requiresBoundedFederalNiit(plan)) {
+                com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+            } else {
+                if (engine.requiresFrozenAdvancedRothEmployer(plan)) return false;
+                boolean sepSimple = hasSepSimpleIra(plan);
+                FederalRetirementIntegration.requireFrozenAdvancedIraAccounts(plan, decision, sepSimple,
+                        hasPretaxEmployerPlan(plan) && !sepSimple, true);
+            }
             return true;
         } catch (SpousalIraRmdUnavailable | com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException refused) {
             return false;
@@ -722,6 +738,62 @@ public class ProjectionEngine {
                 FrozenEmployerProfile.DESIGNATED_ROTH);
     }
 
+    /** Routes newly composable portfolios while keeping the already admitted frozen profiles on their own paths. */
+    public boolean requiresBoundedFederalNiit(RetirementPlan plan) {
+        if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
+                || plan.getIndependentTaxPolicy() != null) {
+            return false;
+        }
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        boolean hasExcludedOpeningSource = accounts.stream().anyMatch(account ->
+                account.getType() == AccountType.BROKERAGE && account.getCurrentBalance().signum() > 0)
+                || plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn().signum() != 0
+                    && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission
+                            .hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
+        if (hasExcludedOpeningSource) return true;
+
+        var decision = federalOnlyRetirementDecision(plan);
+        boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+        boolean brokerage = accounts.stream().anyMatch(account -> account.getType() == AccountType.BROKERAGE);
+        if (requiresFrozenAdvancedRothEmployer(plan)) {
+            return brokerage || accounts.stream().anyMatch(account -> account.getType().isSubjectToOwnerRmd())
+                    || accounts.stream().map(account -> account.getType()).filter(AccountType::isRothEmployerPlan)
+                            .distinct().count() > 1;
+        }
+        if (hasSepSimpleIra(plan) && hasPretaxEmployerPlan(plan)) return true;
+        boolean expandedPretax = accounts.stream()
+                .anyMatch(account -> account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B);
+        if ((succession || expandedPretax) && accounts.stream().map(account -> account.getType())
+                .filter(AccountType::isPretaxEmployerPlan).distinct().count() > 1) return true;
+        if (brokerage && (succession || expandedPretax || hasSepSimpleIra(plan))) return true;
+        if (!succession) return false;
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
+        return accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA
+                && SpousalInheritanceAdmission.hasFinancialExposure(account)
+                && !deaths.isAlive(account.getOwnership(), decision.year()));
+    }
+
+    public static ProjectionExecutionResult projectFrozenAdvancedBoundedNiit(RetirementPlan plan, GovernmentRules rules,
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
+        return projectFrozenAdvancedBoundedNiit(plan, rules, niitRules, beneficiaryRules, new TaxFundingCalculator());
+    }
+
+    static ProjectionExecutionResult projectFrozenAdvancedBoundedNiit(RetirementPlan plan, GovernmentRules rules,
+            com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules,
+            TaxFundingCalculator fundingCalculator) {
+        var authority = new BoundedNiitAuthority(plan.getAccountPortfolio().getAccounts());
+        var engine = new ProjectionEngine(fundingCalculator.forBoundedFederalNiit(niitRules, authority),
+                null, false, false, false, needsOwnerAccessibleSuccessorPolicy(plan), java.util.Objects.requireNonNull(rules));
+        if (!engine.requiresBoundedFederalNiit(plan)) {
+            throw new IllegalArgumentException("Frozen bounded NIIT requires newly eligible Advanced federal inputs.");
+        }
+        return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules), false,
+                FrozenEmployerProfile.NONE);
+    }
+
     /** Shared deterministic federal settlement with state and local taxation disabled. */
     public ProjectionExecutionResult projectFederalOnly(RetirementPlan plan) {
         return projectFederalOnly(plan, null, false, FrozenEmployerProfile.NONE);
@@ -740,6 +812,7 @@ public class ProjectionEngine {
         boolean originalRolloverFamily = hasOriginalRolloverIra(plan);
         boolean employer = employerProfile == FrozenEmployerProfile.PRETAX;
         boolean designatedRoth = employerProfile == FrozenEmployerProfile.DESIGNATED_ROTH;
+        boolean boundedNiit = taxFundingCalculator.usesBoundedNiit();
         if (designatedRoth) {
             FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
         } else if (sepSimple || employer) {
@@ -752,7 +825,10 @@ public class ProjectionEngine {
                         "Version-1 Roth scheduling is not yet certified for federal-only execution.");
             }
         } else {
-            if (beneficiaryRules == null) {
+            if (boundedNiit) {
+                decision.requireSupported();
+                FederalRetirementIntegration.requireFederalSuccessionSources(plan, decision);
+            } else if (beneficiaryRules == null) {
                 FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
             } else if (!sepSimple && !employer && !designatedRoth) {
                 FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(plan, decision, false, false);
@@ -1348,7 +1424,9 @@ public class ProjectionEngine {
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
         boolean modelsNiit = modelsNiit(plan);
-        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy(), modelsNiit, frozenSepSimple, frozenEmployer);
+        boolean boundedNiit = taxFundingCalculator.usesBoundedNiit();
+        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy(), modelsNiit,
+                frozenSepSimple, frozenEmployer, boundedNiit);
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,
@@ -1419,7 +1497,7 @@ public class ProjectionEngine {
         var benefitDefinitions = plan.getConditionalBenefits();
         // Independent results are ephemeral and must not claim a legacy mode in annual evidence.
         var financialMode = taxFundingCalculator.explicitNiitMode().isPresent() ? null : plan.getFinancialCalculationMode();
-        boolean annuityExecution = modelsNiit;
+        boolean annuityExecution = modelsNiit && !boundedNiit;
         boolean annuityOpeningCash = annuityExecution && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
         var benefitPrimaryBirth = plan.getHousehold().getPrimaryPerson().getBirthDate();
         var benefitSpouseBirth = plan.getHousehold().spouse().map(Person::getBirthDate);
@@ -2154,12 +2232,24 @@ public class ProjectionEngine {
                             taxFundingResult.getTotalIncomeTax());
 
             ProjectedPortfolio portfolioAfterTaxWithdrawal;
-            if (rothSuccession != null || survivorIraPeriod && spousalIra.ordinaryEnabled) {
+            if (taxFundingCalculator.usesBoundedNiit() || rothSuccession != null || survivorIraPeriod && spousalIra.ordinaryEnabled) {
                 var actual = withdrawalAllocator.allocateTaxFundingWithdrawal(
                         rothConversionResult.getPortfolio(), taxFundingWithdrawal, withdrawalStrategy);
                 var expected = taxFundingResult.getIncomeSources().stream()
                         .filter(source -> source.purpose() == TAX_FUNDING).toList();
-                reconcileTaxFundingDebits(calendarYear, expected, actual.getWithdrawalBreakdown().getIncomeSources());
+                var executed = actual.getWithdrawalBreakdown().getIncomeSources();
+                reconcileTaxFundingDebits(calendarYear, expected, executed);
+                if (taxFundingCalculator.usesBoundedNiit()) {
+                    for (int i = 0; i < expected.size(); i++) {
+                        var priced = expected.get(i);
+                        var debit = attributeWithdrawal.apply(executed.get(i));
+                        if (!priced.owner().equals(debit.owner()) || priced.purpose() != debit.purpose()
+                                || !priced.taxableSuccession().equals(debit.taxableSuccession())
+                                || !priced.modeledTaxableAmount().equals(debit.modeledTaxableAmount())) {
+                            throw new IllegalStateException("Bounded NIIT funding evidence differs from executed debits.");
+                        }
+                    }
+                }
                 portfolioAfterTaxWithdrawal = actual.getPortfolio();
             } else {
                 portfolioAfterTaxWithdrawal = withdrawalAllocator.applyAdditionalWithdrawal(
@@ -2228,6 +2318,19 @@ public class ProjectionEngine {
                         endingAssets,
                         estimatedHeirTax);
 
+        List<IncomeSourceAttribution> annualSources = basicFunding != null ? basicFunding.income().getIncomeSources()
+                : arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources();
+        if (taxFundingCalculator.usesBoundedNiit()) {
+            boolean brokerage = investableAtOpening.getAccountBalances().stream().anyMatch(position ->
+                    position.getAccount().getType() == AccountType.BROKERAGE && position.getBalance().signum() > 0);
+            boolean cashGrowth = investableAtOpening.getAccountBalances().stream().anyMatch(position ->
+                    position.getAccount().getType().getTaxTreatment() == TaxTreatment.CASH
+                            && position.getBalance().compareTo(portfolioAfterGrowth.getBalance(position.getAccount())) != 0);
+            federalTaxCalculation = federalTaxCalculation.withBoundedNiitExclusions(new BoundedNiitAuthority.Exclusions(
+                    brokerage, cashGrowth, retainedNonQualifiedAssetGrowth.signum() != 0));
+            var scopedReceipt = IncomeSourceAttribution.niit(federalTaxCalculation.niit().orElseThrow(), calendarYear);
+            annualSources = annualSources.stream().map(source -> source.niit().isPresent() ? scopedReceipt : source).toList();
+        }
 
         ProjectionYear projectionYear =
                 new ProjectionYear(
@@ -2261,8 +2364,7 @@ public class ProjectionEngine {
                         household.hasSpouse() ? rothConversionResult.getConversion(AccountOwnership.SPOUSE) : null,
                         estimatedHeirTax,
                         afterTaxEstateValue,
-                        primaryPersonAge, basicFunding != null ? basicFunding.income().getIncomeSources()
-                                : arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources(),
+                        primaryPersonAge, annualSources,
                         arkansas == null ? null : arkansas.disclosure(),
                         membership == null ? List.of() : membership.openingRollovers(),
                         projectedPeriodRmdResult.beneficiaryIraRmd(), openingPayment == null

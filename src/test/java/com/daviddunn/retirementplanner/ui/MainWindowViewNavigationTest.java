@@ -46,6 +46,7 @@ class MainWindowViewNavigationTest {
             "expenses", "Expenses",
             "non-investable-assets", "Non-Investible Assets",
             "assumptions", "Assumptions",
+            "planning-mode", "Planning Mode & State Taxes",
             "roth-conversions", "Roth Conversions");
 
     @BeforeAll static void initializeJavaFx() throws Exception { startFx(); }
@@ -69,9 +70,9 @@ class MainWindowViewNavigationTest {
                     menuBar.getMenus().stream().map(Menu::getText).toList());
             Menu viewMenu = menuBar.getMenus().get(1);
             assertEquals(List.of("Results Summary", "Account Projection Ledger", "|", "Household", "Accounts", "Income",
-                            "Expenses", "Non-Investible Assets", "Assumptions", "Roth Conversions"),
+                            "Expenses", "Non-Investible Assets", "Assumptions", "Planning Mode & State Taxes", "Roth Conversions"),
                     viewMenu.getItems().stream().map(item -> item instanceof SeparatorMenuItem ? "|" : item.getText()).toList());
-            assertEquals(9, viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).count());
+            assertEquals(10, viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).count());
             assertTrue(viewMenu.getItems().stream().filter(item -> !(item instanceof SeparatorMenuItem))
                     .allMatch(RadioMenuItem.class::isInstance));
             assertEquals(List.of("Social Security Strategy Analyzer...", "Monte Carlo Retirement Analysis...",
@@ -80,7 +81,7 @@ class MainWindowViewNavigationTest {
                     .map(MenuItem::getText).filter(text -> text.endsWith("...")).toList());
 
             StackPane host = (StackPane) root.getCenter();
-            assertEquals(9, host.getChildren().size());
+            assertEquals(10, host.getChildren().size());
             ResultsSummaryView summary = field(window, "resultsSummaryView");
             Node keyAssumptions = summary.getRight();
             assertNotNull(keyAssumptions, "Summary must retain its right-hand Key Assumptions column.");
@@ -104,7 +105,7 @@ class MainWindowViewNavigationTest {
                 Node content = (Node) ((Map<?, ?>) field(window, "workspaceViews")).get(entry.getKey());
                 if (visible instanceof WorkspaceScreenFrame frame) assertSame(content, frame.getContent());
                 else assertSame(content, visible);
-                assertEquals(9, host.getChildren().size(), "Navigation must reuse the original view instances.");
+                assertEquals(10, host.getChildren().size(), "Navigation must reuse the original view instances.");
             }
             viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).map(RadioMenuItem.class::cast)
                     .filter(item -> item.getId().equals("view-results-summary")).findFirst().orElseThrow().fire();
@@ -184,7 +185,7 @@ class MainWindowViewNavigationTest {
             var screens = (Map<String, Node>) field(window, "workspaceScreens");
 
             for (String id : List.of("household", "accounts", "income", "expenses",
-                    "non-investable-assets", "assumptions", "roth-conversions")) {
+                    "non-investable-assets", "assumptions", "planning-mode", "roth-conversions")) {
                 viewItem(viewMenu, id).fire();
                 assertInstanceOf(WorkspaceScreenFrame.class, screens.get(id));
                 var frame = (WorkspaceScreenFrame) screens.get(id);
@@ -349,7 +350,7 @@ class MainWindowViewNavigationTest {
             assertTrue(action.isDisabled());
             Menu view = MainWindowTestSupport.menuBar(root).getMenus().get(1);
             assertFalse(view.getItems().stream().anyMatch(item -> "Yearly Detail".equals(item.getText())));
-            assertEquals(9, ((StackPane) root.getCenter()).getChildren().size());
+            assertEquals(10, ((StackPane) root.getCenter()).getChildren().size());
             window.closeApplicationPreferences();
         });
     }
@@ -415,7 +416,7 @@ class MainWindowViewNavigationTest {
             Node visible = host.getChildren().stream().filter(Node::isVisible).findFirst().orElseThrow();
             assertInstanceOf(WorkspaceScreenFrame.class, visible);
             assertSame(accountsBefore, ((WorkspaceScreenFrame) visible).getContent());
-            assertEquals(9, host.getChildren().size());
+            assertEquals(10, host.getChildren().size());
             assertSame(replacement, controller.getCurrentPlan());
             window.closeApplicationPreferences();
         });

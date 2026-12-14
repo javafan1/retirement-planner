@@ -1712,7 +1712,9 @@ public class ApplicationController {
             boolean pretaxEmployer = ProjectionEngine.hasPretaxEmployerPlan(executionPlan);
             boolean frozenAdvancedFederal = federalOnly
                     && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED;
-            var frozenIra = frozenAdvancedFederal && engine.requiresFrozenAdvancedRothEmployer(executionPlan)
+            var frozenIra = frozenAdvancedFederal && engine.requiresBoundedFederalNiit(executionPlan)
+                    ? CompleteProjectionSnapshot.freezeAdvancedBoundedNiit(inputDocument)
+                    : frozenAdvancedFederal && engine.requiresFrozenAdvancedRothEmployer(executionPlan)
                     ? CompleteProjectionSnapshot.freezeAdvancedRothEmployer(inputDocument)
                     : frozenAdvancedFederal
                     && (sepSimple || executionPlan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->

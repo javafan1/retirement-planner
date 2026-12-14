@@ -140,7 +140,7 @@ public class MainWindow {
             controller.applyBasicStateTaxEstimatorAssumptions(plan, assumptions);
             updateWindowTitle();
         });
-        assumptionsView.refreshResidenceChoices(controller.stateLocalIncomeTaxesEnabled());
+        assumptionsView.configureTaxPreference(controller::stateLocalIncomeTaxesEnabled, this::saveTaxPreference);
         resultsView = new ResultsView();
         resultsSummaryView =
                 new ResultsSummaryView(controller);
@@ -365,19 +365,21 @@ public class MainWindow {
         return row;
     }
 
+    private void saveTaxPreference(boolean enabled) {
+        awaitPlanFile(controller.getSettingsService().saveStateLocalIncomeTaxesEnabled(enabled),
+                "Saving application tax preference...");
+        if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
+        statusLabel.setText("Tax preference changed. Run a new projection to apply it.");
+    }
+
     private void openApplicationSettings() {
         if (themes == null) {
             themes = com.daviddunn.retirementplanner.ui.settings.ApplicationThemeManager.start(
                     controller.getSettingsService().snapshot().getTheme());
         }
-        boolean previousTaxPolicy = controller.stateLocalIncomeTaxesEnabled();
         new com.daviddunn.retirementplanner.ui.settings.ApplicationSettingsDialog(
                 root.getScene().getWindow(), controller.getSettingsService(), themes).showAndWait();
-        if (previousTaxPolicy != controller.stateLocalIncomeTaxesEnabled()) {
-            assumptionsView.refreshResidenceChoices(controller.stateLocalIncomeTaxesEnabled());
-            if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
-            statusLabel.setText("Tax preference changed. Run a new projection to apply it.");
-        }
+
     }
 
     private MenuBar createMenuBar() {
@@ -530,6 +532,7 @@ public class MainWindow {
         workspaceViews.put("expenses", expensesView);
         workspaceViews.put("non-investable-assets", nonInvestableAssetsView);
         workspaceViews.put("assumptions", assumptionsView);
+        workspaceViews.put("planning-mode", assumptionsView.planningModeView());
         workspaceViews.put("roth-conversions", rothConversionView);
 
         Map<String, String> inputTitles = Map.of(
@@ -540,6 +543,7 @@ public class MainWindow {
                 "expenses", "Expenses",
                 "non-investable-assets", "Non-Investible Assets",
                 "assumptions", "Assumptions",
+                "planning-mode", "Planning Mode & State Taxes",
                 "roth-conversions", "Roth Conversions");
 
         workspaceViews.forEach((id, view) -> {
@@ -569,6 +573,7 @@ public class MainWindow {
         addWorkspaceMenuItem(menu, selection, "expenses", "Expenses");
         addWorkspaceMenuItem(menu, selection, "non-investable-assets", "Non-Investible Assets");
         addWorkspaceMenuItem(menu, selection, "assumptions", "Assumptions");
+        addWorkspaceMenuItem(menu, selection, "planning-mode", "Planning Mode & State Taxes");
         addWorkspaceMenuItem(menu, selection, "roth-conversions", "Roth Conversions");
         workspaceMenuItems.get(selectedWorkspaceId).setSelected(true);
         return menu;
@@ -595,7 +600,7 @@ public class MainWindow {
 
         selectedWorkspaceId = viewId;
         if (viewId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
-        projectionPensionNotice.setWorkspaceVisible(!viewId.equals("assumptions"));
+        projectionPensionNotice.setWorkspaceVisible(!viewId.equals("planning-mode"));
         workspaceScreens.forEach((id, view) -> {
             boolean selected = id.equals(viewId);
             view.setVisible(selected);
@@ -723,21 +728,21 @@ public class MainWindow {
 
         // Validate Assumptions and Roth before Household's atomic validation/apply.
         if (!assumptionsView.validateChanges()) {
-            statusLabel.setText("Please correct the Assumptions edits before saving.");
+            statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
             return false;
         }
         if (!rothConversionView.validateChanges()) {
             statusLabel.setText("Please correct the Roth Conversion edits before saving.");
             return false;
         }
-        boolean viewsHadEdits = householdView.isDirty() || assumptionsView.isDirty()
+        boolean viewsHadEdits = householdView.isDirty() || assumptionsView.hasPlanEdits()
                 || rothConversionView.isDirty();
         boolean householdApplied;
         collectingViewEdits = true;
         try {
             householdApplied = householdView.save(plan);
             if (householdApplied && !assumptionsView.save(plan)) {
-                statusLabel.setText("Please correct the Assumptions edits before saving.");
+                statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
                 return false;
             }
             if (householdApplied && !rothConversionView.save(plan)) {
@@ -807,7 +812,7 @@ public class MainWindow {
 
         // Invalid drafts must also block Save before an untitled plan opens the file chooser.
         if (!assumptionsView.validateChanges()) {
-            statusLabel.setText("Please correct the Assumptions edits before saving.");
+            statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
             return false;
         }
 
@@ -1033,7 +1038,7 @@ public class MainWindow {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Unsaved Changes");
         alert.setHeaderText("Save changes before continuing?");
-        alert.setContentText("The plan has unsaved changes or unapplied Household, Assumptions, or Roth Conversion edits.");
+        alert.setContentText("The plan has unsaved changes or unapplied Household, Assumptions, Planning Mode, or Roth Conversion edits.");
         ButtonType save = new ButtonType("Save");
         ButtonType discard = new ButtonType("Discard");
         alert.getButtonTypes().setAll(save, discard, ButtonType.CANCEL);

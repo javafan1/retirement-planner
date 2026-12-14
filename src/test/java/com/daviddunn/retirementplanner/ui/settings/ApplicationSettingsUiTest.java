@@ -35,9 +35,7 @@ class ApplicationSettingsUiTest {
                 var dialog = new ApplicationSettingsDialog(owner, service, manager); dialog.show();
                 field(dialog, "theme", ComboBox.class).setValue(ApplicationTheme.DARK);
                 assertEquals(ApplicationTheme.DARK, manager.theme()); assertEquals(ApplicationTheme.LIGHT, service.snapshot().getTheme());
-                var taxes = (CheckBox) dialog.getDialogPane().lookup("#enable-state-local-income-taxes");
-                assertTrue(taxes.isSelected());
-                taxes.setSelected(false);
+                assertNull(dialog.getDialogPane().lookup("#enable-state-local-income-taxes"));
                 field(dialog, "directory", TextField.class).setText("unaccepted");
                 ((Button) dialog.getDialogPane().lookupButton(ButtonType.CANCEL)).fire();
                 assertEquals(ApplicationTheme.LIGHT, manager.theme()); assertNull(service.snapshot().getDefaultPlanDirectory());
@@ -48,7 +46,7 @@ class ApplicationSettingsUiTest {
                 var manager = ApplicationThemeManager.start(ApplicationTheme.LIGHT);
                 var d = new ApplicationSettingsDialog(null, service, manager); d.show();
                 field(d, "theme", ComboBox.class).setValue(ApplicationTheme.DARK);
-                ((CheckBox) d.getDialogPane().lookup("#enable-state-local-income-taxes")).setSelected(false);
+                assertNull(d.getDialogPane().lookup("#enable-state-local-income-taxes"));
                 field(d, "directory", TextField.class).setText(directory.toString());
                 ((Button) d.getDialogPane().lookupButton(d.getDialogPane().getButtonTypes().getFirst())).fire(); return d;
             });
@@ -56,7 +54,7 @@ class ApplicationSettingsUiTest {
             assertFalse(fx(dialog::isShowing));
             var restored = new JsonApplicationSettingsRepository(directory.resolve("settings.json")).load();
             assertEquals(ApplicationTheme.DARK, restored.getTheme());
-            assertFalse(restored.isStateLocalIncomeTaxesEnabled());
+            assertTrue(restored.isStateLocalIncomeTaxesEnabled());
             fx(() -> { ApplicationThemeManager.start(ApplicationTheme.LIGHT).close(); return null; });
         }
     }

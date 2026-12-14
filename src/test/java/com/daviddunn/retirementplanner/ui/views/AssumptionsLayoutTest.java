@@ -26,9 +26,9 @@ class AssumptionsLayoutTest {
             "deathYearField", "survivorClaimingAgeComboBox", "postDeathExpenseFactorField", "investmentReturnField",
             "inflationRateField", "healthcareInflationField", "socialSecurityColaField",
             "socialSecurityBenefitReductionField", "socialSecurityBenefitReductionYearField", "filingStatusComboBox",
-            "stateJurisdictionComboBox", "federalBracketGrowthField", "standardDeductionGrowthField",
+            "federalBracketGrowthField", "standardDeductionGrowthField",
             "futureFederalMarginalRateAdjustmentField", "futureFederalMarginalRateEffectiveYearField",
-            "stateIncomeTaxRateField", "localIncomeTaxRateField", "estimatedHeirTaxRateField");
+            "estimatedHeirTaxRateField");
 
     @BeforeAll static void toolkit() throws Exception { NewPlanWizardTestSupport.startFx(); }
 

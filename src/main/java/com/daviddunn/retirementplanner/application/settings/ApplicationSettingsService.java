@@ -68,6 +68,14 @@ public final class ApplicationSettingsService implements AutoCloseable {
         return savePreferences(theme, directory, false);
     }
 
+    /** Change only the shared tax preference, preserving all other application settings. */
+    public CompletionStage<Void> saveStateLocalIncomeTaxesEnabled(boolean enabled) {
+        return submit(worker, () -> {
+            update(next -> next.setStateLocalIncomeTaxesEnabled(enabled));
+            return null;
+        });
+    }
+
     public CompletionStage<Void> suppressIntroduction(AnalyzerIntroduction kind) {
         Objects.requireNonNull(kind);
         return submit(worker, () -> {

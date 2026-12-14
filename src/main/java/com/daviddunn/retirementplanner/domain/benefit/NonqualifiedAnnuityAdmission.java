@@ -22,6 +22,15 @@ public final class NonqualifiedAnnuityAdmission {
     }
 
     public static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit) {
+        requireSupported(plan, stateTaxEnabled, modelsNiit, false);
+    }
+
+    public static void requireBoundedFederalSupported(RetirementPlan plan) {
+        requireSupported(plan, false, true, true);
+    }
+
+    private static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit,
+            boolean permitsUnmodeledBrokerage) {
         boolean annuities = ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits());
         if (annuities) {
         var opening = plan.getPlanningAssumptions().getProjectionStartDate();
@@ -48,7 +57,8 @@ public final class NonqualifiedAnnuityAdmission {
         }
         if (plan.getHousehold().members().stream().flatMap(p -> p.getIncomeSources().stream()).anyMatch(Pension.class::isInstance))
             throw new NiitUnsupportedInputException("Generic pension inputs cannot establish federal qualified-plan exclusion from NIIT.");
-        if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(a -> a.getType() == AccountType.BROKERAGE && a.getCurrentBalance().signum() > 0))
+        if (!permitsUnmodeledBrokerage && plan.getAccountPortfolio().getAccounts().stream()
+                .anyMatch(a -> a.getType() == AccountType.BROKERAGE && a.getCurrentBalance().signum() > 0))
             throw new NiitUnsupportedInputException("Brokerage assets have no supported realized-gain/basis attribution in this annuity release.");
     }
     public static void requireState(StateTaxJurisdiction state) {

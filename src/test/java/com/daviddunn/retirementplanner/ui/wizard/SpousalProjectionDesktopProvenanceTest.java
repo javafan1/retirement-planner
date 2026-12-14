@@ -245,11 +245,7 @@ class SpousalProjectionDesktopProvenanceTest {
             window.setStage(stage);
             stage.show();
             try {
-                view(root, "view-assumptions").fire();
-                var assumptions = field(window, "assumptionsView");
-                ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox"))
-                        .setValue(StateTaxJurisdiction.FL);
-                ((Button) field(assumptions, "applyButton")).fire();
+                applyResidence(root, StateTaxJurisdiction.FL);
                 assertEquals(StateTaxJurisdiction.FL,
                         plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
                 var second = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
@@ -304,10 +300,7 @@ class SpousalProjectionDesktopProvenanceTest {
             var beneficiary = controller.getAcceptedProjectionSnapshot();
             assertTrue(beneficiary.provenance().contains("/SPOUSE_AS_BENEFICIARY/"));
             assertEquals(owner.annual().rothSuccession().ownAccounts(), beneficiary.annual().rothSuccession().ownAccounts());
-            view(root, "view-assumptions").fire();
-            var assumptions = field(window, "assumptionsView");
-            ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox")).setValue(StateTaxJurisdiction.FL);
-            ((Button) field(assumptions, "applyButton")).fire();
+            applyResidence(root, StateTaxJurisdiction.FL);
             var current = controller.getAcceptedProjectionSnapshot();
             assertTrue(current.provenance().contains("/FL/"));
             assertEquals(beneficiary.annual(), current.annual());
@@ -534,11 +527,8 @@ class SpousalProjectionDesktopProvenanceTest {
             assertNotEquals(fixedBeneficiary.id(), beneficiary.id());
             assertTrue(java.math.BigDecimal.valueOf(20000).subtract(beneficiary.annual().years().getLast().federalTaxable())
                     .abs().compareTo(new java.math.BigDecimal("0.01")) <= 0);
-            view(root, "view-assumptions").fire();
-            var assumptions = field(window, "assumptionsView");
             for (var state : java.util.List.of(StateTaxJurisdiction.FL, StateTaxJurisdiction.AR)) {
-                ((ComboBox<StateTaxJurisdiction>) field(assumptions, "stateJurisdictionComboBox")).setValue(state);
-                ((Button) field(assumptions, "applyButton")).fire();
+                applyResidence(root, state);
                 var switched = controller.getAcceptedProjectionSnapshot();
                 assertTrue(switched.provenance().contains("/" + state.name() + "/"));
                 assertEquals(beneficiary.annual(), switched.annual());
@@ -713,10 +703,19 @@ class SpousalProjectionDesktopProvenanceTest {
     }
 
     @SuppressWarnings("unchecked")
+    private static void applyResidence(Parent root, StateTaxJurisdiction state) {
+        view(root, "view-planning-mode").fire();
+        root.applyCss();
+        ((ComboBox<StateTaxJurisdiction>) root.lookup("#state-of-residence")).setValue(state);
+        ((Button) root.lookup("#apply-configuration")).fire();
+    }
+
     private static void chooseElection(MainWindow window, Parent root, SpousalInheritanceAssumption.Treatment election) throws Exception {
+        view(root, "view-planning-mode").fire();
+        root.applyCss();
+        ((javafx.scene.control.RadioButton) root.lookup("#mode-basic")).fire();
         view(root, "view-assumptions").fire();
         var assumptions = field(window, "assumptionsView");
-        ((ComboBox<FinancialCalculationMode>) field(assumptions, "calculationMode")).setValue(FinancialCalculationMode.BASIC);
         ToggleGroup choices = field(assumptions, "inheritanceChoices");
         choices.selectToggle(choices.getToggles().stream().filter(toggle -> toggle.getUserData() == election)
                 .findFirst().orElseThrow());

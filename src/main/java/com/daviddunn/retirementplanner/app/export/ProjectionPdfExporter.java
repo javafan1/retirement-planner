@@ -297,11 +297,20 @@ public class ProjectionPdfExporter {
             ensureSpace(55);
             writeSectionHeading("FINANCIAL CALCULATION MODE", BLUE);
             writeKeyValue("Original mode", plan.getFinancialCalculationMode().label(), GRAY);
-            writeKeyValue("NIIT modeling", plan.getFinancialCalculationMode().disclosure(), GRAY);
+            var bounded = projection.getYears().stream().flatMap(year -> year.getIncomeSources().stream())
+                    .flatMap(source -> source.niit().stream()).map(
+                            com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation::boundedExclusions)
+                    .filter(java.util.Objects::nonNull).findFirst();
+            writeKeyValue("NIIT modeling", bounded.map(
+                    com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions::disclosure)
+                    .orElseGet(() -> plan.getFinancialCalculationMode().disclosure()), GRAY);
             for (var year : projection.getYears()) for (var source : year.getIncomeSources()) if (source.niit().isPresent()) {
                 var evidence = source.niit().orElseThrow();
                 writeKeyValue(year.getCalendarYear()+" / Federal NIIT",conditionalMoney(evidence.tax())
                         + " included in federal tax; MAGI " + conditionalMoney(evidence.magi()) + "; threshold " + conditionalMoney(evidence.threshold()),GRAY);
+                if (evidence.boundedExclusions() != null) {
+                    writeKeyValue(year.getCalendarYear() + " / NIIT scope", evidence.boundedExclusions().annualDisclosure(), GRAY);
+                }
             }
         }
         var premiums = com.daviddunn.retirementplanner.app.projection.ContractualPremiumDisclosures.lines(plan.getHousehold(), "Original plan");

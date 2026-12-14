@@ -5,9 +5,15 @@ import java.math.BigDecimal;
 import java.util.Objects;
 
 public final class FederalTaxCalculation {
-    public enum NiitModelingStatus { NOT_MODELED, CALCULATED }
+    public enum NiitModelingStatus { NOT_MODELED, CALCULATED, CALCULATED_ON_MODELED_SOURCES }
     public NiitModelingStatus niitModelingStatus() {
-        return niit().isPresent() ? NiitModelingStatus.CALCULATED : NiitModelingStatus.NOT_MODELED;
+        return niit.map(value -> value.boundedExclusions() == null ? NiitModelingStatus.CALCULATED
+                : NiitModelingStatus.CALCULATED_ON_MODELED_SOURCES).orElse(NiitModelingStatus.NOT_MODELED);
+    }
+
+    public FederalTaxCalculation withBoundedNiitExclusions(BoundedNiitAuthority.Exclusions exclusions) {
+        return new FederalTaxCalculation(adjustedGrossIncome, taxableSocialSecurity, standardDeduction, taxableIncome,
+                federalIncomeTax, java.util.Optional.of(niit.orElseThrow().withBoundedExclusions(exclusions)));
     }
 
     private final BigDecimal adjustedGrossIncome;

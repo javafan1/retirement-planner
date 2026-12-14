@@ -128,7 +128,7 @@ public final class FederalRetirementIntegration {
         }
     }
 
-    private static void requireFederalSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
+    static void requireFederalSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
         var request = plan.getRothConversionRequest();
         if (!plan.getConditionalBenefits().isEmpty()) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,

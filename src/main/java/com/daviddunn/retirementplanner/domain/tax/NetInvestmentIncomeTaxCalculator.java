@@ -1,8 +1,10 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
+import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.HashSet;
 
 /** All admitted recognized investment sources; never an AGI-percentage approximation. */
 public final class NetInvestmentIncomeTaxCalculator {
@@ -17,13 +19,25 @@ public final class NetInvestmentIncomeTaxCalculator {
     }
 
     public NetInvestmentIncomeTaxCalculation calculate(TaxIncome income, FilingStatus status, BigDecimal magi) {
+        return calculate(income, status, magi, null);
+    }
+
+    NetInvestmentIncomeTaxCalculation calculate(TaxIncome income, FilingStatus status, BigDecimal magi,
+            BoundedNiitAuthority bounded) {
         BigDecimal annuities = BigDecimal.ZERO;
         BigDecimal interest = BigDecimal.ZERO;
         BigDecimal distributions = BigDecimal.ZERO;
         BigDecimal conversions = BigDecimal.ZERO;
         if (income.getPensionIncome().signum() != 0)
             throw new NiitUnsupportedInputException("Pension qualified-plan facts are unavailable.");
+        var attributed = bounded == null ? null : new HashSet<IncomeSourceAttribution>();
         for (var source : income.getIncomeSources()) {
+            if (attributed != null && source.grossAmount().signum() > 0 && !attributed.add(source))
+                throw new NiitUnsupportedInputException("Duplicate annual income source evidence.");
+            if (bounded != null && bounded.isBrokerageWithdrawal(source)) {
+                bounded.requireBrokerageWithdrawal(source);
+                continue;
+            }
             if (source.grossAmount().signum() == 0) continue;
             switch (source.kind()) {
                 case NONQUALIFIED_ANNUITY -> annuities = annuities.add(source.modeledTaxableAmount().orElseThrow());

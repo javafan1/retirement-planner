@@ -40,7 +40,7 @@ class BasicStateTaxEstimatorPaneTest {
                     LocalDate.of(2026, 1, 1)));
             plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
             var view = new AssumptionsView();
-            var root = new VBox(view);
+            var root = new VBox(view.planningModeView());
             var scene = new Scene(root);
             scene.getStylesheets().add(getClass().getResource("/css/theme-" + theme + ".css").toExternalForm());
             view.load(plan);
@@ -106,12 +106,14 @@ class BasicStateTaxEstimatorPaneTest {
 
             view.refreshResidenceChoices(false);
             view.load(plan);
-            assertTrue(pane.isVisible());
+            assertFalse(pane.isVisible());
+            assertFalse(pane.isManaged());
             assertEquals(rebound, plan.getBasicStateTaxEstimatorAssumptions());
             plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
             view.load(plan);
             assertFalse(pane.isVisible());
             assertFalse(pane.isManaged());
+            view.refreshResidenceChoices(true);
             plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
             view.load(plan);
             assertTrue(pane.isVisible());

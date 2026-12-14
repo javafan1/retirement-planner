@@ -1,3 +1,34 @@
+# Aledrix restoration and development roadmap
+
+## Current checkpoint
+
+[R4E-D](../R4E-D-COMBINED-RESTORATION-CERTIFICATION-AND-CHECKPOINT.md) certifies bounded federal restoration. R4E-B restored recognized-source NIIT and representative taxable-account execution with state/local taxes OFF. R4E-C composed that authority with supported federal retirement and survivor treatment across the 18 original products. The owner accepted the Planning Mode & State Taxes workspace and the 22 native checks. [CALC-COMPAT-A](../ALEDRIX-CALCULATION-COMPATIBILITY-MATRIX.md) records execution coverage and gaps. A successful projection alone does not establish financial correctness.
+
+## Dependency order after R4E-D
+
+**Independent user control of NIIT ON/OFF is a high priority.** The sequence below sets development priorities. After the relevant design audits, the owner must approve the architecture and internal phase boundaries. R4E-D selects no new tax architecture and authorizes no implementation.
+
+| Order | Phase | Objective |
+| --- | --- | --- |
+| 1 | TAX-CONFIG-A | Audit independent NIIT and tax configuration and design options for owner review. |
+| 2 | TAX-CONFIG-B | Implement the approved independently configurable tax policy and integrate fresh desktop projection execution. |
+| 3 | FED-COMPAT | Complete ordinary federal retirement compatibility. |
+| 4 | NIIT-RESTORE | Complete functional integration of bounded NIIT. |
+| 5 | EST-RESTORE | Complete Basic State Estimator integration. |
+| 6 | STATE-RESTORE | Restore applicable existing detailed state calculators. |
+| 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
+| 8 | SS-RESTORE | Restore the Social Security analyzer. |
+| 9 | MC-RESTORE | Restore the Monte Carlo analyzer and complete integrated analyzer certification before financial enhancements. |
+| 10 | BASIS | Model aggregate cost basis as the foundation for later gain recognition and pricing. |
+| 11 | INVEST-INCOME | Model annual taxable investment distributions and configurable reinvestment. |
+| 12 | NIIT-COMPLETE | Expand investment income and NIIT source classification. |
+| 13 | EXPANSION | Add further states and future financial capabilities. |
+
+Current restoration gaps remain open for review. Comprehensive insurance product modeling remains outside approved product scope. Follow the [mandatory scope policy](../AGENTS.md#mandatory-financial-scope-management) for each implementation phase.
+
+The entries below are retained development notes. The current financial policies and limitations are documented in [Aledrix modeling policies and limitations](ALEDRIX-MODELING-POLICIES-AND-LIMITATIONS.md).
+
+## Earlier work notes
 
 8.6 roadmap
 

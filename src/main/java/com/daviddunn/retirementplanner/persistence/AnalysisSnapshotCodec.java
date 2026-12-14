@@ -235,6 +235,8 @@ public final class AnalysisSnapshotCodec {
                             .FrozenAdvancedIraInputs.decode(version, input.textValue());
                     return mapper.readerFor(explicitlyAllowedType)
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.class,
+                                    version == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.FROZEN_ADVANCED_BOUNDED_NIIT_VERSION)
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class,
                                     com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
                             .readValue(raw);

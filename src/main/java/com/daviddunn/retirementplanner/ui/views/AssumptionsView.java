@@ -129,11 +129,13 @@ public class AssumptionsView extends VBox {
     private boolean loading;
     private final boolean guidedCreation;
     private RetirementPlan currentPlan;
-    private final ComboBox<com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode> calculationMode = new ComboBox<>();
-    private final Label calculationModeHelp = new Label();
+    private PlanningModeView planningMode;
     private final BasicStateTaxEstimatorPane basicStateEstimator = new BasicStateTaxEstimatorPane();
-    private final Button establishCalculationMode = new Button("Use Selected Mode Explicitly");
+    private boolean savedTaxPreference = true;
+    private java.util.function.BooleanSupplier taxPreference = () -> savedTaxPreference;
+    private java.util.function.Consumer<Boolean> saveTaxPreference = enabled -> savedTaxPreference = enabled;
     private boolean calculationModeEdited;
+    private boolean planEdits;
     private boolean lastApplyChangedCalculationMode;
     public boolean lastApplyChangedCalculationMode() { return lastApplyChangedCalculationMode; }
 
@@ -276,24 +278,7 @@ public class AssumptionsView extends VBox {
         grid.setVgap(10);
 
         int row = 0;
-        calculationMode.getItems().setAll(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.values());
-        calculationMode.setId("plan-financial-calculation-mode");
-        calculationMode.setAccessibleText("Financial Calculation Mode");
-        InputHelp.install(calculationMode, "Basic omits NIIT from federal taxes. Advanced includes NIIT only for supported, complete income sources. Both modes keep every application feature. Apply changes this plan; Application Settings controls only new-plan defaults.");
-        calculationModeHelp.setWrapText(true);
-        calculationModeHelp.setMinWidth(0); calculationModeHelp.setMaxWidth(650);
-        calculationMode.setOnAction(event -> {
-            if (!loading) { calculationModeEdited = true; updateDirty(); }
-            if (calculationMode.getValue() != null) calculationModeHelp.setText(calculationMode.getValue().disclosure());
-        });
-        var modeLabel = new Label("Financial Calculation Mode:");
-        requiredFieldAttachments.add(RequiredFieldSupport.attach(modeLabel,calculationMode));
-        grid.add(modeLabel, 0, row);
-        grid.add(calculationMode, 1, row++);
-        grid.add(calculationModeHelp, 0, row++, 3, 1);
-        establishCalculationMode.setId("establish-financial-calculation-mode");
-        establishCalculationMode.setOnAction(event -> { calculationModeEdited = true; updateDirty(); });
-        grid.add(establishCalculationMode,1,row++);
+
 
         /*
          * =================================================
@@ -508,7 +493,10 @@ public class AssumptionsView extends VBox {
         requiredLegend.setId("assumptions-required-legend");
         grid.add(requiredLegend, 2, row);
         grid.add(stateJurisdictionComboBox, 1, row++);
-        stateJurisdictionComboBox.valueProperty().addListener((observable, oldValue, newValue) -> updateDirty());
+        stateJurisdictionComboBox.valueProperty().addListener((observable, oldValue, newValue) -> {
+            updateDirty();
+            if (!loading && planningMode != null) planningMode.render();
+        });
         grid.add(
                 new Label(
                         "Federal Tax Bracket Growth (%):"),
@@ -721,19 +709,26 @@ public class AssumptionsView extends VBox {
         socialSecurityReductionCard.setId("assumptions-social-security-reduction");
         socialSecurityReductionCard.getStyleClass().add("assumptions-card");
         socialSecurityReductionCard.setMaxHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-        original.getChildren().removeAll(calculationModeHelp,establishCalculationMode);
-        VBox tax = section(original, "Income Tax Assumptions", calculationMode, filingStatusComboBox, stateJurisdictionComboBox,
+        planningMode = new PlanningModeView(
+                stateJurisdictionComboBox, inputRow(original, stateJurisdictionComboBox),
+                arkansasLowIncomeSettings(), alabamaPensionNotice,
+                inputRow(original, stateIncomeTaxRateField), inputRow(original, localIncomeTaxRateField),
+                basicStateEstimator, applyButton, cancelButton, statusLabel,
+                () -> {
+                    if (!loading) {
+                        calculationModeEdited = true;
+                        updateDirty();
+                    }
+                }, enabled -> {
+                    populateResidenceChoices(enabled);
+                    updateDirty();
+                });
+        VBox tax = section(original, "Income Tax Assumptions", filingStatusComboBox,
                 federalBracketGrowthField, standardDeductionGrowthField);
-        tax.getChildren().add(2,calculationModeHelp);
-        tax.getChildren().add(3,establishCalculationMode);
-        int stateRow = tax.getChildren().indexOf(stateJurisdictionComboBox.getParent());
-        tax.getChildren().add(stateRow + 1, alabamaPensionNotice);
-        tax.getChildren().add(stateRow + 1, arkansasLowIncomeSettings());
         VBox adjustment = new VBox(8, inputRow(original, futureFederalMarginalRateAdjustmentField),
                 inputRow(original, futureFederalMarginalRateEffectiveYearField));
         adjustment.getStyleClass().add("assumptions-rate-adjustment");
-        tax.getChildren().addAll(adjustment, inputRow(original, stateIncomeTaxRateField), inputRow(original, localIncomeTaxRateField));
-        tax.getChildren().add(basicStateEstimator);
+        tax.getChildren().add(adjustment);
         VBox estate = section(original, "Estate & Heir Assumptions", estimatedHeirTaxRateField);
         List<VBox> sections = List.of(timeline, survivor, economic, socialSecurityBenefitsCard,
                 socialSecurityReductionCard, tax, estate);
@@ -781,7 +776,9 @@ public class AssumptionsView extends VBox {
         buttons.getChildren().add(required);
         statusLabel.setWrapText(true);
         statusLabel.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-        VBox footer = new VBox(8, buttons, statusLabel);
+        Label scope = new Label("Apply and Cancel include pending Planning Mode & State Taxes edits.");
+        scope.setWrapText(true);
+        VBox footer = new VBox(8, buttons, scope, statusLabel);
         footer.getStyleClass().add("assumptions-footer");
         getChildren().setAll(scroll, footer);
         setMinHeight(0);
@@ -989,6 +986,11 @@ public class AssumptionsView extends VBox {
                 throw new InputException(row.age, "Social Security claiming age: A valid date of birth is required.");
             }
             SocialSecurityIncome old = row.source;
+            // Applying configuration must not normalize saved dates for untouched elections.
+            if (!guidedCreation && age == old.getClaimingAge()) {
+                updated.add(old);
+                continue;
+            }
             updated.add(new SocialSecurityIncome(old.getName(), old.getOwnership(), start, old.getEndDate(),
                     old.getFullRetirementMonthlyBenefit(), age, old.getAnnualColaRate(), old.getBenefitValuationYear()));
         }
@@ -1199,11 +1201,7 @@ public class AssumptionsView extends VBox {
         currentPlan = Objects.requireNonNull(plan);
         loading = true;
         calculationModeEdited = false;
-        establishCalculationMode.setVisible(plan.getFinancialCalculationMode() == null);
-        establishCalculationMode.setManaged(plan.getFinancialCalculationMode() == null);
-        calculationMode.setValue(com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan));
-        calculationModeHelp.setText(calculationMode.getValue().disclosure()
-                + (plan.getFinancialCalculationMode() == null ? " Legacy saved-input compatibility; choosing a mode establishes an explicit plan policy." : ""));
+        if (!guidedCreation) populateResidenceChoices(taxPreference.getAsBoolean());
         updateHouseholdPresentation();
         loadSocialSecurityBenefitRows(plan);
 
@@ -1357,8 +1355,11 @@ public class AssumptionsView extends VBox {
         statusLabel.setText("");
 
         updateOpeningRmdButtonVisibility();
+        if (!guidedCreation) {
+            basicStateEstimator.load(plan);
+            planningMode.load(plan, stateLocalTaxesEnabled);
+        }
         loading = false;
-        if (!guidedCreation) basicStateEstimator.load(plan);
         updateDeathScenarioFields();
         updateDirty();
     }
@@ -1389,6 +1390,25 @@ public class AssumptionsView extends VBox {
                 : "Number of calendar years in the configured deterministic projection, including the starting year, which may be partial. Mortality-weighted analyses use their own lifetime scenarios.";
         InputHelp.install(projectionLengthField, horizonHelpText);
         InputHelp.link(horizonLabel, projectionLengthField);
+    }
+
+    public PlanningModeView planningModeView() {
+        return planningMode;
+    }
+
+    public void configureTaxPreference(java.util.function.BooleanSupplier read,
+                                       java.util.function.Consumer<Boolean> save) {
+        taxPreference = Objects.requireNonNull(read);
+        saveTaxPreference = Objects.requireNonNull(save);
+        refreshResidenceChoices(read.getAsBoolean());
+    }
+
+    public boolean hasPlanEdits() {
+        return planEdits;
+    }
+
+    private boolean preferenceChanged() {
+        return !guidedCreation && planningMode.preferenceChanged();
     }
 
     public boolean save(RetirementPlan plan) {
@@ -1457,11 +1477,10 @@ public class AssumptionsView extends VBox {
         PlanningAssumptions updated;
         List<SocialSecurityIncome> updatedSocialSecurity;
         try {
-            if (calculationModeEdited && currentPlan.getIndependentTaxPolicy() != null
-                    && currentPlan.getFinancialCalculationMode() != calculationMode.getValue())
-                throw new InputException(calculationMode, "The legacy calculation mode cannot edit an independent tax policy.");
-            if (calculationModeEdited && calculationMode.getValue() == null)
-                throw new InputException(calculationMode,"Select a financial calculation mode.");
+            if (calculationModeEdited && currentPlan.getIndependentTaxPolicy() != null)
+                throw new InputException(planningMode.modeControl(), "The legacy calculation mode cannot edit an independent tax policy.");
+            if (calculationModeEdited && planningMode.mode() == null)
+                throw new InputException(planningMode.modeControl(), "Select a financial calculation mode.");
             updated = readValidated();
             updatedSocialSecurity = readUpdatedSocialSecuritySources();
         }
@@ -1472,14 +1491,22 @@ public class AssumptionsView extends VBox {
             updateDirty();
             return false;
         }
+        if (preferenceChanged()) {
+            try {
+                saveTaxPreference.accept(planningMode.enabled());
+            } catch (java.util.concurrent.CompletionException failure) {
+                statusLabel.setText("Tax preference could not be saved. Check settings permissions and retry.");
+                return false;
+            }
+        }
         boolean assumptionsChanged = !values(updated).equals(values(currentPlan.getPlanningAssumptions()));
-        boolean modeChanged = calculationModeEdited && currentPlan.getFinancialCalculationMode() != calculationMode.getValue();
+        boolean modeChanged = calculationModeEdited && currentPlan.getFinancialCalculationMode() != planningMode.mode();
         lastApplyChangedCalculationMode = modeChanged;
         boolean changed = assumptionsChanged || socialSecurityChanged(updatedSocialSecurity) || modeChanged;
         if (changed) {
             // All parsing and domain validation completes before the single model write.
             if (assumptionsChanged) currentPlan.setPlanningAssumptions(updated);
-            if (modeChanged) currentPlan.setFinancialCalculationMode(Objects.requireNonNull(calculationMode.getValue()));
+            if (modeChanged) currentPlan.setFinancialCalculationMode(Objects.requireNonNull(planningMode.mode()));
             applySocialSecuritySources(updatedSocialSecurity);
         }
         load(currentPlan);
@@ -1493,6 +1520,11 @@ public class AssumptionsView extends VBox {
     private boolean stateLocalTaxesEnabled = true;
 
     public void refreshResidenceChoices(boolean taxesEnabled) {
+        savedTaxPreference = taxesEnabled;
+        populateResidenceChoices(taxesEnabled);
+    }
+
+    private void populateResidenceChoices(boolean taxesEnabled) {
         stateLocalTaxesEnabled = taxesEnabled;
         if (!taxesEnabled) alabamaPensionNotice.update(List.of());
         boolean wasLoading = loading;
@@ -1502,9 +1534,10 @@ public class AssumptionsView extends VBox {
             var choices = taxesEnabled ? StateTaxJurisdiction.alphabeticalChoices()
                     : java.util.Arrays.stream(StateTaxJurisdiction.values())
                             .sorted(java.util.Comparator.comparing(StateTaxJurisdiction::displayName)).toList();
-            stateJurisdictionComboBox.getItems().setAll(choices);
+            stateJurisdictionComboBox.getSelectionModel().clearSelection();
+            stateJurisdictionComboBox.setItems(javafx.collections.FXCollections.observableArrayList(choices));
             if (selected != null && !choices.contains(selected)) stateJurisdictionComboBox.getItems().add(selected);
-            stateJurisdictionComboBox.setValue(selected);
+            stateJurisdictionComboBox.getSelectionModel().select(selected);
         } finally {
             loading = wasLoading;
         }
@@ -1521,11 +1554,13 @@ public class AssumptionsView extends VBox {
             refreshPensionNotice(draft);
             boolean socialSecurityDiffers = socialSecurityDraftRows.stream()
                     .anyMatch(row -> row.age.getValue() == null || row.age.getValue() != row.source.getClaimingAge());
-            dirty.set(currentPlan != null && (assumptionsDiffer || socialSecurityDiffers || calculationModeEdited
-                    && (calculationMode.getValue() == null || currentPlan.getFinancialCalculationMode() != calculationMode.getValue())));
+            planEdits = currentPlan != null && (assumptionsDiffer || socialSecurityDiffers || calculationModeEdited
+                    && (planningMode.mode() == null || currentPlan.getFinancialCalculationMode() != planningMode.mode()));
+            dirty.set(planEdits || preferenceChanged());
         }
         catch (InputException exception) {
-            dirty.set(currentPlan != null);
+            planEdits = currentPlan != null;
+            dirty.set(planEdits);
             refreshPensionNotice(currentPlan == null || stateJurisdictionComboBox.getValue() == null ? null
                     : currentPlan.getPlanningAssumptions().withStateTaxAssumptions(
                             com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions.simplified(stateJurisdictionComboBox.getValue())));

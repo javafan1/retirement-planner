@@ -517,7 +517,28 @@ public class ProjectionYearDetailsPane
             java.util.function.Function<ProjectionYear,BigDecimal> niit = value -> value.getIncomeSources().stream()
                     .flatMap(s -> s.niit().stream()).map(com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation::tax)
                     .reduce(BigDecimal.ZERO,BigDecimal::add);
-            if (year.getIncomeSources().stream().noneMatch(s -> s.niit().isPresent())
+            var scope = boundedNiitScope(year).or(() -> baselineYear == null
+                    ? java.util.Optional.empty() : boundedNiitScope(baselineYear));
+            if (scope.isPresent()) {
+                java.util.function.Function<ProjectionYear,String> text = value -> value.getIncomeSources().stream()
+                        .flatMap(source -> source.niit().stream()).findFirst()
+                        .map(receipt -> UIFormatters.money(receipt.tax()) + (receipt.boundedExclusions() == null ? ""
+                                : " (modeled sources only)"))
+                        .orElse("NIIT Not Modeled");
+                row = addTextComparisonRow(grid,row,"Federal NIIT (included when modeled)",text.apply(year),getBaselineText(text));
+                var note = new Label(scope.orElseThrow().disclosure());
+                note.setWrapText(true);
+                note.setMaxWidth(850);
+                grid.add(note, 0, row++, 5, 1);
+                var exclusions = boundedNiitScope(year).map(value -> "Current. " + value.annualDisclosure()).orElse("");
+                if (baselineYear != null) {
+                    exclusions += boundedNiitScope(baselineYear).map(value -> " Baseline. " + value.annualDisclosure()).orElse("");
+                }
+                var annualNote = new Label(exclusions.strip());
+                annualNote.setWrapText(true);
+                annualNote.setMaxWidth(850);
+                grid.add(annualNote, 0, row++, 5, 1);
+            } else if (year.getIncomeSources().stream().noneMatch(s -> s.niit().isPresent())
                     || baselineYear != null && baselineYear.getIncomeSources().stream().noneMatch(s -> s.niit().isPresent())) {
                 java.util.function.Function<ProjectionYear,String> text = value -> value.getIncomeSources().stream().anyMatch(s -> s.niit().isPresent())
                         ? UIFormatters.money(niit.apply(value)) : "NIIT Not Modeled";
@@ -526,6 +547,13 @@ public class ProjectionYearDetailsPane
         }
 
         return row;
+    }
+
+    private static java.util.Optional<com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions>
+            boundedNiitScope(ProjectionYear year) {
+        return year.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                .map(com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation::boundedExclusions)
+                .filter(java.util.Objects::nonNull).findFirst();
     }
 
 

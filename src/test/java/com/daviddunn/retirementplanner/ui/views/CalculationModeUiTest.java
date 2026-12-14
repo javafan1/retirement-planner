@@ -127,12 +127,12 @@ class CalculationModeUiTest {
             fx(()->{
                 var window=new MainWindow(c);var stage=new Stage();window.setStage(stage);stage.setScene(window.createScene());stage.show();
                 var view=get(window,"assumptionsView",AssumptionsView.class);
-                var combo=(ComboBox<FinancialCalculationMode>)view.lookup("#plan-financial-calculation-mode");
+                var editor=view.planningModeView();
                 int before=calls.get();long revision=c.getSourcePlanRevision();
-                combo.setValue(FinancialCalculationMode.ADVANCED);assertEquals(FinancialCalculationMode.BASIC,plan.getFinancialCalculationMode());
+                ((javafx.scene.control.RadioButton)editor.lookup("#mode-advanced")).fire();assertEquals(FinancialCalculationMode.BASIC,plan.getFinancialCalculationMode());
                 assertTrue(view.applyChanges());assertEquals(FinancialCalculationMode.ADVANCED,plan.getFinancialCalculationMode());
                 assertEquals(before,calls.get());assertEquals(revision+1,c.getSourcePlanRevision());
-                combo.setValue(FinancialCalculationMode.BASIC);view.cancelChanges();assertEquals(FinancialCalculationMode.ADVANCED,plan.getFinancialCalculationMode());
+                ((javafx.scene.control.RadioButton)editor.lookup("#mode-basic")).fire();view.cancelChanges();assertEquals(FinancialCalculationMode.ADVANCED,plan.getFinancialCalculationMode());
                 assertEquals(revision+1,c.getSourcePlanRevision());stage.close();return null;
             });
         } finally {stop(c);}
@@ -148,10 +148,12 @@ class CalculationModeUiTest {
             plan.setIndependentTaxPolicy(policy);
             var view = new AssumptionsView();
             view.load(plan);
-            @SuppressWarnings("unchecked")
-            var mode = (ComboBox<FinancialCalculationMode>) get(view, "calculationMode", ComboBox.class);
-            mode.setValue(FinancialCalculationMode.BASIC);
-            get(view, "establishCalculationMode", Button.class).fire();
+            new Scene(view.planningModeView()).getRoot().applyCss();
+            var mode = (javafx.scene.control.RadioButton) view.planningModeView().lookup("#mode-basic");
+            assertTrue(mode.isDisabled());
+            mode.fire();
+            assertTrue(view.applyChanges());
+            mode.setSelected(true);
             assertFalse(view.applyChanges());
             assertNull(plan.getFinancialCalculationMode());
             assertSame(policy, plan.getIndependentTaxPolicy());
@@ -179,17 +181,17 @@ class CalculationModeUiTest {
                     manager.apply(theme);
                     var plan=NonqualifiedAnnuityFinancialTest.fixture(true);plan.setFinancialCalculationMode(theme==ApplicationTheme.LIGHT?FinancialCalculationMode.BASIC:FinancialCalculationMode.ADVANCED);
                     var view=new AssumptionsView();view.load(plan);
-                    var s=new Stage();s.setScene(new Scene(view,width,height));s.show();return s;
+                    var s=new Stage();s.setScene(new Scene(view.planningModeView(),width,height));s.show();return s;
                 });
                 try {pulse(fx(stage::getScene));fx(()->{
-                    var scroll=(ScrollPane)stage.getScene().lookup("#assumptions-scroll");
-                    var choice=stage.getScene().lookup("#plan-financial-calculation-mode");
+                    var scroll=(ScrollPane)stage.getScene().lookup(".scroll-pane");
+                    var choice=stage.getScene().lookup("#mode-basic");
                     var bounds=scroll.getContent().sceneToLocal(choice.localToScene(choice.getBoundsInLocal()));
                     double range=scroll.getContent().getBoundsInLocal().getHeight()-scroll.getViewportBounds().getHeight();
                     scroll.setVvalue(range<=0?0:Math.max(0,Math.min(1,(bounds.getMinY()-60)/range)));return null;
                 });pulse(fx(stage::getScene));fx(()->{
                     assertTrue(stage.getScene().getRoot().getStylesheets().stream().anyMatch(s->s.endsWith("theme-"+theme.name().toLowerCase(java.util.Locale.ROOT)+".css")));
-                    var choice=stage.getScene().lookup("#plan-financial-calculation-mode");assertNotNull(choice);assertTrue(choice.isVisible());
+                    var choice=stage.getScene().lookup("#mode-basic");assertNotNull(choice);assertTrue(choice.isVisible());
                     var box=choice.localToScene(choice.getBoundsInLocal());assertTrue(box.getMaxY()<stage.getScene().getHeight());
                     image(stage.getScene().getRoot(),"plan-"+theme+"-"+width+".png");return null;});}
                 finally {fx(()->{stage.close();manager.close();return null;});}

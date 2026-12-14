@@ -10,6 +10,7 @@ public final class FederalTaxCalculator {
 
     private final NiitCalculationMode explicitNiitMode;
     private final FrozenNiitRules frozenNiitRules;
+    private final BoundedNiitAuthority boundedNiit;
 
     private final SocialSecurityTaxCalculator
             socialSecurityTaxCalculator;
@@ -25,6 +26,12 @@ public final class FederalTaxCalculator {
     }
 
     FederalTaxCalculator(NiitCalculationMode explicitNiitMode, FrozenNiitRules frozenNiitRules) {
+        this(explicitNiitMode, frozenNiitRules, null);
+    }
+
+    FederalTaxCalculator(NiitCalculationMode explicitNiitMode, FrozenNiitRules frozenNiitRules,
+            BoundedNiitAuthority boundedNiit) {
+        this.boundedNiit = boundedNiit;
         this.frozenNiitRules = frozenNiitRules;
         this.explicitNiitMode = explicitNiitMode;
         this.socialSecurityTaxCalculator =
@@ -113,7 +120,8 @@ public final class FederalTaxCalculator {
         if (modelsNiit) {
             if (projectedGovernmentRules.getTaxYear() < (frozenNiitRules == null ? NetInvestmentIncomeTaxRules.firstTaxYear() : frozenNiitRules.firstTaxYear()))
                 throw new NiitUnsupportedInputException("NIIT rules do not apply before their statutory effective tax year.");
-            var niit = new NetInvestmentIncomeTaxCalculator(frozenNiitRules).calculate(taxIncome, filingStatus, adjustedGrossIncome);
+            var niit = new NetInvestmentIncomeTaxCalculator(frozenNiitRules)
+                    .calculate(taxIncome, filingStatus, adjustedGrossIncome, boundedNiit);
             return new FederalTaxCalculation(adjustedGrossIncome, taxableSocialSecurity, standardDeduction,
                     taxableIncome, federalIncomeTax.add(niit.tax()), java.util.Optional.of(niit));
         }

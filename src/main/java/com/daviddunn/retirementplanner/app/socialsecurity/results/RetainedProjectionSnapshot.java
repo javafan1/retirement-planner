@@ -1246,14 +1246,36 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 return null;
             }
             var rules = context.getAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class);
+            var niitNode = node.path("niit");
+            var scope = niitNode.path("boundedExclusions");
+            boolean bounded = Boolean.TRUE.equals(
+                    context.getAttribute(com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.class));
+            if (niitNode.isObject() && bounded && (!scope.isObject() || scope.size() != 3
+                    || !scope.path("brokerage").isBoolean() || !scope.path("cashGrowth").isBoolean()
+                    || !scope.path("retainedSurplusGrowth").isBoolean())
+                    || !bounded && !scope.isMissingNode()) {
+                throw com.fasterxml.jackson.databind.JsonMappingException.from(context.getParser(),
+                        "NIIT scope does not match the frozen execution authority.");
+            }
             if (!(rules instanceof com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules frozen)) {
                 return value(context, node, "niit", com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation.class);
             }
-            var receipt = value(context, node, "niit", NiitReceipt.class);
-            if (receipt == null) return null;
+            if (niitNode.isMissingNode() || niitNode.isNull()) return null;
+            var numerical = niitNode;
+            com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions exclusions = null;
+            if (bounded && niitNode.isObject()) {
+                var fields = ((com.fasterxml.jackson.databind.node.ObjectNode) niitNode).deepCopy();
+                fields.remove("boundedExclusions");
+                numerical = fields;
+                exclusions = new com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions(
+                        scope.get("brokerage").booleanValue(), scope.get("cashGrowth").booleanValue(),
+                        scope.get("retainedSurplusGrowth").booleanValue());
+            }
+            var receipt = context.readTreeAsValue(numerical, NiitReceipt.class);
             return new com.daviddunn.retirementplanner.domain.tax.NetInvestmentIncomeTaxCalculation(receipt.model(),
                     receipt.filingStatus(), receipt.magi(), receipt.taxableAnnuities(), receipt.taxableInterest(),
-                    receipt.deductions(), receipt.magiAdjustment(), receipt.threshold(), receipt.rate(), receipt.tax(), frozen);
+                    receipt.deductions(), receipt.magiAdjustment(), receipt.threshold(), receipt.rate(), receipt.tax(), frozen,
+                    exclusions);
         }
 
         private static <T> T value(com.fasterxml.jackson.databind.DeserializationContext context, com.fasterxml.jackson.databind.JsonNode node,

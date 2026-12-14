@@ -152,12 +152,14 @@ class AssumptionsViewTest {
             var themes = ApplicationThemeManager.start(ApplicationTheme.LIGHT);
             var stage = new Stage();
             try {
-                stage.setScene(new Scene(f.view, 700, 650));
+                f.plan().setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+                f.view.load(f.plan());
+                stage.setScene(new Scene(f.view.planningModeView(), 700, 650));
                 stage.show();
                 for (var theme : ApplicationTheme.values()) {
                     themes.apply(theme);
-                    f.view.applyCss();
-                    f.view.layout();
+                    f.view.planningModeView().applyCss();
+                    f.view.planningModeView().layout();
                     assertTrue(selector.isFocusTraversable());
                     assertTrue(selector.getWidth() > 320);
                     var help = (Label) ((VBox) selector.getParent()).getChildren().getLast();
@@ -178,7 +180,7 @@ class AssumptionsViewTest {
             Label start = associatedLabel(f.view, control(f.view, "projectionStartDatePicker"));
             Label horizon = associatedLabel(f.view, control(f.view, "projectionLengthField"));
             Label investment = associatedLabel(f.view, control(f.view, "investmentReturnField"));
-            Label state = associatedLabel(f.view, control(f.view, "stateJurisdictionComboBox"));
+            Label state = findLabel(f.view.planningModeView(), control(f.view, "stateJurisdictionComboBox"));
             Label deathYear = associatedLabel(f.view, control(f.view, "deathYearField"));
             Label futureRate = associatedLabel(f.view, control(f.view, "futureFederalMarginalRateAdjustmentField"));
             Label futureYear = associatedLabel(f.view, control(f.view, "futureFederalMarginalRateEffectiveYearField"));

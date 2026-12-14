@@ -260,6 +260,20 @@ Ordinary compilation fixes, plumbing changes, parameter propagation, and test up
 
 Never change financial behavior solely to make a test pass.
 
+## Mandatory financial scope management
+
+For each financial implementation phase, record the applicable scenarios, evidence and gaps before claiming completion. Evaluate every dimension below and explain any inapplicable case.
+
+- Single and married households, both directions of spousal death, and primary, spouse and applicable joint ownership.
+- Every applicable supported account product, ordinary and survivor RMDs, Roth conversions, Traditional Owner and Beneficiary succession, and Roth succession.
+- Ordinary pensions, survivor pension benefits, existing conditional income, and Brokerage and cash funding.
+- Applicable Basic and Advanced execution routes, state-tax treatments and NIIT configurations.
+- Analyzer compatibility, persistence, reporting and historical replay.
+
+For each material exclusion, document the reason, affected user scenarios, whether the functionality previously worked, architectural dependencies, planned restoration phase, and implications for completion and certification. Identify unknown history explicitly. Obtain explicit owner approval before materially narrowing scope.
+
+Incremental delivery is permitted. Distinguish an implementation checkpoint, bounded certification of named scenarios, and full feature completion. A single-person implementation cannot be presented as complete household functionality without explicit owner approval. Never introduce permanent admission restrictions for development or testing convenience.
+
 ## Completion behavior
 
 For an authorized implementation task, Codex should normally continue until:
