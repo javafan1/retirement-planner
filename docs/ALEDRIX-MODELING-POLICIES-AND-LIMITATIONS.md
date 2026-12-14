@@ -10,6 +10,10 @@ Aledrix estimates year-by-year retirement cash flow, taxes, account balances and
 
 ## 2. Projection and calculation modes
 
+**Approved target.** Under the [separation policy](../AGENTS.md#financial-calculation-and-licensing-separation), new live calculations use financial inputs independently of product edition. Each state method (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) pairs with federal NIIT `OFF` or `ON`. All six are targets. Legacy routes still depend on modes and coverage varies by scenario. Basic and Advanced are reserved for future UI licensing only. Licensing is deferred and may leave individual controls and menu options visible but disabled.
+
+For single and married households, apply financial rules to conditional income, pensions, account processing, succession, RMDs, Roth conversions, funding and analyzers. Reuse canonical calculations and preserve safeguards, historical authorities, persisted identifiers, accepted projection evidence and replay. Material scope reductions require explicit owner approval. The mode descriptions below record existing behavior and historical limits.
+
 - **Implemented.** Normal deterministic projection uses configured inputs to calculate one financial path for a single person or couple. Fixed assumptions make results repeatable. A modeled death can change household income, spending, filing status, Medicare coverage and source eligibility.
 - **Implemented.** Basic retains ordinary federal and supported state estimates and omits Net Investment Income Tax (NIIT). Those results disclose NIIT as unmodeled. Advanced calculates NIIT for admitted scenarios with sufficiently complete income and source evidence, including computed zero where established. Unsupported Advanced inputs can refuse without Basic fallback.
 - **Bounded.** Versioned traditional spousal succession and related conversion policies are certified within Florida Basic normal deterministic projections. The separate spousal Roth succession route is implemented with independent native acceptance pending. Historical compatibility and analyzer routes have separate rules. [Calculation mode implementation](../PHASE-23E-CONFIGURABLE-FINANCIAL-CALCULATION-MODES.md) · [Combined inheritance](../PHASE-R4-D4-COMBINED-IRA-401K-SPOUSAL-INHERITANCE.md)
@@ -106,7 +110,7 @@ Certified combined traditional execution supports qualifying ordinary traditiona
 
 **Implemented with bounded admission.** Current projections use a selected jurisdiction as full-year residence throughout the projection and a simplified state estimate. Production calculators exist for Michigan, Illinois, Pennsylvania, Iowa, Arizona, North Carolina, Kentucky, Georgia, Virginia, Oklahoma, Mississippi and Alabama. Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming use the modeled zero general individual income tax route. Arkansas uses a separate controlled financial route with source, funding and low-income policy restrictions and disclosures. Selecting a state does not certify all income types, scenarios, analysis modes, ages or deductions. An effective-rate override is disabled.
 
-**Approved future, not implemented.** The effective state-tax rate design calls for a user-entered rate in Basic and state-specific estimates with an optional effective-rate override in Advanced. The approval covers future architecture, with versioned protection for historical results where needed. Current calculations and previously retained projections continue under their existing policies.
+**Approved future, not implemented.** The effective state-tax rate design calls for a user-entered rate and state-specific estimates with an optional effective-rate override, independent of edition. The approval covers future architecture, with versioned protection for historical results where needed. Current calculations and previously retained projections continue under their existing policies.
 
 **Deferred.** Michigan's original production estimates and the later unresolved retirement deduction-election audit are separate from Florida versioned Roth scheduling certification. The audit did not enable Michigan versioned Roth scheduling. [Michigan production correction](../PHASE-6C3-MICHIGAN-PRODUCTION-TAX-CORRECTION.md) · [Michigan election audit](../PHASE-6E-P3D3C4D-R3-E1A-MICHIGAN-SHARED-FACTS-DEDUCTION-ELECTIONS.md) · [Arkansas regular-tax-only route](../PHASE-6E-P3D3C3-ARKANSAS-REGULAR-TAX-ONLY.md)
 
@@ -139,8 +143,8 @@ The retained records provide only a subset of account activity. Independent acco
 ## 12. Approved future policies
 
 
-- **Retirement account coverage.** Bounded Traditional 403(b) settlement remains per contract. External inherited and third-party payout handling remain deferred. Account distribution priority controls remain conditional on an aggregate materiality assessment after the Basic state estimator and federal NIIT.
-- **State-tax product direction.** Basic will use a user-entered effective state income tax rate. Advanced will use state-specific modeling with an optional effective-rate override. Preserve prior calculation identities where necessary. Limit complexity to material planning effects and disclose or refuse unverified calculations. The tax base, transition and other decisions remain open.
+- **Retirement account coverage.** Bounded Traditional 403(b) settlement remains per contract. External inherited and third-party payout handling remain deferred. Account distribution priority controls remain conditional on an aggregate materiality assessment after the state estimator and federal NIIT.
+- **State-tax product direction.** Keep user-entered effective rates and state-specific modeling with an optional effective-rate override independent of edition. Preserve prior calculation identities where necessary. Limit complexity to material planning effects and disclose or refuse unverified calculations. The tax base, transition and other decisions remain open.
 
 ## 13. Modeling Policy Documentation Impact
 
@@ -184,7 +188,7 @@ Federal rules assess each contract separately and can permit satisfaction across
 The OFF survivor profiles continue to exclude opening inherited accounts, unsupported conditional benefits, employer account succession and Advanced survivor execution. Basic continues to omit NIIT. Previously admitted ordinary Roth conversions and bounded ordinary Advanced NIIT retain their separate scope. Pretax Traditional and qualified Roth simplifications and existing enabled calculations and historical policies remain in effect.
 Schema 16 and `FEDERAL-ONLY-STATE-LOCAL-OFF-V1` freeze the residence, federal mode, NIIT behavior, election, chronology and completed financial graph. Independent replay uses frozen facts. Settings changes affect future executions and leave accepted history intact. Publication checks the captured preference revision. The existing enabled Arkansas and other state results retain their original policies. Schemas 1–15 remain supported within existing boundaries. Experimental preproduction formats may be retired only through a separately justified transition that refuses incompatible data clearly and preserves saved files.
 
-FED-B3 is the 50-state deterministic financial certification phase. FED-B4 covers additional analysis and contextual surfaces. FED-D addresses remaining federal financial gaps before generic Basic state taxation, Advanced NIIT expansion and detailed state integration.
+FED-B3 is the 50-state deterministic financial certification phase. FED-B4 covers additional analysis and contextual surfaces. FED-D addresses remaining federal financial gaps before generic state taxation, NIIT expansion and detailed state integration.
 
 ### Modeled Roth IRA Destination Creation
 

@@ -6,6 +6,10 @@
 
 ## Dependency order after R4E-D
 
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. TAX-CONFIG-B1 and later implementation require separate owner approval.
+
+The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
+
 **Independent user control of NIIT ON/OFF is a high priority.** The sequence below sets development priorities. After the relevant design audits, the owner must approve the architecture and internal phase boundaries. R4E-D selects no new tax architecture and authorizes no implementation.
 
 | Order | Phase | Objective |
@@ -14,7 +18,7 @@
 | 2 | TAX-CONFIG-B | Implement the approved independently configurable tax policy and integrate fresh desktop projection execution. |
 | 3 | FED-COMPAT | Complete ordinary federal retirement compatibility. |
 | 4 | NIIT-RESTORE | Complete functional integration of bounded NIIT. |
-| 5 | EST-RESTORE | Complete Basic State Estimator integration. |
+| 5 | EST-RESTORE | Complete state estimator integration. |
 | 6 | STATE-RESTORE | Restore applicable existing detailed state calculators. |
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |

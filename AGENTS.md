@@ -426,3 +426,34 @@ and Weighted, but not Deterministic Exhaustive. Configured end/length are
 reference-only for weighted scenarios; preserve Stage 5G exact second-death
 endings and SS precise-PV ranking. Non-table expandable sections use natural
 content height in the outer analyzer scroller; ranking tables remain bounded.
+
+## Financial Calculation and Licensing Separation
+
+This approved target governs new work. Legacy execution still depends on modes. Decoupling and support for all six state-tax and NIIT combinations remain incomplete. Implementation requires separate owner authorization.
+
+Basic and Advanced are reserved for future product licensing and presentation-layer feature availability. They must not determine live financial calculation behavior.
+
+The projection engine, tax calculators, financial admission policies, conditional income, pensions, account processing, succession logic, RMD calculations, Roth conversions, funding logic and analyzers shall operate using explicit financial inputs and calculation policies.
+
+State income tax treatment shall be represented independently as:
+
+- OFF
+- ESTIMATOR
+- INDIVIDUAL_STATE
+
+Federal Net Investment Income Tax shall be represented independently as:
+
+- OFF
+- ON
+
+Financial calculation logic shall not inspect product edition, license level or UI feature availability.
+
+Licensing is entirely deferred. It may operate only at the UI glass level, where individual controls and menu options may remain visible but disabled. Licensing shall not silently change saved financial configurations, financial calculation semantics or historical projection results.
+
+All applicable financial configuration options shall remain available during the current development and restoration effort.
+
+Preserve existing financial safeguards, saved plan compatibility, persisted identifiers, historical calculation authorities, accepted projection evidence and replay semantics. Reuse canonical calculations wherever practical. After migration, confine legacy financial mode references to compatibility and history.
+
+Do not introduce licensing infrastructure as part of the financial calculation decoupling initiative.
+
+Treat single and married households as first-class requirements. Obtain explicit owner approval before materially narrowing scope.
