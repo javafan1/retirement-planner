@@ -457,3 +457,251 @@ Preserve existing financial safeguards, saved plan compatibility, persisted iden
 Do not introduce licensing infrastructure as part of the financial calculation decoupling initiative.
 
 Treat single and married households as first-class requirements. Obtain explicit owner approval before materially narrowing scope.
+
+## Mandatory Risk-Based Testing and Regression Verification Policy
+
+### 1. Governing principle
+
+Aledrix development shall use a risk-based testing strategy proportional to the actual implementation changes, affected financial capabilities, architectural dependencies and regression risk.
+
+Testing must provide sufficient confidence in financial correctness, historical integrity and previously certified functionality without unnecessarily repeating expensive regression suites.
+
+Do not automatically execute the complete regression suite for every incremental implementation phase, architectural audit, documentation change or Git checkpoint.
+
+The objective is efficient development with appropriate financial verification, not reduced financial correctness standards.
+
+### 2. Testing requirements by change category
+
+| Change category | Required verification |
+|---|---|
+| Documentation-only changes | Documentation consistency and Git diff verification |
+| Read-only architectural audits | Targeted diagnostic tests only when necessary |
+| Isolated architectural additions with no active production callers | New focused tests and relevant existing tests |
+| Financial policy or capability resolution | Focused tests and applicable compatibility characterization |
+| Behavior-preserving financial routing refactoring | Focused financial tests and permanent financial compatibility regression |
+| Financial admission changes | Focused admission, financial eligibility and compatibility regression |
+| Financial formula changes | Focused numerical tests, compatibility regression and full bounded regression |
+| Persistence schema or historical authority changes | Focused persistence, historical replay and full bounded regression |
+| User interface changes without financial behavior changes | Focused UI, controller and applicable integration tests |
+| Major financial integration milestones | Full bounded regression and applicable compatibility verification |
+| Formal major-phase financial certification | Full bounded regression and applicable native desktop acceptance |
+| Git checkpoint following successful verification | Reuse valid existing test evidence when the tested implementation remains unchanged |
+
+These requirements represent minimum expectations. Additional testing may be necessary based on demonstrated regression risk.
+
+### 3. Permanent financial compatibility regression infrastructure
+
+Reuse the permanent financial compatibility characterization infrastructure established during TAX-CONFIG-B1.
+
+This includes:
+
+- CompatibilityFixtures.
+- TaxCompatibilityTest.
+- CompatibilityLedger.
+- TaxPolicyResolutionTest.
+- The permanent compatibility scenario register.
+- Protected financial and policy fingerprints.
+- Existing authoritative numerical regression fixtures.
+
+The initial certified compatibility population contains 3,063 distinct financial scenarios and 3,095 attempts, including aliases.
+
+This population is expected to evolve through separately authorized financial restoration and enhancement phases.
+
+Use this infrastructure when changes could affect:
+
+- Financial calculation routing.
+- Financial policy interpretation.
+- Financial capability selection.
+- Financial admission.
+- Federal taxation.
+- State taxation.
+- NIIT.
+- Household succession.
+- Account ownership.
+- RMDs.
+- Roth conversions.
+- Pensions.
+- Conditional income.
+- Spending withdrawals.
+- Tax funding.
+- Historical calculation authority selection.
+
+The compatibility harness is an efficient financial behavior regression mechanism. It does not replace authoritative numerical correctness tests or every specialized regression suite.
+
+Do not routinely execute the full bounded regression suite in addition to the compatibility harness unless the actual implementation risk justifies it.
+
+### 4. Incremental implementation phases
+
+For incremental implementation slices within a larger development initiative:
+
+1. Identify the actual source changes and affected dependencies.
+2. Select focused automated tests appropriate to those changes.
+3. Run the permanent compatibility harness when financial behavior or financial policy interpretation could be affected.
+4. Verify relevant numerical regression anchors.
+5. Verify existing historical evidence where applicable.
+6. Record actual test results and outstanding limitations.
+
+Do not require complete bounded regression testing at every intermediate implementation slice when the larger initiative includes a consolidated certification milestone.
+
+Reserve full bounded regression testing for appropriate integration boundaries unless a specific intermediate change presents sufficient financial, historical or architectural risk.
+
+For example, a multi-slice architectural refactoring may use focused tests and the permanent compatibility harness at intermediate slices, followed by the full bounded regression suite at consolidated certification.
+
+### 5. Reuse of existing verification evidence
+
+Previously completed successful test evidence may be reused when:
+
+- The tested implementation remains unchanged.
+- The relevant source and test files match the tested versions.
+- Applicable financial rule resources remain unchanged.
+- Relevant dependencies and build configuration remain unchanged.
+- Test commands, selectors and results are documented.
+- The evidence covers the proposed certification scope.
+- No intervening change invalidates the evidence.
+
+Verify source identity using applicable Git references, file hashes, change inventories or equivalent reproducible evidence.
+
+Elapsed time alone does not invalidate successful test evidence.
+
+Do not rerun tests solely because:
+
+- A new Codex session was started.
+- A Git checkpoint is requested.
+- A commit has not yet been created.
+- An annotated tag is being created.
+- GitHub synchronization is being performed.
+- A certification closure section is being added to a report.
+- An immediately preceding implementation phase already performed the required verification against unchanged source.
+
+If successful verification evidence is unavailable, incomplete, unverifiable or invalidated by subsequent changes, execute the necessary tests.
+
+Never describe reused verification evidence as a newly executed test run.
+
+### 6. Git checkpoint verification
+
+A Git checkpoint is primarily a repository integrity and publication operation.
+
+When the owner has accepted an implementation and its applicable automated or manual verification, do not automatically repeat those tests during the checkpoint.
+
+Instead:
+
+- Verify that the staged implementation matches the previously tested implementation.
+- Verify the documented test results.
+- Verify applicable protected financial fingerprints.
+- Verify the exact staging inventory.
+- Run Git whitespace and diff checks.
+- Preserve unrelated owner files.
+- Verify existing certification references.
+- Create the authorized commit and tag.
+- Verify local and remote references after publication.
+
+If the checkpoint introduces only documentation changes, those changes do not ordinarily invalidate existing financial verification evidence.
+
+If production source, test expectations, financial rules, dependencies or relevant configuration changed after testing, determine which verification must be repeated.
+
+### 7. Full bounded regression requirements
+
+Execute the complete applicable bounded regression suite when justified by:
+
+- Major financial architecture integration.
+- Changes to financial formulas.
+- Material changes to shared financial calculation services.
+- Persistence schema changes.
+- Historical calculation authority changes.
+- Material changes to historical replay.
+- Significant cross-component integration.
+- Broad changes with uncertain dependency impact.
+- Consolidated major-phase certification.
+- Unexplained focused regression failures.
+- Unexplained financial compatibility differences.
+- Explicit owner direction.
+
+A full regression requirement already satisfied against the exact implementation being certified does not need to be repeated solely for Git publication.
+
+Do not reduce, weaken or silently redefine the established bounded regression selector.
+
+Existing approved skips and documented inherited failures must remain explicitly accounted for.
+
+### 8. Native Windows desktop acceptance
+
+Require owner-operated native Windows desktop acceptance when changes materially affect:
+
+- User workflows.
+- Desktop navigation.
+- Financial configuration editing.
+- Live calculation initiation.
+- Results publication.
+- Save/Open behavior.
+- Current and Baseline handling.
+- History Swap.
+- Analyzer execution.
+- Financial reporting.
+- Other user-visible functionality.
+
+Native desktop acceptance is not ordinarily required for isolated internal architectural additions that have no active production callers and do not alter user-visible behavior.
+
+Use consolidated native desktop acceptance at appropriate integration milestones rather than repeating identical walkthroughs for every internal implementation slice.
+
+### 9. Mandatory testing justification
+
+Before executing a complete bounded regression suite, explain:
+
+- Why the full suite is necessary for the current changes.
+- Which risks are not adequately covered by focused tests and the compatibility harness.
+- Whether equivalent verification has already been performed against unchanged implementation.
+- Whether a later consolidated certification milestone would provide sufficient coverage.
+
+Do not execute thousands of redundant tests merely because a previous implementation prompt required them.
+
+When an earlier phase prompt conflicts with this policy by requiring unnecessary repeated testing, identify the conflict and propose an appropriately scoped verification strategy.
+
+Do not silently omit an explicitly authorized mandatory certification requirement.
+
+### 10. Financial correctness and historical integrity
+
+Testing efficiency must never be achieved by:
+
+- Weakening financial assertions.
+- Changing expected results to accommodate unexplained differences.
+- Removing previously certified tests.
+- Introducing unexplained skips.
+- Reducing required household coverage.
+- Ignoring either direction of spousal death.
+- Ignoring applicable inheritance elections.
+- Omitting supported account products without authorization.
+- Suppressing execution errors.
+- Reclassifying execution errors as ordinary unsupported configurations.
+- Regenerating protected financial fingerprints without explaining differences.
+- Ignoring historical evidence differences.
+- Declaring unverified functionality certified.
+
+Any unexplained financial, ownership, admission, funding, historical or persistence difference remains a stop condition.
+
+### 11. Verification reporting
+
+Every implementation or certification report shall identify:
+
+- Tests newly executed.
+- Previously successful test evidence reused.
+- Test populations and actual results.
+- Applicable compatibility scenario counts.
+- Financial and historical fingerprint comparisons.
+- Known inherited failures and approved skips.
+- Verification not performed and the reason.
+- Remaining regression risks.
+- Whether full bounded regression was necessary.
+- The next planned consolidated verification milestone.
+
+Distinguish newly measured results from previously established evidence.
+
+Do not double-count overlapping test populations or repeated executions as additional unique financial scenarios.
+
+### 12. Owner approval and scope management
+
+Material reductions in required verification coverage require explicit owner approval.
+
+Selecting focused tests instead of repeatedly executing an unchanged full regression suite does not constitute financial scope narrowing when the applicable risks are adequately covered and consolidated verification remains planned.
+
+The Mandatory Financial Scope Management and Mandatory Reuse-First Financial Architecture policies remain fully applicable.
+
+This policy governs future architectural audits, incremental implementation phases, financial restoration phases, certification checkpoints and GitHub synchronization activities.

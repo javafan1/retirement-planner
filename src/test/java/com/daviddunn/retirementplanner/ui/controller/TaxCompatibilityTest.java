@@ -56,6 +56,7 @@ class TaxCompatibilityTest {
         var output = Path.of("target", "tax-compatibility.jsonl");
         try (var off = new Session(directory, false);
              var on = new Session(directory, true);
+             var capabilities = new CapabilityComparison();
              var reader = Files.newBufferedReader(REGISTER);
              var policies = Files.newBufferedWriter(Path.of("target", "tax-policy.jsonl"));
              var writer = Files.newBufferedWriter(output)) {
@@ -74,7 +75,7 @@ class TaxCompatibilityTest {
                     var scenario = fixtures.create(id);
                     var session = scenario.enabled() ? on : off;
                     var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
-                    var result = session.observe(id, scenario);
+                    var result = capabilities.observe(session, id, scenario, !id.equals(row.get("Scenario ID")));
                     assertEquals(hash, result.get("fingerprint"), id);
                     verify(row, result, id);
                     var pair = request.prospective().orElseThrow();
@@ -100,7 +101,7 @@ class TaxCompatibilityTest {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
                 var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
-                var result = session.observe(id, scenario);
+                var result = capabilities.observe(session, id, scenario, false);
                 assertTrue(distinct.add(result.get("fingerprint").toString()), id);
                 if (id.startsWith("I02-")) {
                     var legacy = TaxPolicyResolution.fresh(fixtures.create(id.replace("I02-", "L03-")).plan(), false);
@@ -112,10 +113,13 @@ class TaxCompatibilityTest {
                 policies.write(JSON.writeValueAsString(session.describe(request, result)) + "\n");
                 writer.write(JSON.writeValueAsString(result) + "\n");
             }
+            capabilities.verify();
         }
         // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
         assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
                 digest(Files.readString(output)), "Compare tax-compatibility.jsonl with the protected baseline");
+        assertEquals("8c173c467367b64f76e8f991bb986abf087e890294702bae8b9a6f440f6d5f8c",
+                digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
     }
 
     // This fixed register has one physical line per row and all fields quoted, including embedded JSON.
