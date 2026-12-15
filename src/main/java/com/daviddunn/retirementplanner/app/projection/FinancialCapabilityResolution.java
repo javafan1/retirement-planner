@@ -157,19 +157,26 @@ public record FinancialCapabilityResolution(
         }
     }
 
-    private static FinancialCapabilityResolution assess(RetirementPlan plan, TaxPolicyResolution.Fresh policy, Facts facts) {
-        if (policy.prospective().isEmpty()) {
-            return new FinancialCapabilityResolution(policy, facts, Entry.UNRESOLVED, State.UNRESOLVED, Niit.UNAVAILABLE,
-                    Optional.empty(), Boundary.PREFERENCE, "Legacy state-tax preference was not captured.");
-        }
-        var options = policy.prospective().orElseThrow();
-        var state = switch (options.stateMode()) {
+    /** Dispatch only. No bundled resource capture, admission or historical interpretation. */
+    public static Entry freshEntry(RetirementPlan plan, boolean stateTaxesEnabled) {
+        if (plan == null || plan.getPlanningAssumptions() == null) return Entry.UNRESOLVED;
+        var policy = TaxPolicyResolution.fresh(plan, stateTaxesEnabled);
+        return entryFor(policy, stateFor(plan, policy));
+    }
+
+    public static State stateFor(RetirementPlan plan, TaxPolicyResolution.Fresh policy) {
+        if (policy.prospective().isEmpty()) return State.UNRESOLVED;
+        return switch (policy.prospective().orElseThrow().stateMode()) {
             case OFF -> State.OFF;
             case ESTIMATOR -> State.ESTIMATOR;
             case FIFTY_STATES -> ProjectionEngine.selectsArkansas(plan) ? State.ARKANSAS
-                    : facts.residence().usesNoGeneralIndividualIncomeTaxModel() ? State.SHARED_ZERO : State.INDIVIDUAL;
+                    : plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().usesNoGeneralIndividualIncomeTaxModel()
+                            ? State.SHARED_ZERO : State.INDIVIDUAL;
         };
-        var entry = policy.independent().isPresent() ? Entry.INDEPENDENT : switch (state) {
+    }
+
+    private static Entry entryFor(TaxPolicyResolution.Fresh policy, State state) {
+        return policy.independent().isPresent() ? Entry.INDEPENDENT : switch (state) {
             case OFF -> Entry.FEDERAL;
             case ESTIMATOR -> Entry.ESTIMATOR;
             case ARKANSAS -> Entry.ARKANSAS;
@@ -177,6 +184,16 @@ public record FinancialCapabilityResolution(
             case INDIVIDUAL -> Entry.INDIVIDUAL;
             case UNRESOLVED -> throw new IllegalStateException();
         };
+    }
+
+    private static FinancialCapabilityResolution assess(RetirementPlan plan, TaxPolicyResolution.Fresh policy, Facts facts) {
+        if (policy.prospective().isEmpty()) {
+            return new FinancialCapabilityResolution(policy, facts, Entry.UNRESOLVED, State.UNRESOLVED, Niit.UNAVAILABLE,
+                    Optional.empty(), Boundary.PREFERENCE, "Legacy state-tax preference was not captured.");
+        }
+        var options = policy.prospective().orElseThrow();
+        var state = stateFor(plan, policy);
+        var entry = entryFor(policy, state);
         if (policy.independent().isPresent()) {
             try {
                 policy.independent().orElseThrow().requireSupported(facts.residence());

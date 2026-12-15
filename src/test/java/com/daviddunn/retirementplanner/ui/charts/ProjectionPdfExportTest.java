@@ -28,6 +28,54 @@ import static org.junit.jupiter.api.Assertions.*;
 class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "I01null-MI-single", "I02bas-MI-single", "I05null-MI-single", "I06bas-MI-single",
+            "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
+            "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
+    void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, id.startsWith("L02"));
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, id);
+        controller.newPlan(plan);
+        if (plan.getIndependentTaxPolicy() != null) {
+            assertNull(controller.getCurrentProjection());
+            runIndependentNiit(controller);
+        } else {
+            var run = controller.beginBasicProjection();
+            run.completion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED, controller.finishControlledArkansasProjection(run));
+        }
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        var file = folder.resolve("accepted.json");
+        controller.saveAs(file);
+        controller.newPlan();
+        controller.open(file);
+        awaitProjectionRestoration(controller);
+        ProjectionChartViewTest.fx(() -> {
+            var results = new ResultsSummaryView(controller);
+            results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
+            String pdf = runResultsPdf(results, folder, true);
+            assertEquals(pdf, runResultsPdf(results, folder, false));
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            if (accepted.independentTaxPolicy()) {
+                assertTrue(pdf.contains(accepted.id().toString()));
+                assertTrue(pdf.contains(id.startsWith("I02") || id.startsWith("I06") ? "NIIT: CALCULATED" : "NIIT: Not Modeled"));
+            }
+            if (id.endsWith("Broker")) {
+                assertTrue(pdf.contains("Brokerage basis is unknown"));
+                assertTrue(pdf.contains("NIIT may apply"));
+                assertTrue(pdf.contains("Michigan"));
+            }
+            if (id.contains("Employer") || id.contains("MONEY_MARKET")) {
+                assertTrue(pdf.contains("ESTIMATED STATE INCOME TAX (BASIC)"));
+                assertTrue(pdf.contains(id.contains("Employer") ? "1,535.32" : "3,060.00"));
+                assertF1Money("4.25", controller.getCurrentProjection().getFirstYear()
+                        .basicEstimatedStateTax().orElseThrow().estimate().assumptions().planningRate());
+            }
+        });
+    }
+
     @Test void stagedBasicRefusalAndCanceledWorkPreserveResultsViewAndSavePdf(
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         var store = new com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisResultStore(

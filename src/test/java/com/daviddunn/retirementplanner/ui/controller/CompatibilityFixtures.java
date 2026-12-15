@@ -28,7 +28,11 @@ import static java.math.BigDecimal.ZERO;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Preserves CALC-COMPAT-A's synthetic name grammar. The register supplies IDs, never plan data. */
-final class CompatibilityFixtures {
+public final class CompatibilityFixtures {
+    public static RetirementPlan planForResults(Path scratch, String id) throws IOException {
+        return new CompatibilityFixtures(scratch).create(id).plan();
+    }
+
     private static final Pattern UUID_TOKEN = Pattern.compile("(?i)[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}");
     private final Map<String, String> rates = new HashMap<>();
     private final Path scratch;

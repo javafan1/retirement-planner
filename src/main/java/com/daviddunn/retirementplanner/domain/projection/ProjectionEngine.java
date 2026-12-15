@@ -7,6 +7,7 @@ import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefiniti
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.estate.AfterTaxEstateCalculator;
+import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.financial.Expense;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.HouseholdPensionIncomeCalculator;
@@ -416,6 +417,47 @@ public class ProjectionEngine {
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, null);
     }
 
+    /** Shared by passive readiness and the detached estimator worker, including frozen replay. */
+    public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        Account extension = null;
+        boolean cash = false;
+        boolean pretax = false;
+        boolean rollover = false;
+        boolean employer = false;
+        for (var account : accounts) {
+            if (account.getOwnership() != AccountOwnership.PRIMARY) return Optional.of(account);
+            var type = account.getType();
+            switch (type) {
+                case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> { }
+                case ROLLOVER_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
+                        CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS -> {
+                    if (extension == null) extension = account;
+                    rollover |= type == AccountType.ROLLOVER_IRA;
+                    employer |= type.isPretaxEmployerPlan();
+                }
+                default -> { return Optional.of(account); }
+            }
+            if (account.getCurrentBalance().signum() > 0) {
+                cash |= type.getTaxTreatment() == TaxTreatment.CASH;
+                pretax |= type.getTaxTreatment() == TaxTreatment.TAX_DEFERRED;
+            }
+        }
+        if (extension == null) return Optional.empty();
+
+        // Only the additional products require B2-D's bounded funding evidence. Zero balances
+        // cannot fund a debit. IRA aggregation and separate employer minima were verified apart.
+        var planning = plan.getPlanningAssumptions();
+        if (planning.getTaxAssumptions().getFilingStatus() != FilingStatus.SINGLE
+                || accounts.stream().anyMatch(a -> a.getOpeningRmdAccountData() != null)
+                || cash && pretax || rollover && employer
+                || accounts.size() > 1 && planning.getWithdrawalAssumptions().getWithdrawalStrategyType()
+                        != WithdrawalStrategyType.TAXABLE_FIRST) {
+            return Optional.of(extension);
+        }
+        return Optional.empty();
+    }
+
     public static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
         return projectBasicEstimated(plan, binding, false);
@@ -443,11 +485,7 @@ public class ProjectionEngine {
         if (plan.getHousehold().hasSpouse() || !plan.getConditionalBenefits().isEmpty()
                 || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
                 || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
-                || plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                    account.getOwnership() != AccountOwnership.PRIMARY || switch (account.getType()) {
-                        case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> false;
-                        default -> true;
-                    })) {
+                || unsupportedEstimatedAccount(plan).isPresent()) {
             throw new IllegalArgumentException("Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
         var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding);

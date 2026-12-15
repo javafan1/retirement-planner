@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import com.daviddunn.retirementplanner.app.projection.*;
+import com.daviddunn.retirementplanner.app.projection.FinancialCapabilityResolution.Entry;
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 
 
@@ -472,8 +473,7 @@ public class ApplicationController {
     }
 
     public boolean usesControlledArkansasProjection() {
-        return currentPlan != null && currentPlan.getIndependentTaxPolicy() == null
-                && stateLocalIncomeTaxesEnabled() && !selectsFreshBasicEstimate() && ProjectionEngine.selectsArkansas(currentPlan);
+        return FinancialCapabilityResolution.freshEntry(currentPlan, stateLocalIncomeTaxesEnabled()) == Entry.ARKANSAS;
     }
 
     public boolean currentProjectionTaxPolicyMatches() {
@@ -1183,9 +1183,7 @@ public class ApplicationController {
     }
 
     public boolean selectsFreshBasicEstimate() {
-        return currentPlan != null && currentPlan.getIndependentTaxPolicy() == null && stateLocalIncomeTaxesEnabled()
-                && currentPlan.getFinancialCalculationMode()
-                == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC;
+        return FinancialCapabilityResolution.freshEntry(currentPlan, stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
     }
 
     public boolean blocksFreshBasicAnalysis() {
@@ -1224,16 +1222,10 @@ public class ApplicationController {
         if (!plan.getConditionalBenefits().isEmpty()) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support conditional benefits.");
         }
-        for (var account : plan.getAccountPortfolio().getAccounts()) {
-            if (account.getOwnership() != com.daviddunn.retirementplanner.domain.model.AccountOwnership.PRIMARY
-                    || switch (account.getType()) {
-                        case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> false;
-                        default -> true;
-                    }) {
-                throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support account type "
-                        + account.getType() + " or its ownership.");
-            }
-        }
+        ProjectionEngine.unsupportedEstimatedAccount(plan).ifPresent(account -> {
+            throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support account type "
+                    + account.getType() + " or its ownership.");
+        });
     }
 
     /** A passive description of the explicit Recalculate boundary. It never freezes inputs or starts work. */
@@ -1257,9 +1249,11 @@ public class ApplicationController {
                 || planFileBusy || swapPreparing || !projectionRestoration.toCompletableFuture().isDone()) {
             throw new IllegalStateException("The plan is not ready for independent tax execution.");
         }
-        var policy = currentPlan.getIndependentTaxPolicy();
+        var request = TaxPolicyResolution.fresh(currentPlan, null);
+        var policy = request.independent().orElseThrow();
         policy.requireSupported(currentPlan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
-        boolean estimated = policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR;
+        boolean estimated = FinancialCapabilityResolution.stateFor(currentPlan, request)
+                == FinancialCapabilityResolution.State.ESTIMATOR;
         if (estimated) requireBasicAdmission(currentPlan);
         var document = CompleteProjectionSnapshot.freeze(currentPlan);
         var accepted = getAcceptedProjectionSnapshot();
@@ -1293,7 +1287,9 @@ public class ApplicationController {
 
     public synchronized ControlledProjectionRun beginBasicProjection() {
         cancelControlledProjection();
-        if (!selectsFreshBasicEstimate() || !isCurrentPlanReadyForProjection() || planFileBusy || swapPreparing
+        var taxPreference = settingsService.taxPreference();
+        if (FinancialCapabilityResolution.freshEntry(currentPlan, taxPreference.enabled()) != Entry.ESTIMATOR
+                || !isCurrentPlanReadyForProjection() || planFileBusy || swapPreparing
                 || !projectionRestoration.toCompletableFuture().isDone()) {
             throw new BasicProjectionUnavailable("The plan is not ready for a Basic estimated projection.");
         }
@@ -1302,7 +1298,7 @@ public class ApplicationController {
                 currentPlan, basicRulesForNewProjection());
         var owner = getAnalysisSessionId();
         var binding = new ControlledProjectionBinding(Thread.currentThread(), currentPlan, owner,
-                projectionEpoch.incrementAndGet(), sourcePlanRevision, inputs.planDocument(), settingsService.taxPreference());
+                projectionEpoch.incrementAndGet(), sourcePlanRevision, inputs.planDocument(), taxPreference);
         var cancelled = new AtomicBoolean();
         var work = analysisResults.background(() -> {
             var cancellation = (com.daviddunn.retirementplanner.domain.analysis.AnalysisCancellationToken) cancelled::get;
@@ -1665,13 +1661,12 @@ public class ApplicationController {
     public Projection getCurrentProjection() {
 
         var taxPreference = settingsService.taxPreference();
-        boolean federalOnly = !taxPreference.enabled();
-        if (restoredProjectionMode || currentPlan != null && currentPlan.getIndependentTaxPolicy() != null) return currentProjection;
-        if (!isCurrentPlanReadyForProjection()) {
-            return null;
-        }
-        if (!federalOnly && (selectsFreshBasicEstimate() || ProjectionEngine.selectsArkansas(currentPlan)))
-            return currentProjection;
+        if (restoredProjectionMode) return currentProjection;
+        var entry = FinancialCapabilityResolution.freshEntry(currentPlan, taxPreference.enabled());
+        if (entry == Entry.INDEPENDENT) return currentProjection;
+        if (entry == Entry.UNRESOLVED || !isCurrentPlanReadyForProjection()) return null;
+        if (entry == Entry.ESTIMATOR || entry == Entry.ARKANSAS) return currentProjection;
+        boolean federalOnly = entry == Entry.FEDERAL;
 
         if (currentFundingFailure != null) {
             return null;

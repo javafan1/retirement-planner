@@ -35,6 +35,7 @@ final class CapabilityComparison implements AutoCloseable {
         var preference = session.controller.getSettingsService().taxPreference();
         var inputs = Inputs.capture(scenario.plan(), scenario.enabled());
         var candidate = inputs.resolve();
+        assertEquals(candidate.entry(), FinancialCapabilityResolution.freshEntry(scenario.plan(), scenario.enabled()), id);
         assertSame(prior, session.controller.getAcceptedProjectionSnapshot(), id);
         assertEquals(preference, session.controller.getSettingsService().taxPreference(), id);
         assertEquals(inputs, Inputs.capture(scenario.plan(), scenario.enabled()), id);
@@ -192,7 +193,7 @@ final class CapabilityComparison implements AutoCloseable {
     void verify() {
         assertTrue(discrepancies.isEmpty(), () -> String.join("\n", discrepancies));
         assertEquals(3063, counts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(1495, counts.get("EXACT_FAMILY"));
+        assertEquals(1541, counts.get("EXACT_FAMILY"));
         assertEquals(8, counts.get("EXECUTION_ERROR"));
         assertEquals(4, counts.get("NON_EQUIVALENT_T02"));
         assertEquals(135, bounded);

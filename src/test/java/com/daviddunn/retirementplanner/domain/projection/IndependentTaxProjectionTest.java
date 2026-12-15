@@ -104,6 +104,26 @@ public class IndependentTaxProjectionTest {
     }
 
     @Test
+    void ordinaryIraDoesNotLendItsIndependentCapabilityToUnsupportedSources() {
+        var plan = pensionPlan(true);
+        plan.getAccountPortfolio().addAccount(new BrokerageAccount("Unknown basis", AccountOwnership.PRIMARY, amount("10000")));
+        assertThrows(UnsupportedOperationException.class, () -> IndependentTaxProjection.execute(plan, MICHIGAN_NO_NIIT));
+        assertThrows(NiitUnsupportedInputException.class, () -> IndependentTaxProjection.execute(plan, FEDERAL_NIIT));
+        plan.setFinancialCalculationMode(FinancialCalculationMode.BASIC);
+        assertThrows(UnsupportedOperationException.class, () -> IndependentTaxProjection.execute(plan, FEDERAL_NIIT));
+    }
+
+    @Test
+    void mixedRolloverEstimatorPreservesTheUnreviewedFundingOrderRefusal() {
+        var plan = com.daviddunn.retirementplanner.app.projection.BasicEstimatedLiveProjectionTest.plan();
+        plan.getAccountPortfolio().addAccount(new RolloverIRA("Rollover", AccountOwnership.PRIMARY, amount("150000")));
+        var rules = com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled();
+        assertEquals(WithdrawalStrategyType.TAX_DEFERRED_FIRST,
+                plan.getPlanningAssumptions().getWithdrawalAssumptions().getWithdrawalStrategyType());
+        assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectBasicEstimated(plan, rules));
+    }
+
+    @Test
     void retainedCashGrowthIsNotInventedAsInvestmentIncome() {
         var plan = pensionPlan(false);
         plan.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(ZERO);

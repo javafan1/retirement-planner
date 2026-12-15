@@ -1,9 +1,16 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.model.TaxTreatment;
+import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
+import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
@@ -22,27 +29,19 @@ public final class IndependentTaxProjection {
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
         policy.requireSupported(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        var options = policy.options();
+        if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR) {
+            throw new UnsupportedOperationException("Estimator execution requires frozen reviewed assumptions.");
+        }
+        requireCapability(plan, options);
+        boolean federalOnly = options.stateMode() == StateIncomeTaxMode.OFF;
+        boolean modeled = options.niitMode() == NiitCalculationMode.ON;
+        if (!modeled && niitRules != null) throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
         var funding = new TaxFundingCalculator();
-        if (policy.options().stateMode() == StateIncomeTaxMode.OFF && policy.options().niitMode() == NiitCalculationMode.OFF) {
-            if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
-                throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
-            if (niitRules != null) throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
-            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withNiitMode(NiitCalculationMode.OFF),
-                    governmentRules, ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)).projectFederalOnly(plan);
-        }
-        boolean detailed = policy.options().stateMode() == StateIncomeTaxMode.FIFTY_STATES;
-        requireCapability(plan, detailed);
-        if (detailed && !policy.detailedMichiganRequested()) {
-            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules),
-                    governmentRules).projectLiveNormalWithoutSpousalTreatment(plan);
-        }
-        if (policy.detailedMichiganRequested()) {
-            if (niitRules != null) throw new IllegalArgumentException("Michigan with NIIT off cannot bind NIIT rules.");
-            return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withNiitMode(NiitCalculationMode.OFF),
-                    governmentRules).projectLiveNormalWithoutSpousalTreatment(plan);
-        }
-        return ProjectionEngine.forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules),
-                governmentRules).projectFederalOnly(plan);
+        var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
+                modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
+                governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
+        return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
 
     static Result execute(RetirementPlan plan, TaxCalculationOptions options) {
@@ -56,18 +55,52 @@ public final class IndependentTaxProjection {
         if (!federalOnly && !detailedMichigan) {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
-        requireCapability(plan, detailedMichigan);
+        requireCapability(plan, options);
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
         var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
         return new Result(options, residence, outcome);
     }
 
-    private static void requireCapability(RetirementPlan plan, boolean detailedMichigan) {
+    private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();
+        var conversion = plan.getRothConversionRequest();
+        boolean converts = conversion != null && conversion.isEnabled();
+        boolean ordinary = !plan.getHousehold().hasSpouse()
+                && plan.getPlanningAssumptions().getTaxAssumptions().getFilingStatus() == FilingStatus.SINGLE
+                && plan.getConditionalBenefits().isEmpty()
+                && accounts.stream().allMatch(a -> a.getOwnership() == AccountOwnership.PRIMARY
+                        && a.getOpeningRmdAccountData() == null);
+
+        // A single original IRA has no succession, expanded product or source qualification dependency.
+        if (ordinary && accounts.size() == 1 && accounts.getFirst().getType() == AccountType.TRADITIONAL_IRA
+                && income.isEmpty() && !converts) {
+            return;
+        }
+
+        // Preserve unverified legacy bridges, including the non-equivalence of independent T02 and V9.
+        if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
+            if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
+                throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
+            return;
+        }
         if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             throw new UnsupportedOperationException("Independent execution requires the existing explicit Advanced retirement profile.");
         }
-        if (detailedMichigan && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+        if (options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && accounts.stream().anyMatch(account ->
                 account.getType().getTaxTreatment() == TaxTreatment.TAXABLE && account.getCurrentBalance().signum() > 0)) {
+            // Michigan only (jurisdiction validated above). Brokerage proceeds have unknown gains.
+            if (options.niitMode() == NiitCalculationMode.OFF && ordinary
+                    && plan.getPlanningAssumptions().getWithdrawalAssumptions().getWithdrawalStrategyType()
+                            == WithdrawalStrategyType.TAXABLE_FIRST
+                    && (!converts || conversion.getStrategy() == RothConversionStrategy.FIXED_AMOUNT
+                            && conversion.getFrequency() == RothConversionFrequency.ONE_TIME
+                            && conversion.getScheduling() == null)
+                    && income.stream().allMatch(SocialSecurityIncome.class::isInstance)
+                    && accounts.stream().allMatch(account -> switch (account.getType()) {
+                        case BROKERAGE, TRADITIONAL_IRA, ROTH_IRA -> true;
+                        default -> false;
+                    })) return;
             throw new UnsupportedOperationException("Independent Michigan execution does not admit unclassified brokerage balances.");
         }
     }

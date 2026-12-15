@@ -77,7 +77,7 @@ class TaxCompatibilityTest {
                     var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
                     var result = capabilities.observe(session, id, scenario, !id.equals(row.get("Scenario ID")));
                     assertEquals(hash, result.get("fingerprint"), id);
-                    verify(row, result, id);
+                    if (!ApprovedAdmissions.verify(row, result, id)) verify(row, result, id);
                     var pair = request.prospective().orElseThrow();
                     assertEquals(row.get("State-tax treatment").replace("DETAILED", "FIFTY_STATES"),
                             pair.stateMode().name(), id);
@@ -96,7 +96,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1489, "EXPECTED_REFUSAL", 1554, "EXECUTION_ERROR", 8), totals);
+            assertEquals(Map.of("CALCULATED", 1535, "EXPECTED_REFUSAL", 1508, "EXECUTION_ERROR", 8), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -117,13 +117,23 @@ class TaxCompatibilityTest {
         }
         // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
         assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
-                digest(Files.readString(output)), "Compare tax-compatibility.jsonl with the protected baseline");
+                ApprovedAdmissions.originalDigest("compatibility"), "Compare tax-compatibility.jsonl with the protected baseline");
         assertEquals("8c173c467367b64f76e8f991bb986abf087e890294702bae8b9a6f440f6d5f8c",
+                ApprovedAdmissions.originalDigest("policy"));
+        assertEquals("b0499c5f60e025716d84bda3ea00fee47dd9e9827bd90e30b0e8b01584584d26",
+                ApprovedAdmissions.originalDigest("capability"));
+
+        // Proposed B2-D streams also pin every byte of the newly admitted results.
+        assertEquals("679d7dd17717641e6f970caf4e9689a647ddffbfbcd604bd43a7f6a8482d2d12",
+                digest(Files.readString(output)));
+        assertEquals("72ef24f38a79bc1be7c20b9e79d97b68056b20027247d109e01ad854d5cbb89e",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
+        assertEquals("598900b69301a1ae8372595ea8560975b2274eb5aa2c0b2b989f8e50b080ef25",
+                digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 
     // This fixed register has one physical line per row and all fields quoted, including embedded JSON.
-    private static List<String> columns(String line) {
+    static List<String> columns(String line) {
         assertTrue(line.startsWith("\"") && line.endsWith("\""));
         String escaped = line.substring(1, line.length() - 1).replace("\"\"", "\0");
         return Arrays.stream(escaped.split("\",\"", -1)).map(value -> value.replace('\0', '"')).toList();

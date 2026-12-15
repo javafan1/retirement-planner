@@ -302,8 +302,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 .getStateTaxAssumptions().jurisdiction().displayName() + " | NIIT: Not Modeled";
         if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
                 : "State income tax: OFF | NIIT: Not Modeled";
-        return "State income tax: Detailed State Calculations | Michigan | NIIT: "
-                + (provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY) ? "CALCULATED" : "Not Modeled");
+        boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
+        String disclosure = "State income tax: Detailed State Calculations | Michigan | NIIT: "
+                + (modeled ? "CALCULATED" : "Not Modeled");
+        if (!modeled && restoreInputs().getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.BROKERAGE
+                        && account.getCurrentBalance().signum() > 0)) {
+            return disclosure + " | Brokerage basis is unknown. Unmodeled income and gains are excluded."
+                    + " Actual federal and Michigan tax and MAGI may differ. NIIT may apply.";
+        }
+        return disclosure;
     }
 
     public static CompleteProjectionSnapshot captureIndependentTaxPolicy(UUID owner, FrozenIndependentTaxInputs inputs,
