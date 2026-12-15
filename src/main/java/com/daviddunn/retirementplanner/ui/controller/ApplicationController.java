@@ -1689,9 +1689,8 @@ public class ApplicationController {
             executionPlan.setConditionalBenefits(frozen.getConditionalBenefits());
             if (frozen.getFinancialCalculationMode() != null) executionPlan.setFinancialCalculationMode(frozen.getFinancialCalculationMode());
             java.util.UUID ownerIdentity = getAnalysisSessionId();
-            // Preserve the established normal-result account identities. The synchronous engine
-            // receives the same live graph as before; detached metadata and the post-run guards
-            // prevent publishing a result whose effective input state changed during execution.
+            // Federal selection and execution share this detached revision. The normal detailed
+            // fallback still receives runPlan to preserve its established account identities.
             boolean rothSuccession = !federalOnly && ProjectionEngine.requestsRothSuccession(executionPlan);
             boolean combinedFamilies = !federalOnly && ProjectionEngine.requestsCombinedSpousalFamilies(executionPlan);
             boolean originalRolloverFamily = !federalOnly && ProjectionEngine.requestsOriginalRolloverIraFamily(executionPlan);
@@ -1708,20 +1707,15 @@ public class ApplicationController {
             boolean ownerAccessible = (federalOnly || appliedSpousal || originalRolloverFamily || combinedFamilies || rothSuccession)
                     && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(executionPlan);
             if (ownerAccessible) engine = engine.withOwnerAccessibleSuccessors();
-            boolean sepSimple = ProjectionEngine.hasSepSimpleIra(executionPlan);
-            boolean pretaxEmployer = ProjectionEngine.hasPretaxEmployerPlan(executionPlan);
-            boolean frozenAdvancedFederal = federalOnly
-                    && executionPlan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED;
-            var frozenIra = frozenAdvancedFederal && engine.requiresBoundedFederalNiit(executionPlan)
-                    ? CompleteProjectionSnapshot.freezeAdvancedBoundedNiit(inputDocument)
-                    : frozenAdvancedFederal && engine.requiresFrozenAdvancedRothEmployer(executionPlan)
-                    ? CompleteProjectionSnapshot.freezeAdvancedRothEmployer(inputDocument)
-                    : frozenAdvancedFederal
-                    && (sepSimple || executionPlan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                            account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_GOVERNMENTAL_457B)
-                            || engine.federalOnlyRetirementDecision(executionPlan).status()
-                        == com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED)
-                    ? CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument, sepSimple, pretaxEmployer) : null;
+            var frozenIra = federalOnly ? switch (FinancialCapabilityResolution.legacyFederalProfile(
+                    executionPlan, taxPreference.enabled(), engine)) {
+                case BOUNDED_NIIT -> CompleteProjectionSnapshot.freezeAdvancedBoundedNiit(inputDocument);
+                case DESIGNATED_ROTH -> CompleteProjectionSnapshot.freezeAdvancedRothEmployer(inputDocument);
+                case SEP_SIMPLE -> CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument, true);
+                case PRETAX_EMPLOYER -> CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument, false, true);
+                case IRA -> CompleteProjectionSnapshot.freezeAdvancedIra(inputDocument);
+                case ORDINARY -> null;
+            } : null;
             var outcome = frozenIra != null ? frozenIra.execute()
                     : federalOnly ? engine.projectFederalOnly(executionPlan)
                     : federalTraditionalIra ? engine.projectFederalTraditionalIra(executionPlan)

@@ -10,6 +10,7 @@ import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 
 import java.util.Objects;
+import java.util.function.Supplier;
 
 import static com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision.Status.*;
 
@@ -35,7 +36,7 @@ public record FederalRetirementCapability(
         // This factory binds the supplied rules without selecting a NIIT mode. Only query predicates run.
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(new TaxFundingCalculator(), rules);
         var retirement = engine.federalOnlyRetirementDecision(plan);
-        var profile = select(plan, engine, retirement);
+        var profile = select(plan, engine, () -> retirement);
         boolean accessible = ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan);
         try {
             checkSuccession(plan, profile, retirement);
@@ -54,7 +55,15 @@ public record FederalRetirementCapability(
         }
     }
 
-    private static Profile select(RetirementPlan plan, ProjectionEngine engine, FederalRetirementDecision retirement) {
+    /** Select only. Keep the live worker's short circuits and leave all admission diagnostics to it. */
+    public static Profile select(RetirementPlan plan, ProjectionEngine engine) {
+        Objects.requireNonNull(plan);
+        Objects.requireNonNull(engine);
+        return select(plan, engine, () -> engine.federalOnlyRetirementDecision(plan));
+    }
+
+    private static Profile select(RetirementPlan plan, ProjectionEngine engine,
+            Supplier<FederalRetirementDecision> retirement) {
         // Temporary provenance boundary of the legacy frozen workers. Independent OFF stays on its own worker.
         if (plan.getIndependentTaxPolicy() != null || plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             return Profile.ORDINARY;
@@ -62,8 +71,9 @@ public record FederalRetirementCapability(
         if (engine.requiresBoundedFederalNiit(plan)) return Profile.BOUNDED_NIIT;
         if (engine.requiresFrozenAdvancedRothEmployer(plan)) return Profile.DESIGNATED_ROTH;
         if (ProjectionEngine.hasSepSimpleIra(plan)) return Profile.SEP_SIMPLE;
-        if (retirement.status() == FEDERAL_COMPOSITION_SUPPORTED || plan.getAccountPortfolio().getAccounts().stream()
-                .anyMatch(account -> account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)) {
+        if (plan.getAccountPortfolio().getAccounts().stream()
+                .anyMatch(account -> account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
+                || retirement.get().status() == FEDERAL_COMPOSITION_SUPPORTED) {
             return ProjectionEngine.hasPretaxEmployerPlan(plan) ? Profile.PRETAX_EMPLOYER : Profile.IRA;
         }
         return Profile.ORDINARY;

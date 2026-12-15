@@ -63,10 +63,22 @@ public record FinancialCapabilityResolution(
         Objects.requireNonNull(detail);
     }
 
-    // These are the identities of the available bundled resources, not proof that a worker bound them.
-    private static final BasicEstimatedGovernmentRules GOVERNMENT = BasicEstimatedGovernmentRules.captureBundled();
-    private static final Rules BUNDLED = new Rules(GOVERNMENT.sha256(), FrozenNiitRules.captureBundled().sha256(),
-            FrozenSingleLifeRmdTable.captureBundled().sha256());
+    /** Use the worker's detached plan and rule context without running prospective source or succession checks. */
+    public static FederalRetirementCapability.Profile legacyFederalProfile(
+            RetirementPlan executionPlan, boolean stateTaxesEnabled, ProjectionEngine engine) {
+        var policy = TaxPolicyResolution.fresh(executionPlan, stateTaxesEnabled);
+        if (policy.independent().isPresent() || policy.prospective().orElseThrow().stateMode() != StateIncomeTaxMode.OFF) {
+            throw new IllegalArgumentException("Legacy federal selection requires a legacy state-off request.");
+        }
+        return FederalRetirementCapability.select(executionPlan, engine);
+    }
+
+    // Only full prospective inspection needs all three resources. Live workers bind their own applicable rules.
+    private static final class Bundled {
+        static final BasicEstimatedGovernmentRules GOVERNMENT = BasicEstimatedGovernmentRules.captureBundled();
+        static final Rules IDENTITIES = new Rules(GOVERNMENT.sha256(), FrozenNiitRules.captureBundled().sha256(),
+                FrozenSingleLifeRmdTable.captureBundled().sha256());
+    }
 
     public record Rules(String government, String niit, String singleLife) { }
 
@@ -96,7 +108,7 @@ public record FinancialCapabilityResolution(
             var birth = person.getBirthDate();
             if (birth == null) return new Cohort(owner, null, null);
             try {
-                return new Cohort(owner, birth.getYear(), GOVERNMENT.rules().getRmdRules().getRmdStartingAge(birth));
+                return new Cohort(owner, birth.getYear(), Bundled.GOVERNMENT.rules().getRmdRules().getRmdStartingAge(birth));
             } catch (IllegalArgumentException unavailable) {
                 return new Cohort(owner, birth.getYear(), null);
             }
@@ -138,7 +150,7 @@ public record FinancialCapabilityResolution(
                         : "/" + benefit.annuityTerms().qualification()));
             }
             var request = plan.getRothConversionRequest();
-            return new Facts(digest, BUNDLED, planning.getStateTaxAssumptions().jurisdiction(),
+            return new Facts(digest, Bundled.IDENTITIES, planning.getStateTaxAssumptions().jurisdiction(),
                     SpousalInheritanceAdmission.inspect(plan), cohorts, accounts, sources, planning.getExpectedAnnualInvestmentReturn(),
                     NonqualifiedAnnuityAdmission.hasOpeningNonqualifiedCash(inventory),
                     request != null && request.isEnabled(), RothConversionRequest.usesVersionedExecution(request));
@@ -176,7 +188,7 @@ public record FinancialCapabilityResolution(
         boolean modelsNiit = options.niitMode() == NiitCalculationMode.ON;
         var niit = modelsNiit ? Niit.STRICT : policy.independent().isPresent() ? Niit.EXPLICIT_OFF : Niit.LEGACY_OMITTED;
         if (state == State.OFF) {
-            var federal = FederalRetirementCapability.inspect(plan, GOVERNMENT.rules(), modelsNiit);
+            var federal = FederalRetirementCapability.inspect(plan, Bundled.GOVERNMENT.rules(), modelsNiit);
             var boundary = federal.restriction() == null ? Boundary.EXECUTION_REQUIRED
                     : federal.restriction() == SpousalIraRmdUnavailable.Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED
                     ? Boundary.SOURCE : Boundary.RETIREMENT;
