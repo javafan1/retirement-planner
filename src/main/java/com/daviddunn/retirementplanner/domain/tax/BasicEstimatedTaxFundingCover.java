@@ -25,6 +25,8 @@ import java.util.Set;
 
 /** Bounded Basic-only pricing. The caller owns account eligibility and household settlement. */
 public final class BasicEstimatedTaxFundingCover {
+    // validate rejects modeled NIIT before any price, including the adjacent-cent proof.
+    private static final FederalTaxCalculator FEDERAL = new FederalTaxCalculator(NiitCalculationMode.OFF, null);
     private static final int MAX_ITERATIONS = 100;
     private static final BigDecimal CENT = new BigDecimal("0.01");
 
@@ -130,7 +132,7 @@ public final class BasicEstimatedTaxFundingCover {
         var income = new TaxIncome(base.getPensionIncome(), base.getSocialSecurityIncome(),
                 base.getTaxDeferredWithdrawals().add(breakdown.getTaxDeferredWithdrawal()), base.getRothConversion(),
                 base.getTaxableInterestIncome(), sources).withConditionalOrdinaryIncome(base.getConditionalOrdinaryIncome());
-        var federal = new FederalTaxCalculator().calculate(income, request.filingStatus(), request.rules());
+        var federal = FEDERAL.calculate(income, request.filingStatus(), request.rules());
         var state = BasicEstimatedStateTaxSettlement.price(request.assumptions(), request.residence(), income, federal,
                 request.context());
         return new Candidate(allocation, income, federal, state, request.householdCash().add(debit));

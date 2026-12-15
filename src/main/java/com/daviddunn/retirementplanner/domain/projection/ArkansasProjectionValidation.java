@@ -13,6 +13,7 @@ import com.daviddunn.retirementplanner.domain.tax.ArkansasAnnualFunding;
 import com.daviddunn.retirementplanner.domain.tax.ArkansasMinimumFundingSolver;
 import com.daviddunn.retirementplanner.domain.tax.ArkansasRothFunding;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
+import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 import com.daviddunn.retirementplanner.domain.tax.state.ArkansasTaxEvidence;
 import com.daviddunn.retirementplanner.domain.tax.state.ArkansasPensionPreflight;
 import com.daviddunn.retirementplanner.domain.tax.state.ArkansasTaxIssue;
@@ -66,7 +67,7 @@ final class ArkansasProjectionValidation {
         this.evidence = java.util.Objects.requireNonNull(evidence);
     }
 
-    Execution execute(RetirementPlan plan, TaxHouseholdContext context, LocalDate firstReceipt,
+    Execution execute(RetirementPlan plan, TaxFundingCalculator pricing, TaxHouseholdContext context, LocalDate firstReceipt,
             EffectiveHouseholdDeathView death, FilingStatus filing, GovernmentRules rules,
             HouseholdSocialSecurityResult socialSecurity, WithdrawalBreakdown withdrawals,
             BigDecimal openingRmd, List<IncomeSourceAttribution> supplemental, ArkansasAnnualFunding.Cash cash,
@@ -88,14 +89,14 @@ final class ArkansasProjectionValidation {
             var sources = new ArrayList<>(supplemental);
             sources.addAll(dated.investments());
             var annual = ArkansasAnnualFunding.captureIncome(taxContext, filing, rules, household, socialSecurity,
-                    withdrawals, openingRmd, dated.taxableInvestments(), sources);
+                    withdrawals, openingRmd, dated.taxableInvestments(), sources, pricing.federalPricing());
             var lifePrincipal = ArkansasTaxEvidence.LifePrincipal.capture(plan, death, year);
             var taxEvidence = new ArkansasTaxEvidence(dated.receipts(), deaths, lifePrincipal);
             var state = plan.getPlanningAssumptions().getStateTaxAssumptions();
             var lowIncomePolicy = state.usesArkansasRegularTaxOnly()
                     ? state.arkansasLowIncomePolicy() : ArkansasLowIncomePolicy.STRICT;
             var facts = new ArkansasAnnualFunding.Facts(annual, taxEvidence,
-                    Optional.empty(), dated.additionalTax(), cash, captureLowIncomeEvidence, lowIncomePolicy);
+                    Optional.empty(), dated.additionalTax(), cash, captureLowIncomeEvidence, lowIncomePolicy, pricing.federalPricing());
 
             var targeted = target == null ? null : roth.targeted(facts, portfolio, strategy, target, cancellation);
             if (targeted != null && targeted.status() == ArkansasRothFunding.TargetStatus.UNSUPPORTED) {

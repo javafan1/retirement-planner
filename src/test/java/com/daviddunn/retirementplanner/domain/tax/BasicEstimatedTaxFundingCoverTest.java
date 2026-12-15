@@ -60,6 +60,8 @@ class BasicEstimatedTaxFundingCoverTest {
                 .add(ledger.incomeTaxes()).add(ledger.retainedHouseholdSurplus()));
         money("54976.19", last.allocation().getPortfolio().getBalance(ira));
         var lower = result.lowerCent().orElseThrow();
+        assertTrue(last.federal().niit().isEmpty());
+        assertTrue(lower.federal().niit().isEmpty());
         money("5023.80", lower.debit());
         money("5023.8060", lower.liability());
         money("100000", ira.getCurrentBalance());

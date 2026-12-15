@@ -57,7 +57,7 @@ final class ArkansasTargetBounds {
     private final SocialSecurityTaxCalculator socialSecurity = new SocialSecurityTaxCalculator();
     private final FederalTaxableIncomeCalculator taxableIncome = new FederalTaxableIncomeCalculator();
     private final FederalIncomeTaxCalculator regularTax = new FederalIncomeTaxCalculator();
-    private final NetInvestmentIncomeTaxCalculator niit = new NetInvestmentIncomeTaxCalculator();
+    private final NetInvestmentIncomeTaxCalculator niit;
     private int federalProbes;
     private int stateProbes;
     private int boxes;
@@ -116,7 +116,8 @@ final class ArkansasTargetBounds {
         beforeInheritedFunding = inheritedBoundary;
         var seed = facts.seed();
         federalProbes++;
-        investment = new FederalTaxCalculator().calculate(seed.income(), seed.filingStatus(), seed.projectedRules()).niit();
+        investment = facts.federalPricing().calculate(seed.income(), seed.filingStatus(), seed.projectedRules()).niit();
+        niit = new NetInvestmentIncomeTaxCalculator(investment.map(NetInvestmentIncomeTaxCalculation::frozenRules).orElse(null));
         if (ordinaryStateSources && beforeInheritedFunding == null) {
             prepareStateFloor(base, order);
         }

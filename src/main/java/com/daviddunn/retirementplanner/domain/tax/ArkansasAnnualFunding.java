@@ -56,10 +56,21 @@ public final class ArkansasAnnualFunding {
         }
     }
 
+    // Standalone callers supply annual source evidence without a projection binding.
+    private static final FederalTaxCalculator STANDALONE = new FederalTaxCalculator();
+
     /** The seed contains the annual attributed income after RMD/spending and before conversion. */
     public record Facts(AnnualIncomeTaxFacts seed, ArkansasTaxEvidence evidence,
                         Optional<ReceiptWindow> projectedReceipts, Map<AccountReference, Form5329Status> additionalTax,
-                        Cash cash, boolean captureLowIncomeEvidence, ArkansasLowIncomePolicy lowIncomePolicy) {
+                        Cash cash, boolean captureLowIncomeEvidence, ArkansasLowIncomePolicy lowIncomePolicy,
+                        FederalTaxCalculator federalPricing) {
+        public Facts(AnnualIncomeTaxFacts seed, ArkansasTaxEvidence evidence,
+                     Optional<ReceiptWindow> projectedReceipts, Map<AccountReference, Form5329Status> additionalTax,
+                     Cash cash, boolean captureLowIncomeEvidence, ArkansasLowIncomePolicy lowIncomePolicy) {
+            this(seed, evidence, projectedReceipts, additionalTax, cash, captureLowIncomeEvidence,
+                    lowIncomePolicy, STANDALONE);
+        }
+
         public Facts(AnnualIncomeTaxFacts seed, ArkansasTaxEvidence evidence,
                      Optional<ReceiptWindow> projectedReceipts, Map<AccountReference, Form5329Status> additionalTax,
                      Cash cash, boolean captureLowIncomeEvidence) {
@@ -85,6 +96,7 @@ public final class ArkansasAnnualFunding {
             additionalTax = Map.copyOf(additionalTax);
             Objects.requireNonNull(cash);
             Objects.requireNonNull(lowIncomePolicy);
+            Objects.requireNonNull(federalPricing);
             if (seed.income().getRothConversion().signum() != 0
                     || seed.income().getIncomeSources().stream().anyMatch(source -> source.niit().isPresent()
                         || source.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION
@@ -132,6 +144,14 @@ public final class ArkansasAnnualFunding {
             GovernmentRules rules, Household household, HouseholdSocialSecurityResult socialSecurity,
             WithdrawalBreakdown executedRmdAndSpending, BigDecimal openingRmd, BigDecimal investmentIncome,
             List<IncomeSourceAttribution> supplemental) {
+        return captureIncome(taxContext, filing, rules, household, socialSecurity, executedRmdAndSpending,
+                openingRmd, investmentIncome, supplemental, STANDALONE);
+    }
+
+    public static AnnualIncomeTaxFacts captureIncome(TaxHouseholdContext taxContext, FilingStatus filing,
+            GovernmentRules rules, Household household, HouseholdSocialSecurityResult socialSecurity,
+            WithdrawalBreakdown executedRmdAndSpending, BigDecimal openingRmd, BigDecimal investmentIncome,
+            List<IncomeSourceAttribution> supplemental, FederalTaxCalculator federalPricing) {
         Objects.requireNonNull(socialSecurity);
         var date = taxContext.distributionDate();
         int year = date.getYear();
@@ -150,7 +170,7 @@ public final class ArkansasAnnualFunding {
                 executedRmdAndSpending.getTaxDeferredWithdrawal(), openingRmd, ZERO, investmentIncome, ZERO,
                 null, socialSecurity, pensions.map(result -> result.total()));
         var attributed = TaxIncomeAttribution.attach(annualIncome, sources, year);
-        var federal = new FederalTaxCalculator().calculate(attributed, filing, rules);
+        var federal = federalPricing.calculate(attributed, filing, rules);
         return new AnnualIncomeTaxFacts(year, filing, taxContext, attributed, federal, rules);
     }
 
@@ -201,7 +221,6 @@ public final class ArkansasAnnualFunding {
         private final BigDecimal conversionAmount;
         private final List<IncomeSourceAttribution> converted;
         private final ArkansasProductionTaxCalculator state = new ArkansasProductionTaxCalculator();
-        private final FederalTaxCalculator federal = new FederalTaxCalculator();
         private final ProjectedWithdrawalAllocator allocator = new ProjectedWithdrawalAllocator();
 
         Evaluator(Facts facts, ProjectedRothConversionResult conversion, WithdrawalStrategy order) {
@@ -240,7 +259,7 @@ public final class ArkansasAnnualFunding {
                     original.getTaxDeferredWithdrawals().add(allocation.getTaxDeferredWithdrawal()), conversionAmount,
                     original.getTaxableInterestIncome(), sources).withConditionalOrdinaryIncome(original.getConditionalOrdinaryIncome());
             var input = new AnnualIncomeTaxFacts(seed.taxYear(), seed.filingStatus(), seed.household(), income,
-                    federal.calculate(income, seed.filingStatus(), seed.projectedRules()), seed.projectedRules());
+                    facts.federalPricing().calculate(income, seed.filingStatus(), seed.projectedRules()), seed.projectedRules());
             var evidence = evidence(trace);
             ArkansasProductionTaxCalculator.Result result;
             try (var ignored = ArkansasRecipientDiagnostic.exactFunding(withdrawal.signum() > 0)) {

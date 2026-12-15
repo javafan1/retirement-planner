@@ -158,11 +158,6 @@ public class ProjectionEngine {
 
 
 
-    private final RothConversionBracketFillCalculator
-            rothConversionBracketFillCalculator;
-
-
-
     private final RothConversionTargetBracketResolver
             rothConversionTargetBracketResolver;
 
@@ -324,13 +319,12 @@ public class ProjectionEngine {
                 legacyTaxableOwnership, ownerAccessibleSuccessors, frozenRules, null);
     }
 
-    private final AnnualStateTaxPolicy annualStateTaxPolicy;
+    private final AnnualStateTaxPolicy.Estimated estimatedPolicy;
 
     private ProjectionEngine(TaxFundingCalculator taxFundingCalculator, ArkansasProjectionValidation arkansasValidation,
             boolean arkansasProduction, boolean authorizedSurvivorFunding, boolean legacyTaxableOwnership,
             boolean ownerAccessibleSuccessors, GovernmentRules frozenRules, AnnualStateTaxPolicy.Estimated estimatedPolicy) {
-        this.annualStateTaxPolicy = estimatedPolicy == null
-                ? AnnualStateTaxPolicy.ordinary(taxFundingCalculator) : estimatedPolicy;
+        this.estimatedPolicy = estimatedPolicy;
         this.ownerAccessibleSuccessors = ownerAccessibleSuccessors;
         this.legacyTaxableOwnership = legacyTaxableOwnership;
         this.arkansasValidation = arkansasValidation;
@@ -377,13 +371,6 @@ public class ProjectionEngine {
 //
 //        this.rothConversionBracketFillStrategy =
 //                new RothConversionBracketFillStrategy();
-
-        this.rothConversionBracketFillCalculator =
-                stateLocalTaxesDisabled() || taxFundingCalculator.explicitNiitMode().isPresent()
-                        ? new RothConversionBracketFillCalculator(taxFundingCalculator)
-                        : new RothConversionBracketFillCalculator();
-
-
 
         this.rothConversionTargetBracketResolver =
                 new RothConversionTargetBracketResolver();
@@ -547,10 +534,19 @@ public class ProjectionEngine {
         return taxFundingCalculator.stateLocalTaxPolicy() == com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED;
     }
 
-    private boolean modelsNiit(RetirementPlan plan) {
-        return taxFundingCalculator.explicitNiitMode()
-                .map(mode -> mode == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
-                .orElseGet(() -> com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.modelsNiit(plan));
+    /** One pricing context per run, including Medicare retries. The engine itself is reusable. */
+    private record RunPricing(FinancialCalculationMode rawMode, TaxFundingCalculator funding,
+            AnnualStateTaxPolicy settlement, RothConversionBracketFillCalculator bracketFill) {
+        FinancialCalculationMode receiptMode() {
+            return funding.explicitNiitMode().isPresent() ? null : rawMode;
+        }
+    }
+
+    private RunPricing pricingFor(RetirementPlan plan) {
+        var funding = taxFundingCalculator.forProjection(plan);
+        return new RunPricing(plan.getFinancialCalculationMode(), funding,
+                estimatedPolicy == null ? AnnualStateTaxPolicy.ordinary(funding) : estimatedPolicy,
+                new RothConversionBracketFillCalculator(funding));
     }
 
     public static final String FEDERAL_ONLY_MIXED_IRAS_POLICY = "FEDERAL-ONLY-STATE-LOCAL-OFF-MIXED-IRAS-V1";
@@ -858,14 +854,14 @@ public class ProjectionEngine {
                 ? (survivorConversion ? FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY : FEDERAL_ONLY_ROLLOVER_IRAS_POLICY)
                 : survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
+        var pricing = engine.pricingFor(plan);
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
-                sepSimple, employerProfile);
+                sepSimple, employerProfile, pricing);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
                     new ProjectionExecutionResult.FederalOnlyEvidence(policy,
-                            plan.getFinancialCalculationMode(),
-                            modelsNiit(plan), decision));
+                            pricing.rawMode(), pricing.funding().modelsNiit(), decision));
         }
         return outcome;
     }
@@ -1414,18 +1410,19 @@ public class ProjectionEngine {
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
             RothEmployerSuccession rothSuccession) {
         return runProjection(plan, evaluationContext, economicPath, structured, spousalIra, versionedRoth, rothSuccession,
-                false, FrozenEmployerProfile.NONE);
+                false, FrozenEmployerProfile.NONE, pricingFor(plan));
     }
 
     private ProjectionExecutionResult runProjection(RetirementPlan plan, ProjectionEvaluationContext evaluationContext,
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
-            RothEmployerSuccession rothSuccession, boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer) {
+            RothEmployerSuccession rothSuccession, boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer,
+            RunPricing pricing) {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
-        boolean modelsNiit = modelsNiit(plan);
-        boolean boundedNiit = taxFundingCalculator.usesBoundedNiit();
-        validateProjectionInputs(plan, evaluationContext, taxFundingCalculator.stateLocalTaxPolicy(), modelsNiit,
+        boolean modelsNiit = pricing.funding().modelsNiit();
+        boolean boundedNiit = pricing.funding().usesBoundedNiit();
+        validateProjectionInputs(plan, evaluationContext, pricing.funding().stateLocalTaxPolicy(), modelsNiit,
                 frozenSepSimple, frozenEmployer, boundedNiit);
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
@@ -1495,8 +1492,6 @@ public class ProjectionEngine {
 
         boolean lifetimeRun = evaluationContext.householdLifetimeScenario().isPresent();
         var benefitDefinitions = plan.getConditionalBenefits();
-        // Independent results are ephemeral and must not claim a legacy mode in annual evidence.
-        var financialMode = taxFundingCalculator.explicitNiitMode().isPresent() ? null : plan.getFinancialCalculationMode();
         boolean annuityExecution = modelsNiit && !boundedNiit;
         boolean annuityOpeningCash = annuityExecution && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
         var benefitPrimaryBirth = plan.getHousehold().getPrimaryPerson().getBirthDate();
@@ -1581,7 +1576,7 @@ public class ProjectionEngine {
                             priorOwnerIraRmdEvents,
                             annualReturn,
                             evaluationContext.inflationPath().isPresent() ? generalExpenseMultiplier : null,
-                            evaluationContext.expensePath().orElse(null), conditionalBenefits, financialMode,
+                            evaluationContext.expensePath().orElse(null), conditionalBenefits, pricing,
                             spousalIra, membership, openingPayment, rothSuccession, null, 0);
             } catch (RuntimeException exception) {
                 if (arkansasValidation != null && exception instanceof com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException) {
@@ -1704,7 +1699,7 @@ public class ProjectionEngine {
             BigDecimal generalExpenseMultiplier,
             ProjectionExpensePath expensePath,
             com.daviddunn.retirementplanner.domain.benefit.AnnualBenefitEvaluation conditionalBenefits,
-            com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode financialMode,
+            RunPricing pricing,
             SpousalIraRmdPolicy spousalIra,
             SpousalIraRmdMembership membership,
             OpeningEmployerPayment openingPayment,
@@ -1712,6 +1707,7 @@ public class ProjectionEngine {
             MedicarePremiumCalculation authoritativeMedicarePremium,
             int medicareRecalculations) {
 
+        var financialMode = pricing.receiptMode();
         BigDecimal beginningAssets =
                 projectedPortfolio.getTotalBalance();
         var investableAtOpening = openingPayment == null ? projectedPortfolio : openingPayment.allocation().getPortfolio();
@@ -1728,7 +1724,7 @@ public class ProjectionEngine {
                 governmentRuleProjectionService.project(
                         governmentRules,
                         assumptions,
-                        calendarYear, taxFundingCalculator.stateLocalTaxPolicy());
+                        calendarYear, pricing.funding().stateLocalTaxPolicy());
 
         BigDecimal investmentGrowth =
                 calculateInvestmentGrowth(
@@ -2036,7 +2032,7 @@ public class ProjectionEngine {
                 if (arkansasValidation != null) {
                     arkansasTarget = targetTaxableIncome;
                 } else {
-                    rothConversion = rothConversionBracketFillCalculator
+                    rothConversion = pricing.bracketFill()
                                 .calculateConversion(
                                         household,
                                         projectionDate,
@@ -2089,7 +2085,7 @@ public class ProjectionEngine {
                             arkansasTarget == null
                                     ? ArkansasRecipientDiagnostic.RothPath.FIXED_OR_NONE : ArkansasRecipientDiagnostic.RothPath.TARGETED)
                     : null) {
-                arkansas = arkansasValidation.execute(plan, taxContext, opening, deathView, projectionFilingStatus,
+                arkansas = arkansasValidation.execute(plan, pricing.funding(), taxContext, opening, deathView, projectionFilingStatus,
                         projectedGovernmentRules, socialSecurityResult, totalWithdrawalBreakdown,
                         rmdDistributedBeforeProjection, sources, new com.daviddunn.retirementplanner.domain.tax.ArkansasAnnualFunding.Cash(
                                 guaranteedIncome, projectedPeriodRmdResult.getTotalRmd(), spendingWithdrawal, annualExpenses, premium),
@@ -2129,7 +2125,7 @@ public class ProjectionEngine {
             pensionResult.ifPresent(result -> supplementalIncomeSources.addAll(result.sources()));
             supplementalIncomeSources.addAll(conditionalSources);
 
-            var settlement = annualStateTaxPolicy.settle(new AnnualStateTaxPolicy.Inputs(
+            var settlement = pricing.settlement().settle(new AnnualStateTaxPolicy.Inputs(
                     household, projectionDate, assumptions,
                     getProjectionFilingStatus(assumptions, projectionDate, deathView), projectedGovernmentRules,
                     portfolioAfterConversion, totalWithdrawalBreakdown, withdrawalStrategy, rothConversion,
@@ -2198,7 +2194,7 @@ public class ProjectionEngine {
                     generalExpenseMultiplier,
                     expensePath,
                     conditionalBenefits,
-                    financialMode,
+                    pricing,
                     spousalIra,
                     membership,
                     openingPayment,
@@ -2232,14 +2228,14 @@ public class ProjectionEngine {
                             taxFundingResult.getTotalIncomeTax());
 
             ProjectedPortfolio portfolioAfterTaxWithdrawal;
-            if (taxFundingCalculator.usesBoundedNiit() || rothSuccession != null || survivorIraPeriod && spousalIra.ordinaryEnabled) {
+            if (pricing.funding().usesBoundedNiit() || rothSuccession != null || survivorIraPeriod && spousalIra.ordinaryEnabled) {
                 var actual = withdrawalAllocator.allocateTaxFundingWithdrawal(
                         rothConversionResult.getPortfolio(), taxFundingWithdrawal, withdrawalStrategy);
                 var expected = taxFundingResult.getIncomeSources().stream()
                         .filter(source -> source.purpose() == TAX_FUNDING).toList();
                 var executed = actual.getWithdrawalBreakdown().getIncomeSources();
                 reconcileTaxFundingDebits(calendarYear, expected, executed);
-                if (taxFundingCalculator.usesBoundedNiit()) {
+                if (pricing.funding().usesBoundedNiit()) {
                     for (int i = 0; i < expected.size(); i++) {
                         var priced = expected.get(i);
                         var debit = attributeWithdrawal.apply(executed.get(i));
@@ -2320,7 +2316,7 @@ public class ProjectionEngine {
 
         List<IncomeSourceAttribution> annualSources = basicFunding != null ? basicFunding.income().getIncomeSources()
                 : arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources();
-        if (taxFundingCalculator.usesBoundedNiit()) {
+        if (pricing.funding().usesBoundedNiit()) {
             boolean brokerage = investableAtOpening.getAccountBalances().stream().anyMatch(position ->
                     position.getAccount().getType() == AccountType.BROKERAGE && position.getBalance().signum() > 0);
             boolean cashGrowth = investableAtOpening.getAccountBalances().stream().anyMatch(position ->

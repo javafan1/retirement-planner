@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.HouseholdSocialSecurityResult;
 import com.daviddunn.retirementplanner.domain.model.Household;
+import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.DeathScenarioAssumptions;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedPortfolio;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedWithdrawalAllocator;
@@ -52,43 +53,68 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator(ProductionStateTaxService stateTaxService) {
-        this(stateTaxService, false, StateLocalTaxPolicy.ENABLED, null, null, null);
+        this(stateTaxService, false, StateLocalTaxPolicy.ENABLED, new NiitPricing(null, null, null, true));
     }
 
-    private final boolean canonicalTrialReceipts;
+    // Only unbound legacy calculators infer policy from standalone annual inputs.
+    // Legacy provenance still controls receipts after the pricing choice is bound.
+    private record NiitPricing(NiitCalculationMode mode, FrozenNiitRules rules,
+            BoundedNiitAuthority bounded, boolean legacy) { }
 
+    private final boolean canonicalTrialReceipts;
     private final StateLocalTaxPolicy stateLocalTaxPolicy;
-    private final NiitCalculationMode explicitNiitMode;
-    private final FrozenNiitRules frozenNiitRules;
-    private final BoundedNiitAuthority boundedNiit;
+    private final NiitPricing niit;
+
+    public TaxFundingCalculator forProjection(RetirementPlan plan) {
+        Objects.requireNonNull(plan, "Retirement plan is required.");
+        if (!niit.legacy()) return this;
+        var mode = FinancialCalculationPolicy.modelsNiit(plan) ? NiitCalculationMode.ON : NiitCalculationMode.OFF;
+        return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
+                new NiitPricing(mode, niit.rules(), null, true));
+    }
+
+    /** The controlled funding path shares the run's immutable federal calculator. */
+    public FederalTaxCalculator federalPricing() {
+        return federalTaxCalculator;
+    }
+
+    public boolean modelsNiit() {
+        if (niit.mode() == null) throw new IllegalStateException("Bind legacy pricing to a projection first.");
+        return niit.mode() == NiitCalculationMode.ON;
+    }
 
     public boolean usesBoundedNiit() {
-        return boundedNiit != null;
+        return niit.bounded() != null;
     }
 
     public TaxFundingCalculator forBoundedFederalNiit(FrozenNiitRules rules, BoundedNiitAuthority authority) {
         return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED,
-                NiitCalculationMode.ON, Objects.requireNonNull(rules), Objects.requireNonNull(authority));
+                new NiitPricing(NiitCalculationMode.ON, Objects.requireNonNull(rules),
+                        Objects.requireNonNull(authority), false));
     }
 
     public Optional<NiitCalculationMode> explicitNiitMode() {
-        return Optional.ofNullable(explicitNiitMode);
+        return niit.legacy() ? Optional.empty() : Optional.of(niit.mode());
     }
 
-    /** Detached trial and final prices both use this immutable federal choice. */
     public TaxFundingCalculator withNiitMode(NiitCalculationMode mode) {
+        Objects.requireNonNull(mode);
+        if (mode == NiitCalculationMode.OFF && niit.rules() != null) {
+            throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
+        }
         return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
-                Objects.requireNonNull(mode), null, null);
+                new NiitPricing(mode, niit.rules(), niit.bounded(), false));
     }
 
     public TaxFundingCalculator withFrozenLegacyNiitRules(FrozenNiitRules rules) {
+        if (!niit.legacy()) throw new IllegalArgumentException("Legacy rules require legacy pricing.");
         return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
-                null, Objects.requireNonNull(rules), null);
+                new NiitPricing(niit.mode(), Objects.requireNonNull(rules), null, true));
     }
 
     public TaxFundingCalculator withFrozenNiitRules(FrozenNiitRules rules) {
         return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy,
-                NiitCalculationMode.ON, Objects.requireNonNull(rules), null);
+                new NiitPricing(NiitCalculationMode.ON, Objects.requireNonNull(rules), niit.bounded(), false));
     }
 
     public StateLocalTaxPolicy stateLocalTaxPolicy() {
@@ -96,27 +122,24 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator withCanonicalTrialReceipts() {
-        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy, explicitNiitMode, frozenNiitRules, boundedNiit);
+        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy, niit);
     }
 
     public TaxFundingCalculator withoutStateLocalTax() {
-        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED, explicitNiitMode, frozenNiitRules, boundedNiit);
+        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED, niit);
     }
 
     private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts,
-            StateLocalTaxPolicy stateLocalTaxPolicy, NiitCalculationMode explicitNiitMode, FrozenNiitRules frozenNiitRules,
-            BoundedNiitAuthority boundedNiit) {
-        this.frozenNiitRules = frozenNiitRules;
-        this.boundedNiit = boundedNiit;
+            StateLocalTaxPolicy stateLocalTaxPolicy, NiitPricing niit) {
+        this.niit = niit;
         this.canonicalTrialReceipts = canonicalTrialReceipts;
         this.stateLocalTaxPolicy = stateLocalTaxPolicy;
-        this.explicitNiitMode = explicitNiitMode;
 
         this.taxIncomeCalculator =
                 new TaxIncomeCalculator();
 
         this.federalTaxCalculator =
-                new FederalTaxCalculator(explicitNiitMode, frozenNiitRules, boundedNiit);
+                new FederalTaxCalculator(niit.mode(), niit.rules(), niit.bounded());
 
         this.stateTaxService =
                 Objects.requireNonNull(stateTaxService);
