@@ -76,6 +76,43 @@ class ProjectionPdfExportTest {
         });
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "I02-MI-scheduledBen", "I01-MI-coupleSpouseDiesFullSchedBen",
+            "L01-MI-couplePrimaryDiesFullSchedOwner", "L03-MI-couplePrimaryDiesCondLife",
+            "L01-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
+            "L03-MI-successSpouseDiesRmdPostReserveBen-ROTH_IRA-SPOUSE"})
+    void restoredSuccessionUsesBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, id);
+        controller.newPlan(plan);
+        if (plan.getIndependentTaxPolicy() != null) {
+            assertNull(controller.getCurrentProjection());
+            runIndependentNiit(controller);
+        } else assertNotNull(controller.getCurrentProjection());
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        var file = folder.resolve("succession.json");
+        controller.saveAs(file);
+        controller.newPlan();
+        controller.open(file);
+        awaitProjectionRestoration(controller);
+        ProjectionChartViewTest.fx(() -> {
+            var results = new ResultsSummaryView(controller);
+            results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
+            String pdf = runResultsPdf(results, folder, true);
+            assertEquals(pdf, runResultsPdf(results, folder, false));
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            if (accepted.independentTaxPolicy()) {
+                assertTrue(pdf.contains(accepted.id().toString()));
+                assertTrue(pdf.contains(id.startsWith("I02") ? "NIIT: CALCULATED" : "NIIT: Not Modeled"));
+            }
+            var expected = id.contains("Full") ? "78,360" : id.contains("scheduled") ? "40,000"
+                    : id.contains("Life") ? "10,000" : id.contains("Young") ? "580,000" : "565,391";
+            assertTrue(pdf.contains(expected), () -> expected + " missing from " + id);
+        });
+    }
+
     @Test void stagedBasicRefusalAndCanceledWorkPreserveResultsViewAndSavePdf(
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         var store = new com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisResultStore(

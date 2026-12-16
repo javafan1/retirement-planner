@@ -847,6 +847,11 @@ public class ProjectionEngine {
         boolean employer = employerProfile == FrozenEmployerProfile.PRETAX;
         boolean designatedRoth = employerProfile == FrozenEmployerProfile.DESIGNATED_ROTH;
         boolean boundedNiit = taxFundingCalculator.usesBoundedNiit();
+        var independent = plan.getIndependentTaxPolicy();
+        if (independent != null && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                && taxFundingCalculator.explicitNiitMode().orElse(null) != independent.options().niitMode()) {
+            throw new IllegalArgumentException("Independent succession requires matching explicit NIIT pricing.");
+        }
         if (designatedRoth) {
             FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
         } else if (sepSimple || employer) {
@@ -876,6 +881,14 @@ public class ProjectionEngine {
                     throw new SpousalIraRmdUnavailable(decision.year(),
                             SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, invalid.getMessage());
                 }
+            }
+            // V4 already retains each applicable divisor. For newly admitted beneficiary
+            // requests bind the reviewed table by digest too, never an unchecked installation.
+            if (independent != null && beneficiaryRules == null
+                    && decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
+                    && (independent.options().niitMode() == NiitCalculationMode.ON
+                            || !plan.getConditionalBenefits().isEmpty())) {
+                beneficiaryRules = com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled();
             }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
                     decision.election(), decision.deathYearMinimumPolicy(), mixedIras || roth != null, originalRolloverFamily,

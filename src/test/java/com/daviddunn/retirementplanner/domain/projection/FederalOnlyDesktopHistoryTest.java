@@ -22,7 +22,7 @@ class FederalOnlyDesktopHistoryTest {
     void acceptsOnlyReplayableFederalOnlyGraph(StateTaxJurisdiction state, @TempDir Path directory) throws Exception {
         var settings = new JsonApplicationSettingsRepository(directory.resolve("settings.json"));
         assertTrue(settings.load().isStateLocalIncomeTaxesEnabled());
-        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller(new JsonRetirementPlanRepository(), settings);
+        var controller = new ApplicationController(new JsonRetirementPlanRepository(), settings);
         setTaxes(controller, false);
         assertFalse(new JsonApplicationSettingsRepository(directory.resolve("settings.json")).load().isStateLocalIncomeTaxesEnabled());
         var plan = SpousalIraDeathYearExecutionTest.opening(true, true, 2040, "202000", "246000");
@@ -51,6 +51,12 @@ class FederalOnlyDesktopHistoryTest {
         assertTrue(accepted.restoreProjection().getYears().getFirst().stateLocalTaxesDisabled());
         if (state == StateTaxJurisdiction.FL) {
             controller.invalidateProjection();
+            // The fresh Basic request is an estimator. Open the original detailed role
+            // explicitly so the two different historical tax authorities are exercised.
+            assertTrue(controller.selectsFreshBasicEstimate());
+            assertSame(projection, controller.getCurrentProjection());
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            LegacyDetailedStateHistoryFixture.produceAndOpen(controller, directory);
             assertNotNull(controller.getCurrentProjection());
             var enabled = controller.getAcceptedProjectionSnapshot();
             assertFalse(enabled.federalOnly());

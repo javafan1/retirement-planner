@@ -25,11 +25,17 @@ class CombinedSpousalExecutionTest {
     void combinedRefusalPreservesLastSuccessForPaidOpeningAndMissingPlanTerms() {
         var plan = fixture(true, true, true);
         var employer = plan.getAccountPortfolio().getAccounts().getFirst();
-        var controller = new ApplicationController() {
-            @Override public boolean selectsFreshBasicEstimate() { return false; }
-        };
-        controller.newPlan(plan);
-        controller.getCurrentProjection();
+        // Explicit Basic with state enabled selects the estimator. Exercise the actual
+        // pre-mode detailed route and independently protect the original Basic history.
+        var controller = new ApplicationController();
+        controller.newPlan(new com.daviddunn.retirementplanner.domain.model.RetirementPlan(
+                plan.getHousehold(), plan.getAccountPortfolio(), plan.getPlanningAssumptions(),
+                plan.getRothConversionRequest(), plan.getNonInvestableAssets()));
+        assertNotNull(controller.getCurrentProjection());
+        var owner = controller.getAnalysisSessionId();
+        var detailed = LegacyDetailedStateHistoryFixture.capture(plan, owner);
+        assertEquals(13, detailed.annual().schemaVersion());
+        assertEquals(detailed.annual().schemaVersion(), controller.getAcceptedProjectionSnapshot().annual().schemaVersion());
         var id = controller.getAcceptedProjectionSnapshot().id();
         var opening = employer.getOpeningRmdAccountData();
         employer.setOpeningRmdAccountData(new OpeningRmdAccountData(2040, new BigDecimal("404000"),
@@ -37,12 +43,16 @@ class CombinedSpousalExecutionTest {
         controller.invalidateProjection();
         var paid = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
         assertTrue(paid.getMessage().contains("unpaid opening-at-death"));
+        assertEquals(paid.getMessage(), assertThrows(SpousalIraRmdUnavailable.class,
+                () -> LegacyDetailedStateHistoryFixture.capture(plan, owner)).getMessage());
         assertEquals(id, controller.getAcceptedProjectionSnapshot().id());
         employer.setOpeningRmdAccountData(opening);
         employer.setRetirementParticipantFacts(RetirementParticipantFacts.UNKNOWN);
         controller.invalidateProjection();
         var terms = assertThrows(SpousalIraRmdUnavailable.class, controller::getCurrentProjection);
         assertTrue(terms.getMessage().contains("401(k)"));
+        assertEquals(terms.getMessage(), assertThrows(SpousalIraRmdUnavailable.class,
+                () -> LegacyDetailedStateHistoryFixture.capture(plan, owner)).getMessage());
         assertEquals(id, controller.getAcceptedProjectionSnapshot().id());
     }
 

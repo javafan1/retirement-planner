@@ -78,6 +78,12 @@ public final class IndependentTaxProjection {
             return;
         }
 
+        // The federal worker validates the actual election, chronology and source authority.
+        if (options.stateMode() == StateIncomeTaxMode.OFF && plan.getIndependentTaxPolicy() != null
+                && options.equals(plan.getIndependentTaxPolicy().options())
+                && (options.niitMode() == NiitCalculationMode.ON || !plan.getConditionalBenefits().isEmpty())
+                && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
+
         // Preserve unverified legacy bridges, including the non-equivalence of independent T02 and V9.
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)

@@ -1,12 +1,18 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
-import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 
 /** Integration gates for the original Traditional IRA federal revision. */
 public final class FederalRetirementIntegration {
@@ -29,8 +35,67 @@ public final class FederalRetirementIntegration {
 
     static void requireFederalOnlySuccession(RetirementPlan plan, FederalRetirementDecision decision) {
         decision.requireSupported();
-        requireBasicMode(plan, decision);
+        var independent = plan.getIndependentTaxPolicy();
+        if (independent == null) {
+            // A legacy modeled-NIIT request must use its selected frozen authority.
+            if (FinancialCalculationPolicy.modelsNiit(plan)) throw unavailableProfile(decision);
+        } else if (independent.options().stateMode() != StateIncomeTaxMode.OFF
+                || independent.options().niitMode() == NiitCalculationMode.ON
+                        && !supportsStrictIraSuccession(plan)) {
+            throw unavailableProfile(decision);
+        }
         requireFederalSuccessionSources(plan, decision);
+    }
+
+    // Independent V4 can replay the ordinary IRA graph. It cannot stamp successor access
+    // or carry bounded exclusions. Keep the old profile diagnostic outside that boundary.
+    private static boolean supportsStrictIraSuccession(RetirementPlan plan) {
+        if (!ordinaryIraSources(plan) || ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
+                || !supportedSchedule(plan) || plan.getConditionalBenefits().stream().anyMatch(b -> !b.excludesLifePrincipal())) {
+            return false;
+        }
+        try {
+            NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
+            return true;
+        } catch (NiitUnsupportedInputException outsideStrictScope) {
+            return false;
+        }
+    }
+
+    static boolean ordinaryIraSources(RetirementPlan plan) {
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        var assumptions = plan.getPlanningAssumptions();
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                assumptions.getDeathScenarioAssumptions(), java.util.Optional.empty());
+        int last = SpousalIraRmdPolicy.finalRequestYear(plan);
+        return plan.getHousehold().hasSpouse()
+                && accounts.stream().anyMatch(account -> account.getType() == AccountType.TRADITIONAL_IRA
+                        && SpousalInheritanceAdmission.hasFinancialExposure(account)
+                        && deaths.deathDate(account.getOwnership()).filter(date -> date.getYear() < last).isPresent())
+                && accounts.stream().allMatch(account -> switch (account.getType()) {
+                    case TRADITIONAL_IRA, ROTH_IRA, CHECKING, BROKERAGE -> true;
+                    default -> false;
+                });
+    }
+
+    private static boolean supportedSchedule(RetirementPlan plan) {
+        var request = plan.getRothConversionRequest();
+        return request == null || !request.isEnabled() || RothConversionRequest.usesVersionedExecution(request);
+    }
+
+    private static boolean supportsConditionalSources(RetirementPlan plan) {
+        if (plan.getIndependentTaxPolicy() != null && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)) return false;
+        boolean modeled = plan.getIndependentTaxPolicy() == null ? FinancialCalculationPolicy.modelsNiit(plan)
+                : plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON;
+        // The only modeled-NIIT interaction here is qualified principal on the strict IRA path.
+        if (modeled && plan.getAccountPortfolio().getAccounts().stream().anyMatch(a -> a.getType() == AccountType.BROKERAGE)) {
+            return false;
+        }
+        return plan.getConditionalBenefits().stream().allMatch(benefit -> benefit.excludesLifePrincipal()
+                || !modeled && benefit.annuityTerms() == null && switch (benefit.trigger().type()) {
+                    case DEATH, FIXED_DATE -> true;
+                    default -> false;
+                });
     }
 
     static void requireFrozenAdvancedIraSuccession(RetirementPlan plan, FederalRetirementDecision decision,
@@ -130,12 +195,13 @@ public final class FederalRetirementIntegration {
 
     static void requireFederalSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
         var request = plan.getRothConversionRequest();
-        if (!plan.getConditionalBenefits().isEmpty()) {
+        boolean scheduled = supportedSchedule(plan);
+        if (!plan.getConditionalBenefits().isEmpty()
+                && (!scheduled || !ordinaryIraSources(plan) || !supportsConditionalSources(plan))) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
                     "Federal-only survivor succession does not support conditional benefits.");
         }
-        if (request != null && request.isEnabled()
-                && !com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) {
+        if (!scheduled) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED,
                     "Roth conversions are enabled, but the applied configuration does not contain a supported version-1 schedule. "
                             + "Open Roth Conversions and either disable conversions and click Apply, "
@@ -150,18 +216,16 @@ public final class FederalRetirementIntegration {
     }
 
     private static void requireBasicSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
-        requireBasicMode(plan, decision);
+        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC) throw unavailableProfile(decision);
         if (!supportsTaxSources(plan)) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
                     "This integration profile requires the ordinary tax source path without a Roth conversion or conditional benefit.");
         }
     }
 
-    private static void requireBasicMode(RetirementPlan plan, FederalRetirementDecision decision) {
-        if (FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC) {
-            throw new SpousalIraRmdUnavailable(decision.year(), Reason.MODE_INTEGRATION_UNAVAILABLE,
-                    "Federal Traditional IRA succession is supported, but the selected calculation mode is unavailable.");
-        }
+    private static SpousalIraRmdUnavailable unavailableProfile(FederalRetirementDecision decision) {
+        return new SpousalIraRmdUnavailable(decision.year(), Reason.MODE_INTEGRATION_UNAVAILABLE,
+                "Federal Traditional IRA succession is supported, but the selected calculation mode is unavailable.");
     }
 
     public static boolean supportsTaxSources(RetirementPlan plan) {

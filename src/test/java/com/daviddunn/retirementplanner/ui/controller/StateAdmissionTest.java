@@ -87,7 +87,7 @@ class StateAdmissionTest {
                     estimator(id, y);
                 }
             }
-            verifyHistory(session.controller, snapshot);
+            verifyHistory(directory, session.controller, snapshot);
             if (change.group().startsWith("B")) {
                 var control = id.substring(0, 3) + "-MI-single";
                 var reference = session.observe(control, fixtures.create(control));
@@ -98,18 +98,22 @@ class StateAdmissionTest {
         }
     }
 
-    private void verifyHistory(ApplicationController controller, CompleteProjectionSnapshot original) throws Exception {
+    static void verifyHistory(Path directory, ApplicationController controller, CompleteProjectionSnapshot original) throws Exception {
         controller.saveAs(directory.resolve("original.json"));
-        controller.saveCurrentAsBaseline("B2-D original");
+        controller.saveCurrentAsBaseline("Original");
         var accounts = controller.getCurrentPlan().getAccountPortfolio().getAccounts();
         accounts.getLast().deposit(n("100"));
         controller.markModified();
         controller.invalidateProjection();
-        var work = original.independentTaxPolicy()
-                ? controller.beginIndependentTaxProjection() : controller.beginBasicProjection();
-        work.completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
-        assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED,
-                controller.finishControlledArkansasProjection(work));
+        if (original.independentTaxPolicy() || original.basicEstimated()) {
+            var work = original.independentTaxPolicy()
+                    ? controller.beginIndependentTaxProjection() : controller.beginBasicProjection();
+            work.completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+            assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED,
+                    controller.finishControlledArkansasProjection(work));
+        } else {
+            assertNotNull(controller.getCurrentProjection());
+        }
         var edited = controller.getAcceptedProjectionSnapshot();
         assertNotEquals(original.inputDigest(), edited.inputDigest());
         controller.save();
@@ -141,7 +145,7 @@ class StateAdmissionTest {
         assertEquals(expected.inputsDocument(), actual.inputsDocument());
         assertEquals(expected.annual(), actual.annual());
         assertEquals(CompatibilityLedger.capture(expected), CompatibilityLedger.capture(actual));
-        assertEquals(2, actual.restoreProjection().getYears().size());
+        assertEquals(expected.annual().years().size(), actual.restoreProjection().getYears().size());
     }
 
     @ParameterizedTest

@@ -132,6 +132,16 @@ final class SpousalIraRmdPolicy {
         return account.getType() == sourceType && !deaths.isAlive(account.getOwnership(), lastYear);
     }
 
+    private static boolean originalRothRequest(RetirementPlan plan, SpousalInheritanceAssumption.Treatment election) {
+        return plan.getIndependentTaxPolicy() == null && plan.getConditionalBenefits().isEmpty()
+                && (plan.getRothConversionRequest() == null || !plan.getRothConversionRequest().isEnabled())
+                && plan.getAccountPortfolio().getAccounts().stream().allMatch(account -> switch (account.getType()) {
+                    case ROTH_IRA, CHECKING, TRADITIONAL_IRA -> true;
+                    default -> false;
+                })
+                && requestFailure(plan, AccountType.ROTH_IRA, election, true) == SpousalInheritanceAdmission.Prerequisite.NONE;
+    }
+
     private boolean includesEmployer(AccountType type) {
         return type == AccountType.TRADITIONAL_401K || contractProfile && type == AccountType.TRADITIONAL_403B
                 || federal && type == AccountType.TRADITIONAL_GOVERNMENTAL_457B;
@@ -256,6 +266,7 @@ final class SpousalIraRmdPolicy {
         var election = beneficiaryTreatment ? SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
                 : SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER;
         boolean requested = federal ? simplifiedEmployer && (employerRollovers || beneficiary401k)
+                || appliedRothSuccession && originalRothRequest(plan, election)
                 || appliedRothSuccession && java.util.stream.Stream.of(AccountType.values())
                         .filter(AccountType::isRothEmployerPlan)
                         .anyMatch(type -> requestFailure(plan, type, election, true) == SpousalInheritanceAdmission.Prerequisite.NONE)

@@ -12,45 +12,65 @@ import java.util.*;
 import static com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.digest;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Invert only the named success transitions to reproduce all three certified B2-C streams. */
+/** Reverse named differences only. The B2-D register remains independent of B2-E. */
 final class ApprovedAdmissions {
     private static final ObjectMapper JSON = new ObjectMapper();
-    static final Map<String, Transition> REGISTER = read();
+    static final Map<String, Transition> REGISTER = read(false);
+    static final Map<String, Transition> FEDERAL = read(true);
+    static final String ACCESS = "I02-MI-couplePrimaryDiesYoung";
+    static final Set<String> SHORTAGES = inventory("B10", 24);
+    private static final String SHORTAGE = "Optional[FundingFailure[calendarYear=2035, projectionYearIndex=1, "
+            + "primaryAge=Optional[75], spouseAge=Optional[75], stage=WITHDRAWAL_ALLOCATION, owner=Optional.empty, "
+            + "requiredAmount=30000.00, availableAmount=0.00, shortfallAmount=30000.00]]";
 
     record Transition(String group, String fingerprint, String diagnostic, String exception,
-                      String stage, String classification, String entry, String authority, String schema) { }
+                      String stage, String classification, String entry, String authority, String schema,
+                      Map<String, String> evidence) { }
 
-    private static Map<String, Transition> read() {
+    private static Set<String> inventory(String group, int column) {
+        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-C-FINANCIAL-RESTRICTION-INVENTORY.csv"))) {
+            return Set.of(lines.skip(1).map(TaxCompatibilityTest::columns)
+                    .filter(row -> group.equals(row.getFirst())).findFirst().orElseThrow().get(column).split(" "));
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
+
+    private static Map<String, Transition> read(boolean federal) {
         var result = new LinkedHashMap<String, Transition>();
-        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-D-APPROVED-ADMISSION-TRANSITIONS.csv"))) {
+        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-" + (federal ? "E" : "D") + "-APPROVED-ADMISSION-TRANSITIONS.csv"))) {
             lines.skip(1).map(TaxCompatibilityTest::columns).forEach(r -> {
-                assertEquals(16, r.size());
-                assertEquals("CALCULATED", r.get(9));
+                assertEquals(federal ? 22 : 16, r.size());
+                assertEquals(ACCESS.equals(r.get(1)) ? "EXPECTED_REFUSAL" : "CALCULATED", r.get(9));
                 assertNull(result.put(r.get(1), new Transition(r.get(0), r.get(2), r.get(3), r.get(4),
-                        r.get(5), r.get(6), r.get(10), r.get(11), r.get(12))));
+                        r.get(5), r.get(6), r.get(10), r.get(11), r.get(12),
+                        federal ? Map.of("inputDigest", r.get(17), "stamp", r.get(18), "evidence", r.get(19),
+                                "ledgerDigest", r.get(20), "replay", r.get(21)) : Map.of())));
             });
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         }
         // The B2-C investigation, not the set of rows that happened to succeed, defines the population.
         var authorized = new HashMap<String, String>();
-        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-C-FINANCIAL-RESTRICTION-INVENTORY.csv"))) {
-            lines.skip(1).map(TaxCompatibilityTest::columns)
-                    .filter(r -> Set.of("B01", "B02", "C26", "C27", "C02").contains(r.getFirst()))
-                    .forEach(r -> {
-                        for (var id : r.get(22).split(" ")) assertNull(authorized.put(id, r.getFirst()));
-                    });
-        } catch (IOException error) {
-            throw new UncheckedIOException(error);
+        for (var group : federal ? Set.of("B03", "B10", "C01") : Set.of("B01", "B02", "C26", "C27", "C02")) {
+            for (var id : inventory(group, 22)) assertNull(authorized.put(id, group));
         }
-        assertEquals(46, result.size());
+        assertEquals(federal ? 41 : 46, result.size());
         assertEquals(authorized.keySet(), result.keySet());
         result.forEach((id, transition) -> assertEquals(authorized.get(id), transition.group(), id));
         return Collections.unmodifiableMap(result);
     }
 
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
-        var change = REGISTER.get(id);
+        if (SHORTAGES.contains(id)) {
+            assertEquals(row.get("Scenario ID"), id);
+            assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"));
+            assertEquals("EXPECTED_REFUSAL", result.get("outcome"));
+            assertEquals(SHORTAGE, result.get("funding"), id);
+            result.put("registerClassification", row.get("Restriction classification"));
+            return true;
+        }
+        var change = REGISTER.getOrDefault(id, FEDERAL.get(id));
         if (change == null) return false;
         assertEquals(row.get("Scenario ID"), id);
         assertEquals(row.get("Frozen probe SHA256"), change.fingerprint(), id);
@@ -58,21 +78,32 @@ final class ApprovedAdmissions {
         assertEquals(row.get("Refusal message"), change.diagnostic(), id);
         assertEquals(row.get("Notes"), change.exception() + " / " + change.stage(), id);
         assertEquals(row.get("Restriction classification"), change.classification(), id);
+        if (ACCESS.equals(id)) return false;
         assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
         assertEquals(change.entry(), result.get("entry"), id);
         assertEquals(change.authority(), "V" + result.get("authority"), id);
         assertEquals(change.schema(), result.get("schema").toString(), id);
+        change.evidence().forEach((key, value) -> assertEquals(value, result.get(key), id + " " + key));
         result.put("registerClassification", "APPROVED_" + change.group());
         return true;
     }
 
-    static String originalDigest(String stream) throws IOException {
+    static String originalDigest(String stream, boolean includeState) throws IOException {
+        var changes = new LinkedHashMap<>(FEDERAL);
+        changes.remove(ACCESS);
+        assertEquals(8, SHORTAGES.size());
+        for (var id : SHORTAGES) {
+            assertNull(changes.put(id, new Transition("B10", "",
+                    "Spousal IRA RMD treatment unavailable (2035). The original Traditional IRA succession prerequisites are not satisfied.",
+                    "SpousalIraRmdUnavailable", "controller projection", "TEMPORARY_RESTORATION_BLOCKER", "federal", "", "", Map.of())));
+        }
+        if (includeState) REGISTER.forEach((id, value) -> assertNull(changes.put(id, value)));
         var seen = new HashSet<String>();
         var original = new StringBuilder();
         for (String line : Files.readAllLines(Path.of("target", "tax-" + stream + ".jsonl"))) {
             var row = (ObjectNode) JSON.readTree(line);
             String id = row.required("id").asText();
-            var old = REGISTER.get(id);
+            var old = changes.get(id);
             if (old == null) {
                 original.append(line).append('\n');
                 continue;
@@ -90,7 +121,29 @@ final class ApprovedAdmissions {
                         .putNull("authority").putNull("annualSchema");
                 case "capability" -> {
                     row.remove("observedNiit");
-                    row.put("comparison", "WORKER_RESTRICTION").put("stage", old.stage())
+                    if (!REGISTER.containsKey(id)) {
+                        assertFalse(row.required("alias").asBoolean());
+                        var federal = (ObjectNode) row.required("federal");
+                        String reason = switch (old.group()) {
+                            case "B03" -> "MODE_INTEGRATION_UNAVAILABLE";
+                            case "C01" -> "TAX_SOURCE_ATTRIBUTION_UNSUPPORTED";
+                            case "B10" -> "UNSUPPORTED_POLICY_OR_ACCOUNT";
+                            default -> throw new AssertionError(id);
+                        };
+                        if (old.group().equals("B10")) {
+                            federal.put("profile", "ORDINARY");
+                            ((ObjectNode) federal.required("retirement")).put("status", "FEDERAL_COMPOSITION_UNSUPPORTED")
+                                    .putNull("election").put("deathYearMinimumPolicy", false).put("refusal", reason)
+                                    .put("detail", "The original Traditional IRA succession prerequisites are not satisfied.");
+                            row.put("requiredEvidence", "ORDINARY_ANNUAL")
+                                    .put("niit", id.startsWith("L03") ? "STRICT" : "LEGACY_OMITTED");
+                        }
+                        federal.put("restriction", reason).put("detail", old.diagnostic());
+                        row.remove("observedProfile");
+                        row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
+                                .put("detail", old.diagnostic());
+                    }
+                    row.put("comparison", REGISTER.containsKey(id) ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");
                 }
@@ -98,7 +151,7 @@ final class ApprovedAdmissions {
             }
             original.append(JSON.writeValueAsString(row)).append('\n');
         }
-        assertEquals(REGISTER.keySet(), seen);
+        assertEquals(changes.keySet(), seen);
         return digest(original.toString());
     }
 }
