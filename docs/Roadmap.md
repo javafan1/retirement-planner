@@ -4,8 +4,8 @@
 
 [B2-E2](../TAX-CONFIG-B2-E2-INDEPENDENT-FEDERAL-RESTORATION.md) is certified for seven additional controlled state OFF / NIIT ON projections. All 1,581 prior successes remain supported, bringing the baseline to 1,588. V10 records strict successor or bounded mixed-account treatment. V4 and V9 retain their own policies. The owner confirmed [native acceptance](../TAX-CONFIG-B2-E2-NATIVE-WINDOWS-ACCEPTANCE.md) passed for fresh legacy controls and independent history.
 
-1. **B2-F** awaits separate approval. Verify source, tests, rules, selector, build, dependencies and scope before reusing the combined bounded evidence. Additional testing depends on uncovered risk or material change. Review legacy and independent routes, financial safeguards and technical restrictions, unsupported combinations, settings persistence, invalidation and historical coexistence.
-2. **B3** remains subject to that review. Preserve financial behavior when integrating independent Tax Configuration controls, persistence and fresh Results execution. Require parity or explicit coexistence for other legacy workers, including estimator and state paths. New financial algorithms require separate approval. Licensing remains deferred.
+1. **[B2-F](../TAX-CONFIG-B2-F-CONSOLIDATED-CERTIFICATION-AND-B3-READINESS.md)** reviewed the unchanged B2-E2 evidence. The route comparison found 32 legacy successes with refused independent counterparts. Four more pairs differ in NIIT coverage. Owner review and a separate checkpoint are pending.
+2. **[B3](../TAX-CONFIG-B2-F-B3-IMPLEMENTATION-SPECIFICATION.md)** has not started. Before removing the financial mode selector, demonstrate preservation of existing calculations for new, edited and reopened plans. The proposed compatibility and historical evidence prerequisite awaits owner approval. The approved phase order remains unchanged. Licensing remains deferred.
 
 ## Earlier restoration checkpoints
 
