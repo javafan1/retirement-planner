@@ -202,15 +202,25 @@ public class ProjectionPdfExporter {
                 }
             }
             writeRetirementSuccessionReceipts(projection, firstYear.stateLocalTaxesDisabled()
-                    && plan.getFinancialCalculationMode()
-                            == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+                    && (!report.independentTaxDisclosure().isEmpty() || plan.getFinancialCalculationMode()
+                            == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED));
             if (!report.independentTaxDisclosure().isEmpty()) {
                 writeSectionHeading("INDEPENDENT TAX POLICY", BLUE);
                 writeKeyValue("Accepted source", report.independentTaxDisclosure(), GRAY);
+                boolean scopeDisplayed = false;
                 for (var year : projection.getYears()) for (var source : year.getIncomeSources()) {
                     if (source.niit().isPresent()) {
+                        var receipt = source.niit().orElseThrow();
+                        var exclusions = receipt.boundedExclusions();
+                        if (exclusions != null) {
+                            if (!scopeDisplayed) writeKeyValue("NIIT modeling", exclusions.disclosure(), GRAY);
+                            scopeDisplayed = true;
+                            writeKeyValue(year.getCalendarYear() + " / Household RMD",
+                                    conditionalMoney(year.getRequiredMinimumDistribution()), GRAY);
+                            writeKeyValue(year.getCalendarYear() + " / NIIT scope", exclusions.annualDisclosure(), GRAY);
+                        }
                         writeKeyValue(year.getCalendarYear() + " / Federal NIIT",
-                                conditionalMoney(source.niit().orElseThrow().tax()), GRAY);
+                                conditionalMoney(receipt.tax()), GRAY);
                     }
                 }
             }

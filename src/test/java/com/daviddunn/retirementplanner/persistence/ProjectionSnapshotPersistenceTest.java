@@ -31,6 +31,47 @@ import static com.daviddunn.retirementplanner.app.baseline.BaselineDetailsTest.s
 
 class ProjectionSnapshotPersistenceTest {
     @ParameterizedTest
+    @ValueSource(strings = {"I02-MI-couplePrimaryDiesYoung", "I02-FL-all18SpouseDiesBen"})
+    void forwardIndependentAuthorityRejectsMismatchedEvidence(String id, @TempDir Path scratch) throws Exception {
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled(),
+                com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled());
+        var run = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+        var snapshot = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(),
+                frozen, run, java.time.Instant.now());
+        var codec = new AnalysisSnapshotCodec();
+        var bytes = codec.encodeProjectionDocument(snapshot).bytes();
+        assertEquals(snapshot, codec.decodeDocument(bytes, CompleteProjectionSnapshot.class));
+        String text;
+        try (var gzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            text = new String(gzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        // Preserve exact decimals. Recompute the outer digest to reach the embedded rule validator.
+        var table = frozen.beneficiaryRules().sha256();
+        var corrupt = frozen.document().replace(table, "0".repeat(64));
+        var changes = new ArrayList<String>();
+        changes.add(text.replace(table, "0".repeat(64))
+                .replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(corrupt)));
+        changes.add(text.replace("INDEPENDENT_STATE_OFF_NIIT_ON_V2", "INDEPENDENT_STATE_OFF_NIIT_ON_V1"));
+        if (snapshot.hasOwnerAccessibleSuccessors()) {
+            changes.add(text.replace(CompleteProjectionSnapshot.OWNER_ACCESSIBLE_SUCCESSOR_STAMP, ""));
+        } else {
+            changes.add(text.replace("\"brokerage\":true", "\"brokerage\":false"));
+            changes.add(text.replace("\"boundedExclusions\"", "\"invalidScope\""));
+        }
+        for (var altered : changes) {
+            assertNotEquals(text, altered);
+            var output = new java.io.ByteArrayOutputStream();
+            try (var gzip = new java.util.zip.GZIPOutputStream(output)) {
+                gzip.write(altered.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+            assertThrows(java.io.IOException.class,
+                    () -> codec.decodeDocument(output.toByteArray(), CompleteProjectionSnapshot.class));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"ordinary", "older", "six-family"})
     void federalRothEmployerRolloverSurvivesSaveOpenAndBothSwaps(String profile) throws Exception {
         boolean sixFamily = profile.equals("six-family");

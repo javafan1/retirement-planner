@@ -7,7 +7,6 @@ import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment;
 import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability.Profile;
-import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,9 +52,10 @@ class FinancialCapabilityResolutionTest {
         assertEquals(Niit.BOUNDED, legacy.niit());
         assertEquals(Boundary.EXECUTION_REQUIRED, legacy.boundary());
         assertEquals(Entry.INDEPENDENT, independent.entry());
-        assertEquals(Niit.STRICT, independent.niit());
-        assertEquals(Profile.ORDINARY, independent.federal().orElseThrow().profile());
-        assertEquals(Reason.MODE_INTEGRATION_UNAVAILABLE, independent.federal().orElseThrow().restriction());
+        assertEquals(Niit.BOUNDED, independent.niit());
+        assertEquals(Profile.BOUNDED_NIIT, independent.federal().orElseThrow().profile());
+        assertEquals(Boundary.EXECUTION_REQUIRED, independent.boundary());
+        assertEquals(legacy.federal(), independent.federal());
     }
 
     @ParameterizedTest

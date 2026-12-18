@@ -264,9 +264,7 @@ class SurvivorIraRothExecutionTest {
     void unsupportedStateAndContextRefuseWithoutReplacingLastSuccess() {
         var plan = fixture(2030, 1968, 1964, "100000", "0", true);
         apply(plan, 2031, 2031, "20000", CONTINUE, true);
-        var controller = new ApplicationController() {
-            @Override public boolean selectsFreshBasicEstimate() { return false; }
-        };
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         controller.newPlan(plan);
         controller.getCurrentProjection();
         var accepted = controller.getAcceptedProjectionSnapshot();
@@ -290,9 +288,7 @@ class SurvivorIraRothExecutionTest {
         var applied = plan.getPlanningAssumptions();
         setDeathScenario(plan, new DeathScenarioAssumptions(DeathScenario.BOTH_SURVIVE, null));
         apply(plan, 2031, 2031, "20000", CONTINUE, false);
-        var controller = new ApplicationController() {
-            @Override public boolean selectsFreshBasicEstimate() { return false; }
-        };
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         controller.newPlan(plan);
         controller.getCurrentProjection();
         plan.setPlanningAssumptions(applied);
@@ -321,9 +317,7 @@ class SurvivorIraRothExecutionTest {
         var plan = fixture(2030, 1968, 1964, "100000", "0", true, true);
         apply(plan, 2031, 2031, "20000", CONTINUE, successor);
         var request = plan.getRothConversionRequest();
-        var controller = new ApplicationController() {
-            @Override public boolean selectsFreshBasicEstimate() { return false; }
-        };
+        var controller = com.daviddunn.retirementplanner.ui.DetailedProjectionTestFixture.controller();
         controller.newPlan(plan);
         controller.getCurrentProjection();
         var accepted = controller.getAcceptedProjectionSnapshot();

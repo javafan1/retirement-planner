@@ -34,6 +34,11 @@ public final class FederalRetirementIntegration {
     }
 
     static void requireFederalOnlySuccession(RetirementPlan plan, FederalRetirementDecision decision) {
+        requireFederalOnlySuccession(plan, decision, false);
+    }
+
+    static void requireFederalOnlySuccession(RetirementPlan plan, FederalRetirementDecision decision,
+            boolean successorAccess) {
         decision.requireSupported();
         var independent = plan.getIndependentTaxPolicy();
         if (independent == null) {
@@ -41,16 +46,15 @@ public final class FederalRetirementIntegration {
             if (FinancialCalculationPolicy.modelsNiit(plan)) throw unavailableProfile(decision);
         } else if (independent.options().stateMode() != StateIncomeTaxMode.OFF
                 || independent.options().niitMode() == NiitCalculationMode.ON
-                        && !supportsStrictIraSuccession(plan)) {
+                        && (!supportsStrictIraSuccession(plan)
+                            || !successorAccess && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan))) {
             throw unavailableProfile(decision);
         }
         requireFederalSuccessionSources(plan, decision);
     }
 
-    // Independent V4 can replay the ordinary IRA graph. It cannot stamp successor access
-    // or carry bounded exclusions. Keep the old profile diagnostic outside that boundary.
-    private static boolean supportsStrictIraSuccession(RetirementPlan plan) {
-        if (!ordinaryIraSources(plan) || ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
+    static boolean supportsStrictIraSuccession(RetirementPlan plan) {
+        if (!ordinaryIraSources(plan)
                 || !supportedSchedule(plan) || plan.getConditionalBenefits().stream().anyMatch(b -> !b.excludesLifePrincipal())) {
             return false;
         }

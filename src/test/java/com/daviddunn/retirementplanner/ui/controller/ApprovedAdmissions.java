@@ -18,6 +18,28 @@ final class ApprovedAdmissions {
     static final Map<String, Transition> REGISTER = read(false);
     static final Map<String, Transition> FEDERAL = read(true);
     static final String ACCESS = "I02-MI-couplePrimaryDiesYoung";
+    static final Map<String, Transition> FORWARD = readForward();
+
+    private static Map<String, Transition> readForward() {
+        var result = new LinkedHashMap<String, Transition>();
+        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-E2-APPROVED-ADMISSION-TRANSITIONS.csv"))) {
+            lines.skip(1).map(TaxCompatibilityTest::columns).forEach(r -> {
+                assertEquals(22, r.size());
+                assertEquals("CALCULATED", r.get(9));
+                assertEquals("V10", r.get(11));
+                assertNull(result.put(r.get(1), new Transition(r.get(0), r.get(2), r.get(3), r.get(4),
+                        r.get(5), r.get(6), r.get(10), r.get(11), r.get(12),
+                        Map.of("inputDigest", r.get(17), "stamp", r.get(18), "evidence", r.get(19),
+                                "ledgerDigest", r.get(20), "replay", r.get(21)))));
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        assertEquals(Set.of(ACCESS, "I02-MI-all18Owner", "I02-MI-all18Ben",
+                "I02-FL-all18Owner", "I02-FL-all18Ben", "I02-FL-all18SpouseDiesOwner",
+                "I02-FL-all18SpouseDiesBen"), result.keySet());
+        return Map.copyOf(result);
+    }
     static final Set<String> SHORTAGES = inventory("B10", 24);
     private static final String SHORTAGE = "Optional[FundingFailure[calendarYear=2035, projectionYearIndex=1, "
             + "primaryAge=Optional[75], spouseAge=Optional[75], stage=WITHDRAWAL_ALLOCATION, owner=Optional.empty, "
@@ -70,7 +92,7 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = REGISTER.getOrDefault(id, FEDERAL.get(id));
+        var change = FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id)));
         if (change == null) return false;
         assertEquals(row.get("Scenario ID"), id);
         assertEquals(row.get("Frozen probe SHA256"), change.fingerprint(), id);
@@ -78,14 +100,18 @@ final class ApprovedAdmissions {
         assertEquals(row.get("Refusal message"), change.diagnostic(), id);
         assertEquals(row.get("Notes"), change.exception() + " / " + change.stage(), id);
         assertEquals(row.get("Restriction classification"), change.classification(), id);
-        if (ACCESS.equals(id)) return false;
+        verifyAccepted(result, id, change);
+        return true;
+    }
+
+    static void verifyAccepted(Map<String, Object> result, String id, Transition change) {
+        assertEquals(change.fingerprint(), result.get("fingerprint"), id);
         assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
         assertEquals(change.entry(), result.get("entry"), id);
         assertEquals(change.authority(), "V" + result.get("authority"), id);
         assertEquals(change.schema(), result.get("schema").toString(), id);
         change.evidence().forEach((key, value) -> assertEquals(value, result.get(key), id + " " + key));
         result.put("registerClassification", "APPROVED_" + change.group());
-        return true;
     }
 
     static String originalDigest(String stream, boolean includeState) throws IOException {
@@ -98,6 +124,15 @@ final class ApprovedAdmissions {
                     "SpousalIraRmdUnavailable", "controller projection", "TEMPORARY_RESTORATION_BLOCKER", "federal", "", "", Map.of())));
         }
         if (includeState) REGISTER.forEach((id, value) -> assertNull(changes.put(id, value)));
+        return reverse(stream, changes);
+    }
+
+    static String certifiedDigest(String stream) throws IOException {
+        return reverse(stream, new LinkedHashMap<>());
+    }
+
+    private static String reverse(String stream, Map<String, Transition> changes) throws IOException {
+        FORWARD.forEach((id, value) -> assertNull(changes.put(id, value)));
         var seen = new HashSet<String>();
         var original = new StringBuilder();
         for (String line : Files.readAllLines(Path.of("target", "tax-" + stream + ".jsonl"))) {
@@ -115,7 +150,8 @@ final class ApprovedAdmissions {
                     row.retain("id", "mode", "resolved", "independent", "preference", "residence",
                             "planDigest", "fingerprint", "entry");
                     row.put("stage", old.stage()).put("result", old.exception()).put("msg", old.diagnostic())
-                            .put("outcome", "EXPECTED_REFUSAL").put("registerClassification", old.classification());
+                            .put("outcome", "EXPECTED_REFUSAL");
+                    if (!old.classification().equals("SUPPLEMENT")) row.put("registerClassification", old.classification());
                 }
                 case "policy" -> row.put("admission", old.classification().equals("INVALID_INPUT") ? "INVALID" : "REFUSED")
                         .putNull("authority").putNull("annualSchema");
@@ -125,11 +161,15 @@ final class ApprovedAdmissions {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
                         String reason = switch (old.group()) {
-                            case "B03" -> "MODE_INTEGRATION_UNAVAILABLE";
+                            case "B03", "E2" -> "MODE_INTEGRATION_UNAVAILABLE";
                             case "C01" -> "TAX_SOURCE_ATTRIBUTION_UNSUPPORTED";
                             case "B10" -> "UNSUPPORTED_POLICY_OR_ACCOUNT";
                             default -> throw new AssertionError(id);
                         };
+                        if (FORWARD.containsKey(id)) {
+                            federal.put("profile", "ORDINARY");
+                            row.put("niit", "STRICT");
+                        }
                         if (old.group().equals("B10")) {
                             federal.put("profile", "ORDINARY");
                             ((ObjectNode) federal.required("retirement")).put("status", "FEDERAL_COMPOSITION_UNSUPPORTED")
@@ -143,7 +183,8 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", REGISTER.containsKey(id) ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
+                    row.put("comparison", old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
+                            : REGISTER.containsKey(id) ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");
                 }

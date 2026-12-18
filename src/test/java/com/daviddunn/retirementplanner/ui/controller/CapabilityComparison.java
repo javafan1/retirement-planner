@@ -140,7 +140,6 @@ final class CapabilityComparison implements AutoCloseable {
                     "UnsupportedOperationException").contains(type), () -> id + " " + message);
             return "EARLIER_GUARD";
         }
-        if (id.startsWith("I02-FL-all18")) return "NON_EQUIVALENT_T02";
         return "EXACT_BOUNDARY";
     }
 
@@ -164,7 +163,13 @@ final class CapabilityComparison implements AutoCloseable {
             assertEquals(federal.needsOwnerAccessibleSuccessors(), observed.get("ownerAccessible"), id);
             row.put("observedProfile", profile);
         } else if (candidate.entry() == Entry.INDEPENDENT) {
-            assertEquals(INDEPENDENT_FEDERAL_NIIT_VERSION, version, id);
+            boolean forward = ApprovedAdmissions.FORWARD.containsKey(id);
+            assertEquals(forward ? FROZEN_INDEPENDENT_FEDERAL_VERSION : INDEPENDENT_FEDERAL_NIIT_VERSION, version, id);
+            if (forward) {
+                assertEquals(candidate.federal().orElseThrow().needsOwnerAccessibleSuccessors(),
+                        observed.get("ownerAccessible"), id);
+                assertEquals(!ApprovedAdmissions.ACCESS.equals(id), candidate.niit() == Niit.BOUNDED, id);
+            }
             String prefix = switch (candidate.state()) {
                 case OFF -> "INDEPENDENT_STATE_OFF_";
                 case ESTIMATOR -> "INDEPENDENT_ESTIMATOR_";
@@ -193,9 +198,8 @@ final class CapabilityComparison implements AutoCloseable {
     void verify() {
         assertTrue(discrepancies.isEmpty(), () -> String.join("\n", discrepancies));
         assertEquals(3063, counts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(1581, counts.get("EXACT_FAMILY"));
+        assertEquals(1588, counts.get("EXACT_FAMILY"));
         assertEquals(8, counts.get("EXECUTION_ERROR"));
-        assertEquals(4, counts.get("NON_EQUIVALENT_T02"));
         assertEquals(142, bounded);
         assertEquals(50, estimatorStates.size());
         assertEquals(EnumSet.allOf(AccountType.class), isolated);

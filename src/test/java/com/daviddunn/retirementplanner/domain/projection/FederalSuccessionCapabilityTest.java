@@ -11,6 +11,12 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.roth.*;
+import org.junit.jupiter.api.Test;
+
 import java.math.BigDecimal;
 import java.nio.file.Path;
 
@@ -18,6 +24,75 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FederalSuccessionCapabilityTest {
     @TempDir Path scratch;
+
+    @Test
+    void boundedBracketFillPricesTaxFromBrokerageWithNoLegacySelection() throws Exception {
+        var original = BoundedNiitProjectionTest.fixture(AccountType.BROKERAGE, "0", "0", true);
+        var plan = new com.daviddunn.retirementplanner.domain.model.RetirementPlan(original.getHousehold(),
+                original.getAccountPortfolio(), original.getPlanningAssumptions());
+        plan.setIndependentTaxPolicy(CompatibilityFixtures.planForResults(scratch, "I02null-MI-single").getIndependentTaxPolicy());
+        assertNull(plan.getFinancialCalculationMode());
+        plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.TRADITIONAL_401K,
+                "Employer", AccountOwnership.PRIMARY, new BigDecimal("10000")));
+        plan.setRothConversionRequest(new RothConversionRequest(true, 2026, BigDecimal.ZERO, RothConversionStopRule.NEVER,
+                RothConversionStrategy.FILL_12_PERCENT_BRACKET, RothConversionFrequency.ONE_TIME));
+        var inputs = forward(plan);
+        var year = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute()).completedYears().getFirst();
+        assertEquals(0, new BigDecimal("66500").compareTo(year.getRothConversion()));
+        assertEquals(0, new BigDecimal("50400").compareTo(year.getFederalTaxableIncome()));
+        assertEquals(0, new BigDecimal("5800").compareTo(year.getTaxFundingWithdrawal()));
+        assertTrue(BoundedNiitProjectionTest.niit(year).boundedExclusions().brokerage());
+        assertTrue(year.getIncomeSources().stream().noneMatch(r -> r.calculationMode().isPresent()));
+    }
+
+    @Test
+    void noUnsupportedSourceOrMissingRuleCanEnterBoundedHistory() throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02-FL-positivePension");
+        plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.TRADITIONAL_401K,
+                "Employer", AccountOwnership.PRIMARY, new BigDecimal("10000")));
+        var inputs = forward(plan);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, inputs.scope());
+        assertThrows(NiitUnsupportedInputException.class, inputs::execute);
+        assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                inputs.planDocument(), inputs.governmentRules(), inputs.niitRules(), null, inputs.scope(), null));
+        assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                inputs.planDocument(), inputs.governmentRules(), inputs.niitRules(), null,
+                IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, inputs.beneficiaryRules()));
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(value = AccountType.class,
+            names = {"ROLLOVER_IRA", "SEP_IRA", "SIMPLE_IRA", "ROTH_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void mixedExposureUsesOriginalProductsAndDoesNotRetryFailedStrictRequests(AccountType type) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02-MI-singleBroker");
+        var extra = AccountFactory.create(type, "Additional account", AccountOwnership.PRIMARY, BigDecimal.ZERO);
+        plan.getAccountPortfolio().addAccount(extra);
+        var strict = forward(plan);
+        assertEquals(4, strict.snapshotVersion());
+        assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectFrozenIndependentFederal(plan,
+                strict.governmentRules().rules(), strict.niitRules(),
+                com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled()));
+        extra.deposit(new BigDecimal("10000"));
+        var mixed = forward(plan);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, mixed.scope());
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, mixed.execute());
+        assertTrue(BoundedNiitProjectionTest.niit(completed.completedYears().getFirst()).boundedExclusions().brokerage());
+    }
+
+    @Test
+    void youngOwnerCannotFundDeathYearFromDecedent() throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02-MI-couplePrimaryDiesYoung");
+        plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(BigDecimal.ZERO);
+        var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, forward(plan).execute());
+        assertEquals(2027, failure.fundingFailure().calendarYear());
+        assertEquals(0, new BigDecimal("30000").compareTo(failure.fundingFailure().shortfallAmount()));
+    }
+
+    private static CompleteProjectionSnapshot.FrozenIndependentTaxInputs forward(
+            com.daviddunn.retirementplanner.domain.model.RetirementPlan plan) {
+        return new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"I02", "I02bas"})

@@ -244,7 +244,7 @@ public final class AnalysisSnapshotCodec {
                     throw new IOException("Invalid frozen federal IRA projection.", invalid);
                 }
             }
-            if (version == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.INDEPENDENT_FEDERAL_NIIT_VERSION) {
+            if (com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.isIndependentVersion(version)) {
                 var input = root.path("inputsDocument");
                 var digest = root.path("inputDigest");
                 if (!input.isTextual() || !digest.isTextual() ||
@@ -254,7 +254,10 @@ public final class AnalysisSnapshotCodec {
                 try {
                     var frozen = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
                             .FrozenIndependentTaxInputs.decode(input.textValue());
+                    if (version != frozen.snapshotVersion()) throw new IOException("Independent authority mismatch.");
                     return mapper.readerFor(explicitlyAllowedType)
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.class,
+                                    frozen.scope() == com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.FederalScope.BOUNDED)
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.class,
                                     frozen.niitRules() == null ? com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF

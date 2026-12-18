@@ -22,6 +22,32 @@ import java.util.Objects;
 public final class IndependentTaxProjection {
     private IndependentTaxProjection() { }
 
+    /** Only these fresh federal requests need evidence beyond the strict V4 contract. */
+    public enum FederalScope { STRICT_SUCCESSOR, BOUNDED }
+
+    public static java.util.Optional<FederalScope> forwardScope(RetirementPlan plan) {
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy == null || policy.options().stateMode() != StateIncomeTaxMode.OFF
+                || policy.options().niitMode() != NiitCalculationMode.ON) {
+            return java.util.Optional.empty();
+        }
+        // Comprehensive retirement and Brokerage portfolios cannot be priced by strict V4.
+        // Select before execution. A failed strict calculation is never retried as bounded.
+        if (ProjectionEngine.hasPositiveBrokerage(plan)
+                && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                        SpousalInheritanceAdmission.hasFinancialExposure(account)
+                                && (account.getType().isRothEmployerPlan()
+                                    || account.getType().isSubjectToOwnerRmd()
+                                        && account.getType() != AccountType.TRADITIONAL_IRA))) {
+            return java.util.Optional.of(FederalScope.BOUNDED);
+        }
+        if (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
+                && FederalRetirementIntegration.supportsStrictIraSuccession(plan)) {
+            return java.util.Optional.of(FederalScope.STRICT_SUCCESSOR);
+        }
+        return java.util.Optional.empty();
+    }
+
     record Result(TaxCalculationOptions options, StateTaxJurisdiction residence, ProjectionExecutionResult outcome) { }
 
     public static ProjectionExecutionResult executeFrozen(RetirementPlan plan,
@@ -84,7 +110,7 @@ public final class IndependentTaxProjection {
                 && (options.niitMode() == NiitCalculationMode.ON || !plan.getConditionalBenefits().isEmpty())
                 && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
 
-        // Preserve unverified legacy bridges, including the non-equivalence of independent T02 and V9.
+        // Preserve unverified legacy bridges in the original execution contract.
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
                 throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");

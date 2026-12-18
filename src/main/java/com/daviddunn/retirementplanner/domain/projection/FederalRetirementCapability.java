@@ -64,8 +64,11 @@ public record FederalRetirementCapability(
 
     private static Profile select(RetirementPlan plan, ProjectionEngine engine,
             Supplier<FederalRetirementDecision> retirement) {
-        // Temporary provenance boundary of the legacy frozen workers. Independent OFF stays on its own worker.
-        if (plan.getIndependentTaxPolicy() != null || plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
+        if (plan.getIndependentTaxPolicy() != null) {
+            return IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED
+                    ? Profile.BOUNDED_NIIT : Profile.ORDINARY;
+        }
+        if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             return Profile.ORDINARY;
         }
         if (engine.requiresBoundedFederalNiit(plan)) return Profile.BOUNDED_NIIT;
@@ -83,7 +86,8 @@ public record FederalRetirementCapability(
         boolean exposed = retirement.status() != NO_FEDERAL_SUCCESSION_REQUIRED;
         switch (profile) {
             case ORDINARY -> {
-                if (exposed) FederalRetirementIntegration.requireFederalOnlySuccession(plan, retirement);
+                if (exposed) FederalRetirementIntegration.requireFederalOnlySuccession(plan, retirement,
+                        IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
             }
             case BOUNDED_NIIT -> {
                 if (exposed) {

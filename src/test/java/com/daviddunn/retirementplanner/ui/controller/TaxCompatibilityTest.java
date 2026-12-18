@@ -96,7 +96,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1575, "EXPECTED_REFUSAL", 1468, "EXECUTION_ERROR", 8), totals);
+            assertEquals(Map.of("CALCULATED", 1578, "EXPECTED_REFUSAL", 1465, "EXECUTION_ERROR", 8), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -107,8 +107,7 @@ class TaxCompatibilityTest {
                     var legacy = TaxPolicyResolution.fresh(fixtures.create(id.replace("I02-", "L03-")).plan(), false);
                     assertEquals(legacy.prospective(), request.prospective(), id);
                     assertNotEquals(legacy.independent(), request.independent(), id);
-                    assertEquals("SpousalIraRmdUnavailable", result.get("result"), id);
-                    assertFalse(result.containsKey("authority"), id);
+                    ApprovedAdmissions.verifyAccepted(result, id, ApprovedAdmissions.FORWARD.get(id));
                 }
                 policies.write(JSON.writeValueAsString(session.describe(request, result)) + "\n");
                 writer.write(JSON.writeValueAsString(result) + "\n");
@@ -131,12 +130,20 @@ class TaxCompatibilityTest {
         assertEquals("598900b69301a1ae8372595ea8560975b2274eb5aa2c0b2b989f8e50b080ef25",
                 ApprovedAdmissions.originalDigest("capability", false));
 
-        // Pin the observed results too, including the eight newly reachable death-year shortfalls.
+        // Reverse only the seven V10 admissions to reconstruct the certified B2-E streams.
         assertEquals("340fef688aed1222b2e937b6b23d5cb131297af684e138b856b8e3f9aea66b33",
-                digest(Files.readString(output)));
+                ApprovedAdmissions.certifiedDigest("compatibility"));
         assertEquals("6d3b72fdc6d78f46a4a07d5b7bc82590ae18b6296fcac60136bedc6e0b50608b",
-                digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
+                ApprovedAdmissions.certifiedDigest("policy"));
         assertEquals("2a8729aedac1dd66a5c514c8776d463c1c5c6263818190f3d97fd49801ea97a4",
+                ApprovedAdmissions.certifiedDigest("capability"));
+
+        // Pin the exact expanded streams as well as the three prior reconstructions.
+        assertEquals("62e07ab71e07e4742227e7c3f14de28b5639c9cc9e7950d5f10e065d5f0fe5fa",
+                digest(Files.readString(output)));
+        assertEquals("70ca55a57d0e2555b49fd9f94240d33f26e5862f777f99ebf8cf30751f590af8",
+                digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
+        assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 

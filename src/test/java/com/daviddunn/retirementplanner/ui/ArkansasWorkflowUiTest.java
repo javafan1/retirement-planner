@@ -54,10 +54,8 @@ class ArkansasWorkflowUiTest {
         var file = folder.resolve("arkansas.json");
         repository.save(plan, file);
         var store = new AnalysisResultStore(new JsonAnalysisSnapshotRepository(folder.resolve("analyses")));
-        var controller = new ApplicationController(repository, new JsonApplicationSettingsRepository(folder.resolve("settings.json")), store) {
-            // This fixture exercises the predecessor detailed worker and pension UI.
-            @Override public boolean selectsFreshBasicEstimate() { return false; }
-        };
+        var controller = DetailedProjectionTestFixture.controller(repository,
+                new JsonApplicationSettingsRepository(folder.resolve("settings.json")), store);
         var owner = PlanFileOperationsTest.fx(() -> {
             controller.open(file);
             var main = new MainWindow(controller);

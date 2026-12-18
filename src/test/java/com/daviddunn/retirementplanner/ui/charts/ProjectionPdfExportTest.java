@@ -78,6 +78,7 @@ class ProjectionPdfExportTest {
 
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "I02-MI-couplePrimaryDiesYoung", "I02-MI-all18Ben", "I02bas-FL-all18SpouseDiesOwner",
             "I02-MI-scheduledBen", "I01-MI-coupleSpouseDiesFullSchedBen",
             "L01-MI-couplePrimaryDiesFullSchedOwner", "L03-MI-couplePrimaryDiesCondLife",
             "L01-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
@@ -107,7 +108,18 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(accepted.id().toString()));
                 assertTrue(pdf.contains(id.startsWith("I02") ? "NIIT: CALCULATED" : "NIIT: Not Modeled"));
             }
-            var expected = id.contains("Full") ? "78,360" : id.contains("scheduled") ? "40,000"
+            if (id.equals("I02-MI-couplePrimaryDiesYoung")) {
+                assertTrue(pdf.contains("Owner-Accessible V1"));
+                assertTrue(pdf.contains("1,613.64"));
+            }
+            if (id.contains("all18")) {
+                assertTrue(pdf.contains("Limited-scope NIIT"));
+                assertTrue(pdf.contains("NIIT scope"));
+                assertTrue(pdf.contains("embedded gains"));
+                assertTrue(pdf.contains(id.endsWith("Ben") ? "103,405" : "92,035"));
+            }
+            var expected = id.contains("all18") ? "72,000" : id.equals("I02-MI-couplePrimaryDiesYoung") ? "908K"
+                    : id.contains("Full") ? "78,360" : id.contains("scheduled") ? "40,000"
                     : id.contains("Life") ? "10,000" : id.contains("Young") ? "580,000" : "565,391";
             assertTrue(pdf.contains(expected), () -> expected + " missing from " + id);
         });

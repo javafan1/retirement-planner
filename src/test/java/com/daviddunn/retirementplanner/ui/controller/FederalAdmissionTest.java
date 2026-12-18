@@ -45,11 +45,19 @@ class FederalAdmissionTest {
             assertEquals(document, CompleteProjectionSnapshot.freeze(plan));
             if (ApprovedAdmissions.ACCESS.equals(id)) {
                 assertTrue(ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
-                assertEquals(change.diagnostic(), result.get("msg"));
-                assertNull(session.controller.getAcceptedProjectionSnapshot());
+                assertEquals("CALCULATED", result.get("outcome"));
+                assertEquals(true, result.get("ownerAccessible"));
+                var frozen = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(
+                        session.controller.getAcceptedProjectionSnapshot().inputsDocument());
+                var refusal = assertThrows(com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.class,
+                        () -> com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.executeFrozen(
+                                plan, frozen.governmentRules().rules(), frozen.niitRules()));
+                assertEquals(change.diagnostic(), refusal.getMessage());
                 var control = fixtures.create(id.replace("I02", "L03"));
                 var legacy = session.observe(id.replace("I02", "L03"), control);
                 assertEquals(true, legacy.get("ownerAccessible"));
+                assertEquals(legacy.get("ledgerDigest"), result.get("ledgerDigest"));
+                assertEquals(legacy.get("rows"), result.get("rows"));
                 var balances = session.controller.getCurrentProjection().getYears().get(2).getEndingAccountSnapshots();
                 cents("438386.36", balances.getFirst().getEndingBalance());
                 cents("470000", balances.getLast().getEndingBalance());

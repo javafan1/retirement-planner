@@ -20,6 +20,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 import java.nio.file.Path;
 import java.time.LocalDate;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -128,6 +129,20 @@ class SpousalProjectionDesktopProvenanceTest {
             root.set(window.get().createScene().getRoot());
         });
         reopened.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+        // MainWindow queues the view refresh separately when the controller completes.
+        var displayed = new CountDownLatch(1);
+        fx(() -> {
+            var status = (Label) field(window.get(), "statusLabel");
+            var notice = reopened.getProjectionSnapshotNotice();
+            if (notice.equals(status.getText())) {
+                displayed.countDown();
+            } else {
+                status.textProperty().addListener((property, previous, current) -> {
+                    if (notice.equals(current)) displayed.countDown();
+                });
+            }
+        });
+        assertTrue(displayed.await(20, TimeUnit.SECONDS), "Restoration notice was not published to the window.");
         fx(() -> {
             assertEquals("Original projection restored from saved results.", ((Label) field(window.get(), "statusLabel")).getText());
             view(root.get(), "view-account-projection-ledger").fire();

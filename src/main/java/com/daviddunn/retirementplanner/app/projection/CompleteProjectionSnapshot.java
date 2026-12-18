@@ -12,6 +12,9 @@ import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
+import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
+import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.FederalScope;
+import com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable;
 import com.daviddunn.retirementplanner.domain.projection.Projection;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasValidationTax;
 import com.daviddunn.retirementplanner.domain.projection.EffectiveHouseholdDeathView;
@@ -35,6 +38,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public static final int TAXABLE_SURVIVORSHIP_VERSION = 2;
     public static final int BASIC_ESTIMATED_VERSION = 3;
     public static final int INDEPENDENT_FEDERAL_NIIT_VERSION = 4;
+    public static final int FROZEN_INDEPENDENT_FEDERAL_VERSION = 10;
     public static final int FROZEN_ADVANCED_IRA_VERSION = 5;
     public static final int FROZEN_ADVANCED_SEP_SIMPLE_VERSION = 6;
     public static final int FROZEN_ADVANCED_EMPLOYER_VERSION = 7;
@@ -62,7 +66,34 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
             com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
             @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions estimator) {
+            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions estimator,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            FederalScope scope,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+            FrozenSingleLifeRmdTable beneficiaryRules) {
+
+        // Only new requests select a scope. Jackson restores the recorded components directly.
+        public FrozenIndependentTaxInputs(String planDocument,
+                com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
+                com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+                com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions estimator) {
+            this(planDocument, governmentRules, niitRules, estimator,
+                    IndependentTaxProjection.forwardScope(executionPlan(restoreInputs(planDocument))).orElse(null));
+        }
+
+        private FrozenIndependentTaxInputs(String planDocument,
+                com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
+                com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules,
+                com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions estimator,
+                FederalScope scope) {
+            this(planDocument, governmentRules, niitRules, estimator, scope,
+                    scope == null ? null : FrozenSingleLifeRmdTable.captureBundled());
+        }
+
+        public int snapshotVersion() {
+            return scope == null ? INDEPENDENT_FEDERAL_NIIT_VERSION : FROZEN_INDEPENDENT_FEDERAL_VERSION;
+        }
+
         public FrozenIndependentTaxInputs(String planDocument,
                 com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules governmentRules,
                 com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules niitRules) {
@@ -73,6 +104,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             Objects.requireNonNull(planDocument);
             Objects.requireNonNull(governmentRules);
             var inputs = restoreInputs(planDocument);
+            if ((scope == null) != (beneficiaryRules == null)
+                    || scope != null && (!CERTIFIED_GOVERNMENT_RULE_DIGESTS.contains(governmentRules.sha256())
+                            || IndependentTaxProjection.forwardScope(executionPlan(inputs)).orElse(null) != scope)) {
+                throw new IllegalArgumentException("Invalid frozen independent federal authority.");
+            }
             var policy = Objects.requireNonNull(inputs.getIndependentTaxPolicy());
             policy.requireSupported(inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
             boolean estimated = policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR;
@@ -114,6 +150,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
 
         public com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult execute() {
+            if (scope != null) {
+                return ProjectionEngine.projectFrozenIndependentFederal(plan(), governmentRules.rules(), niitRules, beneficiaryRules);
+            }
             if (estimator != null) return ProjectionEngine.projectIndependentEstimated(plan(), governmentRules);
             return com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection
                     .executeFrozen(plan(), governmentRules.rules(), niitRules);
@@ -239,8 +278,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             frozenFederalOwnershipForReporting(RetirementPlan frozen, java.util.Map<
                     com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.AccountReference,
                     com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRollover> rollovers) {
-        var inputs = FrozenAdvancedIraInputs.decode(version, inputsDocument);
-        return ProjectionEngine.frozenFederalReportingOwnership(frozen, inputs.governmentRules().rules(), rollovers);
+        var rules = version == FROZEN_INDEPENDENT_FEDERAL_VERSION
+                ? FrozenIndependentTaxInputs.decode(inputsDocument).governmentRules()
+                : FrozenAdvancedIraInputs.decode(version, inputsDocument).governmentRules();
+        return ProjectionEngine.frozenFederalReportingOwnership(frozen, rules.rules(), rollovers);
     }
 
     public static boolean isFrozenAdvancedIraVersion(int version) {
@@ -284,12 +325,17 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 + (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan) ? OWNER_ACCESSIBLE_SUCCESSOR_STAMP : "");
     }
 
+    public static boolean isIndependentVersion(int version) {
+        return version == INDEPENDENT_FEDERAL_NIIT_VERSION || version == FROZEN_INDEPENDENT_FEDERAL_VERSION;
+    }
+
     public boolean independentTaxPolicy() {
-        return version == INDEPENDENT_FEDERAL_NIIT_VERSION;
+        return isIndependentVersion(version);
     }
 
     public boolean independentFederalNiit() {
-        return independentTaxPolicy() && provenance.startsWith(INDEPENDENT_FEDERAL_NIIT_POLICY + "/");
+        return version == FROZEN_INDEPENDENT_FEDERAL_VERSION
+                || independentTaxPolicy() && provenance.startsWith(INDEPENDENT_FEDERAL_NIIT_POLICY + "/");
     }
 
     public boolean independentEstimator() {
@@ -319,7 +365,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var plan = inputs.plan();
         var projection = completed.projection();
         var document = inputs.document();
-        return new CompleteProjectionSnapshot(INDEPENDENT_FEDERAL_NIIT_VERSION, UUID.randomUUID(), owner, owner,
+        return new CompleteProjectionSnapshot(inputs.snapshotVersion(), UUID.randomUUID(), owner, owner,
                 acceptedAt, document, digest(document), independentProvenance(inputs, completed),
                 captureIndependentAnnual(inputs, completed), basicAssets(plan, projection),
                 basicSummary(plan, projection), BreakEvenPlanSummary.from(plan));
@@ -334,6 +380,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var evidence = Objects.requireNonNull(completed.federalOnly());
         boolean niit = inputs.niitRules() != null;
         if (evidence.modelsNiit() != niit) throw new IllegalArgumentException("Independent federal NIIT evidence differs from its policy.");
+        if (inputs.scope() != null) {
+            return "INDEPENDENT_STATE_OFF_NIIT_ON_V2/" + inputs.scope()
+                    + "/" + evidence.executionPolicy() + "/" + evidence.retirementDecision().status()
+                    + (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(inputs.plan())
+                            ? OWNER_ACCESSIBLE_SUCCESSOR_STAMP : "");
+        }
         return (niit ? INDEPENDENT_FEDERAL_NIIT_POLICY : INDEPENDENT_FEDERAL_NO_NIIT_POLICY)
                 + "/" + evidence.executionPolicy() + "/" + evidence.retirementDecision().status();
     }
@@ -358,10 +410,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return RetainedProjectionSnapshot.capture(completed.projection());
     }
 
-    private static Projection replayIndependentTaxPolicy(String document, String provenance,
+    private static Projection replayIndependentTaxPolicy(int version, String document, String provenance,
             RetainedProjectionSnapshot annual, List<NonInvestableYear> assets, Summary summary, BreakEvenPlanSummary people) {
         var inputs = FrozenIndependentTaxInputs.decode(document);
-        if (!inputs.document().equals(document)
+        if (inputs.snapshotVersion() != version || !inputs.document().equals(document)
                 || !(inputs.execute() instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed)
                 || !independentProvenance(inputs, completed).equals(provenance)
                 || !captureIndependentAnnual(inputs, completed).equals(annual)) {
@@ -384,7 +436,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
 
     public CompleteProjectionSnapshot {
-        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION && version != BASIC_ESTIMATED_VERSION && version != INDEPENDENT_FEDERAL_NIIT_VERSION && !isFrozenAdvancedIraVersion(version))
+        if (version != VERSION && version != TAXABLE_SURVIVORSHIP_VERSION && version != BASIC_ESTIMATED_VERSION && !isIndependentVersion(version) && !isFrozenAdvancedIraVersion(version))
             throw new IllegalArgumentException("Unsupported complete projection schema.");
         Objects.requireNonNull(id); Objects.requireNonNull(owner); Objects.requireNonNull(sourcePlanId); Objects.requireNonNull(acceptedAt);
         Objects.requireNonNull(inputsDocument); Objects.requireNonNull(inputDigest); Objects.requireNonNull(provenance);
@@ -394,13 +446,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || annual.accounts().size() > 1000 || nonInvestable.size() != annual.years().size())
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
-        if (version != FROZEN_ADVANCED_BOUNDED_NIIT_VERSION && annual.years().stream()
+        if (version != FROZEN_ADVANCED_BOUNDED_NIIT_VERSION && version != FROZEN_INDEPENDENT_FEDERAL_VERSION
+                && annual.years().stream()
                 .flatMap(year -> year.sources().stream()).anyMatch(source -> source.niit() != null
                         && source.niit().boundedExclusions() != null)) {
             throw new IllegalArgumentException("Bounded NIIT evidence requires its frozen execution authority.");
         }
-        if (version == INDEPENDENT_FEDERAL_NIIT_VERSION) {
-            replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
+        if (isIndependentVersion(version)) {
+            replayIndependentTaxPolicy(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         } else if (isFrozenAdvancedIraVersion(version)) {
             replayFrozenAdvancedIra(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         } else if (version == BASIC_ESTIMATED_VERSION) {
@@ -1081,6 +1134,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private String recordedInheritancePlanningDisclosure() {
+        if (version == FROZEN_INDEPENDENT_FEDERAL_VERSION) {
+            var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            return election != null && provenance.contains("/FEDERAL_COMPOSITION_SUPPORTED")
+                    ? election.treatment().label() + ". Original accounts, survivor authority and federal rules are frozen."
+                    : "Original accounts and federal rules are frozen.";
+        }
         if (version == FROZEN_ADVANCED_BOUNDED_NIIT_VERSION) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             if (election != null && provenance.contains("/FEDERAL_COMPOSITION_SUPPORTED/")) {
@@ -1192,7 +1251,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
-        if (independentTaxPolicy()) return replayIndependentTaxPolicy(inputsDocument, provenance, annual, nonInvestable, summary, people);
+        if (independentTaxPolicy()) return replayIndependentTaxPolicy(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         if (isFrozenAdvancedIraVersion(version)) return replayFrozenAdvancedIra(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
         if (basicEstimated()) return replayBasic(inputsDocument, inputDigest, annual, nonInvestable, summary, people);
         boolean ownerAccessible = hasOwnerAccessibleSuccessors();

@@ -472,8 +472,13 @@ public class ApplicationController {
         return settingsService.snapshot().isStateLocalIncomeTaxesEnabled();
     }
 
+    /** One dispatch decision for both worker selection and its controller admission checks. */
+    protected Entry freshProjectionEntry(boolean stateTaxesEnabled) {
+        return FinancialCapabilityResolution.freshEntry(currentPlan, stateTaxesEnabled);
+    }
+
     public boolean usesControlledArkansasProjection() {
-        return FinancialCapabilityResolution.freshEntry(currentPlan, stateLocalIncomeTaxesEnabled()) == Entry.ARKANSAS;
+        return freshProjectionEntry(stateLocalIncomeTaxesEnabled()) == Entry.ARKANSAS;
     }
 
     public boolean currentProjectionTaxPolicyMatches() {
@@ -1183,7 +1188,7 @@ public class ApplicationController {
     }
 
     public boolean selectsFreshBasicEstimate() {
-        return FinancialCapabilityResolution.freshEntry(currentPlan, stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
+        return freshProjectionEntry(stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
     }
 
     public boolean blocksFreshBasicAnalysis() {
@@ -1288,7 +1293,7 @@ public class ApplicationController {
     public synchronized ControlledProjectionRun beginBasicProjection() {
         cancelControlledProjection();
         var taxPreference = settingsService.taxPreference();
-        if (FinancialCapabilityResolution.freshEntry(currentPlan, taxPreference.enabled()) != Entry.ESTIMATOR
+        if (freshProjectionEntry(taxPreference.enabled()) != Entry.ESTIMATOR
                 || !isCurrentPlanReadyForProjection() || planFileBusy || swapPreparing
                 || !projectionRestoration.toCompletableFuture().isDone()) {
             throw new BasicProjectionUnavailable("The plan is not ready for a Basic estimated projection.");
@@ -1662,7 +1667,7 @@ public class ApplicationController {
 
         var taxPreference = settingsService.taxPreference();
         if (restoredProjectionMode) return currentProjection;
-        var entry = FinancialCapabilityResolution.freshEntry(currentPlan, taxPreference.enabled());
+        var entry = freshProjectionEntry(taxPreference.enabled());
         if (entry == Entry.INDEPENDENT) return currentProjection;
         if (entry == Entry.UNRESOLVED || !isCurrentPlanReadyForProjection()) return null;
         if (entry == Entry.ESTIMATOR || entry == Entry.ARKANSAS) return currentProjection;

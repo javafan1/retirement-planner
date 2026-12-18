@@ -2,11 +2,18 @@
 
 ## Current checkpoint
 
+[B2-E2](../TAX-CONFIG-B2-E2-INDEPENDENT-FEDERAL-RESTORATION.md) is certified for seven additional controlled state OFF / NIIT ON projections. All 1,581 prior successes remain supported, bringing the baseline to 1,588. V10 records strict successor or bounded mixed-account treatment. V4 and V9 retain their own policies. The owner confirmed [native acceptance](../TAX-CONFIG-B2-E2-NATIVE-WINDOWS-ACCEPTANCE.md) passed for fresh legacy controls and independent history.
+
+1. **B2-F** awaits separate approval. Verify source, tests, rules, selector, build, dependencies and scope before reusing the combined bounded evidence. Additional testing depends on uncovered risk or material change. Review legacy and independent routes, financial safeguards and technical restrictions, unsupported combinations, settings persistence, invalidation and historical coexistence.
+2. **B3** remains subject to that review. Preserve financial behavior when integrating independent Tax Configuration controls, persistence and fresh Results execution. Require parity or explicit coexistence for other legacy workers, including estimator and state paths. New financial algorithms require separate approval. Licensing remains deferred.
+
+## Earlier restoration checkpoints
+
 [R4E-D](../R4E-D-COMBINED-RESTORATION-CERTIFICATION-AND-CHECKPOINT.md) certifies bounded federal restoration. R4E-B restored recognized-source NIIT and representative taxable-account execution with state/local taxes OFF. R4E-C composed that authority with supported federal retirement and survivor treatment across the 18 original products. The owner accepted the Planning Mode & State Taxes workspace and the 22 native checks. [CALC-COMPAT-A](../ALEDRIX-CALCULATION-COMPATIBILITY-MATRIX.md) records execution coverage and gaps. A successful projection alone does not establish financial correctness.
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. TAX-CONFIG-B1 and later implementation require separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Each further implementation phase requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 
@@ -23,10 +30,11 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |
 | 9 | MC-RESTORE | Restore the Monte Carlo analyzer and complete integrated analyzer certification before financial enhancements. |
-| 10 | BASIS | Model aggregate cost basis as the foundation for later gain recognition and pricing. |
-| 11 | INVEST-INCOME | Model annual taxable investment distributions and configurable reinvestment. |
-| 12 | NIIT-COMPLETE | Expand investment income and NIIT source classification. |
-| 13 | EXPANSION | Add further states and future financial capabilities. |
+| 10 | PRE-BASIS | Certify restoration of financially valid scenarios in the approved financial and geographic scope, including both analyzers. |
+| 11 | BASIS | Model aggregate cost basis as the foundation for later gain recognition and pricing. |
+| 12 | INVEST-INCOME | Model annual taxable investment distributions and configurable reinvestment. |
+| 13 | NIIT-COMPLETE | Expand investment income and NIIT source classification. |
+| 14 | EXPANSION | Add further detailed state calculators. These are optional for BASIS. |
 
 Current restoration gaps remain open for review. Comprehensive insurance product modeling remains outside approved product scope. Follow the [mandatory scope policy](../AGENTS.md#mandatory-financial-scope-management) for each implementation phase.
 
