@@ -36,7 +36,10 @@ class ProjectionSnapshotPersistenceTest {
             "I01adv-MI-reportedBen",
             "I01null-MI-successPrimaryDiesRmdPostReserveOwner-ROLLOVER_IRA-PRIMARY",
             "I01adv-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
-            "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY"})
+            "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01adv-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01adv-FL-all18Owner", "I01-FL-all18SpouseDiesBen"})
     void ordinaryIndependentSuccessionRejectsFalseEvidence(String id, @TempDir Path scratch) throws Exception {
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
         var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
@@ -72,10 +75,35 @@ class ProjectionSnapshotPersistenceTest {
             assertNotEquals(text, changed);
             changes.add(changed.replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(forged)));
         }
-        if (account.type().isPretaxEmployerPlan()) {
+        if (id.contains("all18")) {
+            assertEquals(20, snapshot.annual().schemaVersion());
+            changes.add(text.replace("\"alreadyDistributed\":0", "\"alreadyDistributed\":1"));
+            changes.add(text.replace("\"priorBalance\":192000", "\"priorBalance\":192001"));
+            changes.add(text.replace("\"divisor\":14.8", "\"divisor\":14.9"));
+            changes.add(text.replace("MODELED_SPOUSAL_DEATH_YEAR_457B_V1", "MODELED_SPOUSAL_DEATH_YEAR_403B_V1"));
+            changes.add(text.replace("\"type\":\"ROTH_403B\"", "\"type\":\"ROTH_401K\""));
+            changes.add(text.replace("\"destination\":{\"account\":6", "\"destination\":{\"account\":5"));
+            changes.add(text.replace("\"destinationAfterCredit\":575000", "\"destinationAfterCredit\":575001"));
+            changes.add(text.replace("\"source\":{\"account\":12", "\"source\":{\"account\":11"));
+            changes.add(text.replace("\"directRolloverPermitted\":false", "\"directRolloverPermitted\":true"));
+            for (var event : snapshot.annual().rothSuccession().transfers()) {
+                var authority = event.authorization();
+                changes.add(text.replace("\"sourceId\":\"" + authority.sourceId(), "\"sourceId\":\"" + authority.destinationId()));
+                changes.add(text.replace("\"destinationId\":\"" + authority.destinationId(), "\"destinationId\":\"" + authority.sourceId()));
+                changes.add(text.replace("\"amount\":" + event.amount(), "\"amount\":" + event.amount().add(BigDecimal.ONE)));
+            }
+            if (owner) changes.add(text.replace("\"eligibleTransferredBalance\":179027.03", "\"eligibleTransferredBalance\":179028.03"));
+            else changes.add(text.replace("\"requiredAmount\":28540.53", "\"requiredAmount\":28541.53"));
+        } else if (account.type().isPretaxEmployerPlan()) {
             changes.add(text.replace("\"priorBalance\":439372.68", "\"priorBalance\":439373.68"));
             changes.add(text.replace("\"divisor\":12.6", "\"divisor\":12.7"));
-            changes.add(text.replace("MODELED_SPOUSAL_DEATH_YEAR_" + (owner ? "401K" : "403B") + "_V1",
+            var product = switch (account.type()) {
+                case TRADITIONAL_401K -> "401K";
+                case TRADITIONAL_403B -> "403B";
+                case TRADITIONAL_GOVERNMENTAL_457B -> "457B";
+                default -> throw new AssertionError(account.type());
+            };
+            changes.add(text.replace("MODELED_SPOUSAL_DEATH_YEAR_" + product + "_V1",
                     "MODELED_SPOUSAL_DEATH_YEAR_IRA_V1"));
             if (owner) {
                 changes.add(text.replace("\"eligibleTransferredBalance\":404501.83", "\"eligibleTransferredBalance\":404502.83"));

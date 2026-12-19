@@ -281,7 +281,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 || version == INDEPENDENT_FEDERAL_NIIT_VERSION
                     && List.of(ProjectionEngine.FEDERAL_ONLY_POLICY, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY,
                             ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY,
-                            ProjectionEngine.FEDERAL_ONLY_403B_POLICY)
+                            ProjectionEngine.FEDERAL_ONLY_403B_POLICY, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY)
                         .stream().anyMatch(worker -> provenance.equals(INDEPENDENT_FEDERAL_NO_NIIT_POLICY + "/" + worker
                                 + "/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED));
     }

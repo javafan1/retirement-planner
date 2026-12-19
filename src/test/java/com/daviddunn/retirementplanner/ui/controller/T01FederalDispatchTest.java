@@ -3,6 +3,8 @@ package com.daviddunn.retirementplanner.ui.controller;
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.financial.CheckingAccount;
+import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
+import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
@@ -159,7 +161,8 @@ class T01FederalDispatchTest {
         var accounts = snapshot.annual().accounts();
         boolean mixed = accounts.stream().anyMatch(account -> account.type() == AccountType.ROTH_IRA);
         var product = accounts.getFirst().type();
-        var policy = switch (product) {
+        var policy = accounts.stream().anyMatch(a -> a.type().requiresExpandedEmployerFederalProfile())
+                ? ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY : switch (product) {
             case TRADITIONAL_401K -> ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY;
             case TRADITIONAL_403B -> ProjectionEngine.FEDERAL_ONLY_403B_POLICY;
             case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY;
@@ -182,6 +185,10 @@ class T01FederalDispatchTest {
         var ownership = snapshot.annual().traditionalOwnershipForReporting(snapshot);
         boolean beneficiary = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
         var death = years.stream().filter(y -> y.year() == decision.year()).findFirst().orElseThrow();
+        if (snapshot.annual().rothSuccession() != null && !snapshot.annual().rothSuccession().transfers().isEmpty()) {
+            assertExpandedTransfers(snapshot, survivor, beneficiary);
+            return;
+        }
         if (decision.year() <= 2036) {
             // January 1 deaths through 2036 precede the April 2036 RBD, even for the Post fixtures.
             assertTrue(death.sources().stream().noneMatch(s -> s.successorRmdTreatment() != null
@@ -247,9 +254,14 @@ class T01FederalDispatchTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"TRADITIONAL_401K", "TRADITIONAL_403B"})
+    @ValueSource(strings = {"TRADITIONAL_401K", "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
     void traditionalEmployerSuccession(String product) throws Exception {
-        int schema = product.equals("TRADITIONAL_401K") ? 17 : 18;
+        int schema = switch (AccountType.valueOf(product)) {
+            case TRADITIONAL_401K -> 17;
+            case TRADITIONAL_403B -> 18;
+            case TRADITIONAL_GOVERNMENTAL_457B -> 20;
+            default -> throw new AssertionError(product);
+        };
         for (var owner : List.of("PRIMARY", "SPOUSE")) {
             var prefix = owner.equals("PRIMARY") ? "MI-successPrimaryDies" : "MI-successSpouseDies";
             for (var selection : List.of("RmdLateReserveComboOwner", "RmdLateReserveComboBen", "YoungReserveOwner")) {
@@ -280,7 +292,12 @@ class T01FederalDispatchTest {
             assertNull(annual.beneficiary401kObligations());
             return;
         }
-        var family = source.type() == AccountType.TRADITIONAL_401K ? "401K" : "403B";
+        var family = switch (source.type()) {
+            case TRADITIONAL_401K -> "401K";
+            case TRADITIONAL_403B -> "403B";
+            case TRADITIONAL_GOVERNMENTAL_457B -> "457B";
+            default -> throw new AssertionError(source.type());
+        };
         assertEquals(RetirementOwnershipDisposition.Status.DEATH_YEAR_RECIPIENT,
                 annual.traditionalOwnershipForReporting(snapshot).apply(deathYear).getFirst().status());
         var payments = death.sources().stream().filter(s -> s.account() != null).toList();
@@ -307,13 +324,79 @@ class T01FederalDispatchTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"FL-all18Owner", "FL-all18Ben", "FL-all18SpouseDiesOwner", "FL-all18SpouseDiesBen"})
+    void expandedEmployerSuccession(String profile) throws Exception {
+        verifyProfile(profile, 20, true);
+    }
+
+    private static void assertExpandedTransfers(CompleteProjectionSnapshot snapshot,
+            AccountOwnership survivor, boolean beneficiary) {
+        var annual = snapshot.annual();
+        var death = annual.years().getFirst();
+        var next = annual.years().getLast();
+        assertEquals(18, annual.accounts().stream().map(a -> a.type()).distinct().count());
+        assertEquals(2040, death.year());
+        assertEquals(0, death.rmdBefore().signum());
+        assertEquals(0, new BigDecimal("72000").compareTo(death.rmdDuring()));
+        assertEquals(List.of(0, 2, 3, 4, 8), death.sources().stream().map(s -> s.account().account()).toList());
+        assertEquals(0, new BigDecimal(beneficiary ? "103405.39" : "92035.59").compareTo(next.rmdDuring()));
+        assertEquals(beneficiary ? List.of(0, 2, 3, 4, 5, 8) : List.of(2, 3, 4, 8, 0),
+                next.sources().stream().map(s -> s.account().account()).toList());
+        assertEquals(beneficiary ? 1 : 0, annual.beneficiaryIraObligations().size());
+        var payers = List.of(2, 3, 4, 8);
+        assertEquals(payers, annual.beneficiary401kObligations().stream().map(d -> d.source().account()).toList());
+        if (beneficiary) assertNull(annual.spousal401kRollovers());
+        else assertEquals(payers, annual.spousal401kRollovers().stream().map(r -> r.source().account()).toList());
+        for (var due : annual.beneficiary401kObligations()) {
+            int index = due.source().account();
+            assertEquals(death.balances().get(index).endingBalance(), due.priorBalance());
+            assertEquals(new BigDecimal("14.8"), due.divisor());
+            assertEquals(survivor, due.beneficiary());
+            var receipt = next.sources().stream().filter(s -> s.account().account() == index).findFirst().orElseThrow();
+            assertEquals(survivor, receipt.owner());
+            assertEquals(0, due.requiredAmount().compareTo(receipt.gross()));
+            if (!beneficiary) {
+                var event = annual.spousal401kRollovers().get(payers.indexOf(index));
+                assertEquals(survivor, event.survivor());
+                assertEquals(LocalDate.of(2041, 1, 1), event.effectiveDate());
+                assertEquals(0, due.priorBalance().subtract(receipt.gross()).compareTo(event.eligibleTransferredBalance()));
+            }
+        }
+
+        var positions = snapshot.restoreExecutionPlan().getAccountPortfolio().getAccounts();
+        var ira = assertInstanceOf(RothIRA.class, positions.get(6));
+        assertEquals(survivor, ira.getOwnership());
+        var events = annual.rothSuccession().transfers();
+        assertEquals(List.of(7, 11, 12), events.stream().map(r -> r.source().account()).toList());
+        var balance = ira.getCurrentBalance();
+        for (var event : events) {
+            int index = event.source().account();
+            var original = assertInstanceOf(RothEmployerAccount.class, positions.get(index));
+            var authority = event.authorization();
+            assertEquals(original.getSpousalRothRolloverAuthorization(), authority);
+            assertEquals(original.getRothRolloverLinkageId(), authority.sourceId());
+            assertEquals(ira.getRothRolloverLinkageId(), authority.destinationId());
+            assertEquals(original.getOwnership(), authority.deceased());
+            assertEquals(survivor, authority.survivor());
+            assertEquals(2, authority.version());
+            assertEquals(6, event.destination().account());
+            assertEquals(LocalDate.of(2041, 1, 1), event.effectiveDate());
+            assertEquals(0, death.balances().get(index).endingBalance().compareTo(event.amount()));
+            assertEquals(0, next.balances().get(index).endingBalance().signum());
+            assertEquals(0, balance.compareTo(event.destinationOpeningPrincipal()));
+            balance = balance.add(event.amount());
+            assertEquals(0, balance.compareTo(event.destinationAfterCredit()));
+        }
+        assertEquals(0, new BigDecimal("575000").compareTo(balance));
+        assertEquals(0, balance.compareTo(next.balances().get(6).endingBalance()));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I01null", "I01adv"})
-    void ordinarySuccessionDoesNotAuthorizeExpandedEmployerOrConversionProfiles(String route) throws Exception {
+    void ordinarySuccessionDoesNotAuthorizeConversionProfiles(String route) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
-        for (var profile : List.of("MI-couplePrimaryDiesRmdConvertSched", "FL-funded",
-                "MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
-                "FL-all18SpouseDiesBen")) {
+        for (var profile : List.of("MI-couplePrimaryDiesRmdConvertSched", "FL-funded")) {
             var plan = fixtures.create(route + "-" + profile).plan();
             var failure = assertThrows(UnsupportedOperationException.class,
                     () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
@@ -391,21 +474,37 @@ class T01FederalDispatchTest {
         verifyLegacyInputs("L01-MI-successPrimaryDiesYoungReserveOwner-TRADITIONAL_403B-PRIMARY", "g1d", 2);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"I01adv-MI-successPrimaryDiesYoungReserveOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01adv-FL-all18Owner", "I01-FL-all18SpouseDiesBen"})
+    void expandedEmployerHistory(String id) throws Exception {
+        verifyHistory(id, 20, "g1e");
+    }
+
     private void verifyHistory(String id, int schema, String phase) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
-            var observation = session.observe(id, fixtures.create(id));
+            var scenario = fixtures.create(id);
+            if (phase.equals("g1e") && id.contains("Young")) {
+                // Drive actual successor spending and tax funding after the death year.
+                scenario.plan().getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("60000"));
+            }
+            var observation = session.observe(id, scenario);
             assertEquals("CALCULATED", observation.get("outcome"));
             var snapshot = session.controller.getAcceptedProjectionSnapshot();
             assertOff(snapshot, schema);
             assertTrue(session.controller.blocksFreshBasicAnalysis());
-            if (phase.equals("g1d")) {
+            if (phase.equals("g1d") || phase.equals("g1e")) {
                 assertSuccession(snapshot);
                 if (id.startsWith("I01null")) assertNull(snapshot.restoreInputs().getFinancialCalculationMode());
             }
 
-            var altered = fixtures.create(id).plan();
-            altered.getAccountPortfolio().getAccounts().getFirst().deposit(BigDecimal.ONE);
+            var altered = snapshot.restoreExecutionPlan();
+            var positions = altered.getAccountPortfolio().getAccounts();
+            // Keep opening RMD evidence valid so replay reaches the annual comparison.
+            (positions.getFirst().getOpeningRmdAccountData() == null ? positions.getFirst() : positions.getLast())
+                    .deposit(BigDecimal.ONE);
             var inputs = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
             var forged = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
                     CompleteProjectionSnapshot.freeze(altered), inputs.governmentRules(), null).document();
@@ -419,7 +518,7 @@ class T01FederalDispatchTest {
             if (phase.equals("g1c")) {
                 assertSuccession(snapshot);
                 assertSuccession(session.controller.getAcceptedProjectionSnapshot());
-            } else if (phase.equals("g1d")) {
+            } else if (phase.equals("g1d") || phase.equals("g1e")) {
                 var edited = session.controller.getAcceptedProjectionSnapshot();
                 assertOff(edited, schema);
                 assertTrue(edited.usesFrozenFederalOwnershipForReporting());

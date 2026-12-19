@@ -916,7 +916,7 @@ public class ProjectionEngine {
             }
             // A post-RBD employer Owner rollover also pays a beneficiary minimum before transfer.
             boolean rolloverMinimum = ordinaryIndependentSuccession && decision.deathYearMinimumPolicy()
-                    && (hasOriginal401k(plan) || hasOriginal403b(plan));
+                    && hasPretaxEmployerPlan(plan);
             if (independent != null && beneficiaryRules == null
                     && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)
                     && (independent.options().niitMode() == NiitCalculationMode.ON

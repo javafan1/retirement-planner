@@ -42,12 +42,18 @@ class ProjectionPdfExportTest {
             "I01null-MI-successPrimaryDiesRmdPostReserveOwner-ROLLOVER_IRA-PRIMARY",
             "I01adv-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
             "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY",
+            "I01adv-MI-successPrimaryDiesYoungReserveOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01adv-FL-all18Owner", "I01-FL-all18SpouseDiesBen",
             "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
             "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
     void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
         var controller = pdfTestController(folder, id.startsWith("L02"));
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, id);
+        if (id.contains("YoungReserveOwner-TRADITIONAL_GOVERNMENTAL_457B")) {
+            plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("60000"));
+        }
         controller.newPlan(plan);
         if (plan.getIndependentTaxPolicy() != null) {
             assertNull(controller.getCurrentProjection());
@@ -78,7 +84,13 @@ class ProjectionPdfExportTest {
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
                 // Details show the household total. The PDF lists successor receipts separately.
-                if (id.contains("LateReserveCombo")) {
+                if (id.contains("all18")) {
+                    for (var value : java.util.List.of("22,000", "25,945.95", "12,972.97",
+                            id.endsWith("Ben") ? "28,540.53" : "27,170.73", "Survivor Roth IRA", "2041-01-01",
+                            "$350000", "$50000", "$75000")) {
+                        assertTrue(pdf.contains(value), () -> value + " missing from " + pdf);
+                    }
+                } else if (id.contains("LateReserveCombo")) {
                     assertEquals(0, new BigDecimal("30094.02").compareTo(accepted.annual().years().get(3).rmdDuring()));
                     assertEquals(0, new BigDecimal("44856.59").compareTo(accepted.annual().years().getLast().rmdDuring()));
                     assertTrue(pdf.contains("20,062.68") && pdf.contains("34,870.85"), id);
@@ -120,12 +132,18 @@ class ProjectionPdfExportTest {
                 assertEquals(accounts.get(i).getType().toString(), table.getColumns().get(2).getCellData(i));
                 assertEquals(accounts.get(i).getOwnership().toString(), table.getColumns().get(3).getCellData(i));
                 var death = controller.getCurrentPlan().getPlanningAssumptions().getDeathScenarioAssumptions();
+                if (accounts.get(i).getType().isRothEmployerPlan() && death.getDeathYear() != null) {
+                    boolean transferred = year.getCalendarYear() > death.getDeathYear();
+                    var survivor = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "SPOUSE" : "PRIMARY";
+                    assertEquals(transferred ? survivor + " (recipient)" : "Unavailable", table.getColumns().get(4).getCellData(i));
+                    assertEquals(transferred ? "Transferred out" : "Restricted", table.getColumns().get(5).getCellData(i));
+                }
                 if (i == 0 && death.getDeathYear() != null && year.getCalendarYear() >= death.getDeathYear()) {
                     boolean beneficiary = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions()
                             .getSpousalInheritance().treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
                     var survivor = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "SPOUSE" : "PRIMARY";
                     boolean atDeath = year.getCalendarYear() == death.getDeathYear();
-                    boolean minimumDue = atDeath && death.getDeathYear() == 2037;
+                    boolean minimumDue = atDeath && (death.getDeathYear() == 2037 || death.getDeathYear() == 2040);
                     assertEquals(minimumDue ? survivor + " (RMD recipient)"
                             : atDeath ? "Unavailable" : survivor + (beneficiary ? " (beneficiary)" : ""),
                             table.getColumns().get(4).getCellData(i));

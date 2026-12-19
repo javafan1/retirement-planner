@@ -73,7 +73,7 @@ public class IndependentTaxProjectionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"ROLLOVER_IRA", "TRADITIONAL_401K", "TRADITIONAL_403B"})
+    @ValueSource(strings = {"ROLLOVER_IRA", "TRADITIONAL_401K", "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
     void youngSuccessorFundsSpendingAndTaxAfterReserveRunsOut(String product, @TempDir Path scratch) throws Exception {
         var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
         RetainedProjectionSnapshot reference = null;
@@ -82,7 +82,9 @@ public class IndependentTaxProjectionTest {
                     route + "-MI-successPrimaryDiesYoungReserveOwner-" + product + "-PRIMARY");
             // Cover only the opening and death years, forcing actual successor debits from January onward.
             plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("60000"));
-            assertTrue(ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
+            // Expanded plans already support ordinary access without the separate legacy correction.
+            assertEquals(!AccountType.valueOf(product).requiresExpandedEmployerFederalProfile(),
+                    ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
             var original = CompleteProjectionSnapshot.freeze(plan);
             var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
                     IndependentTaxProjection.executeFrozen(plan, rules, null));
@@ -103,6 +105,24 @@ public class IndependentTaxProjectionTest {
                 }
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void expandedRothSuccessionRejectsReplacementDestination(String route, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, route + "-FL-all18SpouseDiesBen");
+        if (route.equals("I01null")) {
+            plan.copyFinancialCalculationModeFrom(CompatibilityFixtures.planForResults(scratch, "U01-MI-single"));
+            assertNull(plan.getFinancialCalculationMode());
+        }
+        var portfolio = plan.getAccountPortfolio();
+        var original = assertInstanceOf(RothIRA.class, portfolio.getAccounts().get(6));
+        portfolio.removeAccount(original);
+        portfolio.addAccount(new RothIRA(original.getName(), original.getOwnership(), original.getCurrentBalance()));
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+        assertTrue(refusal.getMessage().contains("receiving Roth IRA"));
     }
 
     @ParameterizedTest

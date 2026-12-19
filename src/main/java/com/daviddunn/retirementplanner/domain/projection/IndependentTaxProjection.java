@@ -95,10 +95,15 @@ public final class IndependentTaxProjection {
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
         if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA)) {
-            // A survivor's own Roth is not a request for Roth succession.
+            // A surviving owner's IRA can receive a designated Roth rollover. Original Roth IRA
+            // succession remains separate. The federal worker verifies each source and destination.
+            if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA
+                    && !deaths.isAlive(account.getOwnership(), decision.year()))) return false;
             return FederalRetirementIntegration.ordinaryIraSources(plan)
-                    && accounts.stream().filter(account -> account.getType() == AccountType.ROTH_IRA)
-                            .allMatch(account -> deaths.isAlive(account.getOwnership(), decision.year()));
+                    || accounts.stream().anyMatch(account -> account.getType().isRothEmployerPlan()
+                            && account.getType().requiresExpandedEmployerFederalProfile()
+                            && SpousalInheritanceAdmission.hasFinancialExposure(account)
+                            && !deaths.isAlive(account.getOwnership(), decision.year()));
         }
         if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROLLOVER_IRA)) {
             return accounts.stream().allMatch(account -> switch (account.getType()) {
@@ -111,7 +116,8 @@ public final class IndependentTaxProjection {
                 .filter(AccountType::isPretaxEmployerPlan).findFirst().orElse(null);
         if (employer != null) {
             return accounts.stream().allMatch(account -> switch (account.getType()) {
-                case TRADITIONAL_401K, TRADITIONAL_403B -> account.getType() == employer;
+                case TRADITIONAL_401K, TRADITIONAL_403B, TRADITIONAL_GOVERNMENTAL_457B ->
+                        account.getType() == employer;
                 case TRADITIONAL_IRA -> deaths.isAlive(account.getOwnership(), decision.year());
                 case CHECKING -> true;
                 default -> false;
