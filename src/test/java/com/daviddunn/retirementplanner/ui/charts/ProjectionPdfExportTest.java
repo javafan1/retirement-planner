@@ -31,6 +31,9 @@ class ProjectionPdfExportTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             "I01null-MI-single", "I02bas-MI-single", "I05null-MI-single", "I06bas-MI-single",
+            "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01null-MI-product-ROTH_403B-SPOUSE", "I01adv-MI-productGrow-ROTH_GOVERNMENTAL_457B-PRIMARY",
             "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
             "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
     void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
@@ -62,6 +65,11 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(accepted.id().toString()));
                 assertTrue(pdf.contains(id.startsWith("I02") || id.startsWith("I06") ? "NIIT: CALCULATED" : "NIIT: Not Modeled"));
             }
+            if (id.startsWith("I01")) {
+                assertTrue(pdf.contains("State income tax: OFF"));
+                assertFalse(pdf.contains("Federal calculation mode"));
+                assertFederalDetailsAndLedger(controller);
+            }
             if (id.endsWith("Broker")) {
                 assertTrue(pdf.contains("Brokerage basis is unknown"));
                 assertTrue(pdf.contains("NIIT may apply"));
@@ -74,6 +82,30 @@ class ProjectionPdfExportTest {
                         .basicEstimatedStateTax().orElseThrow().estimate().assumptions().planningRate());
             }
         });
+    }
+
+    private static void assertFederalDetailsAndLedger(ApplicationController controller) {
+        var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+        ledger.refreshProjections();
+        var selector = (ComboBox<?>) ledger.lookup("#ledger-year");
+        var table = (javafx.scene.control.TableView<?>) ledger.lookup("#ledger-accounts");
+        var accounts = controller.getCurrentPlan().getAccountPortfolio().getAccounts();
+        for (var year : controller.peekCurrentProjection().getYears()) {
+            int index = selector.getItems().indexOf(year.getCalendarYear());
+            assertTrue(index >= 0);
+            selector.getSelectionModel().select(index);
+            for (int i = 0; i < accounts.size(); i++) {
+                assertEquals(accounts.get(i).getType().toString(), table.getColumns().get(2).getCellData(i));
+                assertEquals(accounts.get(i).getOwnership().toString(), table.getColumns().get(3).getCellData(i));
+            }
+            var details = new com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsPane(
+                    year, null, BigDecimal.ZERO, null);
+            var content = ((javafx.scene.control.ScrollPane) details.getCenter()).getContent();
+            assertNull(content.lookup("#year-financial-calculation-mode"));
+            var ending = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getEndingInvestableAssets());
+            assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
+                    node instanceof javafx.scene.control.Label label && ending.equals(label.getText())), ending);
+        }
     }
 
     @org.junit.jupiter.params.ParameterizedTest

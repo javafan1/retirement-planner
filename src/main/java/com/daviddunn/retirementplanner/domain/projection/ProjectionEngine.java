@@ -68,12 +68,13 @@ public class ProjectionEngine {
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit) {
-        validateProjectionInputs(plan, context, policy, modelsNiit, false, FrozenEmployerProfile.NONE, false);
+        validateProjectionInputs(plan, context, policy, modelsNiit, false, FrozenEmployerProfile.NONE, false, false);
     }
 
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit,
-            boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer, boolean boundedNiit) {
+            boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer, boolean boundedNiit,
+            boolean independentFederalWithoutSuccession) {
         if (!boundedNiit && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                 account.getType().isSepOrSimpleIra() && !frozenSepSimple
                 || account.getType().requiresExpandedEmployerFederalProfile()
@@ -81,8 +82,8 @@ public class ProjectionEngine {
                             && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
                     && !(frozenEmployer == FrozenEmployerProfile.DESIGNATED_ROTH && account.getType().isRothEmployerPlan()))
                 && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
-                    || com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan)
-                        != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)) {
+                    || !independentFederalWithoutSuccession
+                        && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)) {
             throw new IllegalArgumentException("SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.");
         }
         if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
@@ -932,9 +933,14 @@ public class ProjectionEngine {
                 : survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var pricing = engine.pricingFor(plan);
+        boolean independentFederalWithoutSuccession = independent != null
+                && independent.options().stateMode() == StateIncomeTaxMode.OFF
+                && independent.options().niitMode() == NiitCalculationMode.OFF
+                && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF
+                && decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED;
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
-                sepSimple, employerProfile, pricing);
+                sepSimple, employerProfile, pricing, independentFederalWithoutSuccession);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
                     new ProjectionExecutionResult.FederalOnlyEvidence(policy,
@@ -1487,20 +1493,20 @@ public class ProjectionEngine {
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
             RothEmployerSuccession rothSuccession) {
         return runProjection(plan, evaluationContext, economicPath, structured, spousalIra, versionedRoth, rothSuccession,
-                false, FrozenEmployerProfile.NONE, pricingFor(plan));
+                false, FrozenEmployerProfile.NONE, pricingFor(plan), false);
     }
 
     private ProjectionExecutionResult runProjection(RetirementPlan plan, ProjectionEvaluationContext evaluationContext,
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
             RothEmployerSuccession rothSuccession, boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer,
-            RunPricing pricing) {
+            RunPricing pricing, boolean independentFederalWithoutSuccession) {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
         boolean modelsNiit = pricing.funding().modelsNiit();
         boolean boundedNiit = pricing.funding().usesBoundedNiit();
         validateProjectionInputs(plan, evaluationContext, pricing.funding().stateLocalTaxPolicy(), modelsNiit,
-                frozenSepSimple, frozenEmployer, boundedNiit);
+                frozenSepSimple, frozenEmployer, boundedNiit, independentFederalWithoutSuccession);
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,

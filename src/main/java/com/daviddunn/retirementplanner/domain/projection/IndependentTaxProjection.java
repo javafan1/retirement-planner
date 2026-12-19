@@ -111,12 +111,10 @@ public final class IndependentTaxProjection {
                 && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
 
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
-            // Ordinary federal settlement already binds both switches explicitly. Keep the
-            // existing admission contract for expanded products and retirement succession.
-            if (accounts.stream().noneMatch(account -> account.getType().isSepOrSimpleIra()
-                    || account.getType().requiresExpandedEmployerFederalProfile())
-                    && engine.federalOnlyRetirementDecision(plan).status()
-                            == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) return;
+            // Federal settlement binds both switches explicitly. Keep the existing
+            // admission contract when retirement succession or its evidence is at issue.
+            if (engine.federalOnlyRetirementDecision(plan).status()
+                    == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) return;
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
                 throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
             return;

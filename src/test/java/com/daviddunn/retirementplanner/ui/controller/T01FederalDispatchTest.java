@@ -5,8 +5,11 @@ import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.financial.CheckingAccount;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
 import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
@@ -14,13 +17,16 @@ import com.daviddunn.retirementplanner.ui.views.CompatibilityLedger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -58,12 +64,41 @@ class T01FederalDispatchTest {
             "MI-productConvert-ROLLOVER_IRA-PRIMARY", "FL-positive", "AZ-singleCondDate"
     })
     void ordinaryProfilesUseIdenticalAnnualEvidence(String profile) throws Exception {
+        verifyProfile(profile, 16);
+    }
+
+    static Stream<String> specializedProfiles() {
+        return Stream.of("SEP_IRA", "SIMPLE_IRA", "TRADITIONAL_GOVERNMENTAL_457B",
+                "ROTH_403B", "ROTH_GOVERNMENTAL_457B").flatMap(type -> {
+            var profiles = Stream.<String>builder();
+            String primary = "-" + type + "-PRIMARY";
+            profiles.add("MI-product" + primary).add("MI-productZero" + primary)
+                    .add("MI-productGrow" + primary).add("MI-productTaxFund" + primary)
+                    .add("MI-product-" + type + "-SPOUSE");
+            if (!type.startsWith("ROTH_")) {
+                profiles.add("MI-productRmd" + primary).add("MI-productConvert" + primary);
+            }
+            if (type.equals("TRADITIONAL_GOVERNMENTAL_457B")) {
+                profiles.add("MI-productConvertAvailable" + primary).add("MI-productConvertClosed" + primary);
+            }
+            return profiles.build();
+        });
+    }
+
+    @ParameterizedTest
+    @MethodSource("specializedProfiles")
+    void specializedProfilesUseIdenticalAnnualEvidence(String profile) throws Exception {
+        verifyProfile(profile, profile.contains("_IRA-") ? 16 : 20);
+    }
+
+    private void verifyProfile(String profile, int schema) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var id = "I01-" + profile;
             var observed = session.observe(id, fixtures.create(id));
             assertEquals("CALCULATED", observed.get("outcome"), profile);
             var reference = session.controller.getAcceptedProjectionSnapshot();
+            assertOff(reference, schema);
             assertEquals(FinancialCalculationMode.BASIC, reference.restoreInputs().getFinancialCalculationMode());
             assertTrue(reference.provenance().endsWith("/NO_FEDERAL_SUCCESSION_REQUIRED"));
             for (var route : List.of("I01null", "I01adv")) {
@@ -77,7 +112,9 @@ class T01FederalDispatchTest {
                 var comparison = session.observe(variant, scenario);
                 assertEquals("CALCULATED", comparison.get("outcome"), () -> variant + " " + comparison.get("msg"));
                 var snapshot = session.controller.getAcceptedProjectionSnapshot();
-                assertOff(snapshot);
+                assertOff(snapshot, schema);
+                assertEquals(scenario.plan().getFinancialCalculationMode(), snapshot.restoreInputs().getFinancialCalculationMode());
+                assertEquals(CompleteProjectionSnapshot.freeze(scenario.plan()), snapshot.planDocument());
                 assertTrue(snapshot.matches(scenario.plan()));
                 assertFalse(snapshot.matches(reference.restoreExecutionPlan()));
                 assertEquivalent(reference, snapshot);
@@ -89,15 +126,46 @@ class T01FederalDispatchTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"I01null", "I01adv"})
+    void specializedProductsDoNotAuthorizeSuccession(String route) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        for (var profile : List.of("MI-successPrimaryDiesRmdPostReserveOwner-SEP_IRA-PRIMARY",
+                "MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
+                "MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+                "FL-all18SpouseDiesBen")) {
+            var plan = fixtures.create(route + "-" + profile).plan();
+            var failure = assertThrows(UnsupportedOperationException.class,
+                    () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+            assertTrue(failure.getMessage().contains("certified Basic retirement capability"));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I01", "I01null", "I01adv"})
     void currentRoleRoundTripAndFalseEvidenceRejection(String route) throws Exception {
+        verifyHistory(route + "-MI-singleRmdConvertBroker", 16, "g1a");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "I01null-MI-productRmd-SEP_IRA-PRIMARY",
+            "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01null-MI-product-ROTH_403B-SPOUSE",
+            "I01adv-MI-productGrow-ROTH_GOVERNMENTAL_457B-PRIMARY"
+    })
+    void specializedHistory(String id) throws Exception {
+        verifyHistory(id, id.contains("_IRA-") ? 16 : 20, "g1b");
+    }
+
+    private void verifyHistory(String id, int schema, String phase) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
-            var id = route + "-MI-singleRmdConvertBroker";
             var observation = session.observe(id, fixtures.create(id));
             assertEquals("CALCULATED", observation.get("outcome"));
             var snapshot = session.controller.getAcceptedProjectionSnapshot();
-            assertOff(snapshot);
+            assertOff(snapshot, schema);
             assertTrue(session.controller.blocksFreshBasicAnalysis());
 
             var altered = fixtures.create(id).plan();
@@ -112,26 +180,65 @@ class T01FederalDispatchTest {
                     snapshot.nonInvestable(), snapshot.summary(), snapshot.people()));
             assertSame(snapshot, session.controller.getAcceptedProjectionSnapshot());
             StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
-            if (Boolean.getBoolean("aledrix.g1a.fixtures")) {
-                var folder = java.nio.file.Files.createDirectories(Path.of("target", "b2g1a", "windows"));
+            if (Boolean.getBoolean("aledrix." + phase + ".fixtures")) {
+                var folder = Files.createDirectories(Path.of("target", "b2" + phase, "windows"));
                 var file = folder.resolve(id + ".json");
-                assertFalse(java.nio.file.Files.exists(file), "Use a fresh fixture directory");
+                assertFalse(Files.exists(file), "Use a fresh fixture directory");
                 session.controller.saveAs(file);
                 session.controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, TimeUnit.SECONDS);
                 session.controller.newPlan();
                 session.controller.open(file);
                 session.controller.getProjectionRestoration().toCompletableFuture().get(30, TimeUnit.SECONDS);
                 assertEquals(snapshot.id(), session.controller.getCurrentPlan().getBaseline().getProjectionSnapshotId());
-                assertOff(session.controller.getAcceptedProjectionSnapshot());
+                assertOff(session.controller.getAcceptedProjectionSnapshot(), schema);
             }
         }
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01", "I01null", "I01adv"})
-    void ordinaryFundingAndOpeningEvidenceRemainMandatory(String route) throws Exception {
+    @ValueSource(strings = {"L01-MI-productRmd-SEP_IRA-PRIMARY", "L03-MI-product-SIMPLE_IRA-PRIMARY",
+            "L03-MI-product-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY", "L01-MI-product-ROTH_403B-SPOUSE",
+            "L03-MI-product-ROTH_GOVERNMENTAL_457B-PRIMARY"})
+    void specializedLegacyInputs(String id) throws Exception {
+        var fixture = new CompatibilityFixtures(directory).create(id);
+        var folder = Boolean.getBoolean("aledrix.g1b.fixtures")
+                ? Files.createDirectories(Path.of("target", "b2g1b", "windows")) : directory;
+        var file = folder.resolve(id + ".json");
+        assertFalse(Files.exists(file), "Use a fresh fixture directory");
+        var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
+        repository.save(fixture.plan(), file);
+        var reopened = repository.load(file);
+        assertEquals(CompleteProjectionSnapshot.freeze(fixture.plan()), CompleteProjectionSnapshot.freeze(reopened));
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var result = session.observe(id, new CompatibilityFixtures.Scenario(reopened, false));
+            assertEquals("CALCULATED", result.get("outcome"), id);
+            var role = session.controller.getAcceptedProjectionSnapshot();
+            assertFalse(role.independentTaxPolicy());
+            assertEquals(id.startsWith("L01") ? 2 : id.contains("SIMPLE") ? 6 : id.contains("TRADITIONAL") ? 7 : 8,
+                    role.version());
+            for (var year : role.restoreProjection().getYears()) {
+                assertEquals(id.startsWith("L03"), year.getIncomeSources().stream().anyMatch(s -> s.niit().isPresent()));
+            }
+        }
+    }
+
+    @Test
+    void strictNiitSepStillRequiresSeparateAdmission() throws Exception {
+        var id = "I02-MI-product-SEP_IRA-PRIMARY";
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var result = session.observe(id, new CompatibilityFixtures(directory).create(id));
+            assertEquals("EXPECTED_REFUSAL", result.get("outcome"));
+            assertTrue(result.get("msg").toString().startsWith("SEP, SIMPLE and the expanded employer accounts"));
+            assertNull(session.controller.getAcceptedProjectionSnapshot());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01-MI-singleBroker", "I01null-MI-singleBroker", "I01adv-MI-singleBroker",
+            "I01null-MI-product-SEP_IRA-PRIMARY", "I01adv-MI-product-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-product-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY"})
+    void ordinaryFundingAndOpeningEvidenceRemainMandatory(String id) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
-        var id = route + "-MI-singleBroker";
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var shortage = fixtures.create(id);
             shortage.plan().getAccountPortfolio().getAccounts().forEach(a -> a.setCurrentBalance(BigDecimal.ZERO));
@@ -155,6 +262,28 @@ class T01FederalDispatchTest {
         var wrongYear = assertThrows(IllegalStateException.class,
                 () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
         assertTrue(wrongYear.getMessage().contains("is for 2025, but the projection starts in 2026"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"INHERITED_TRADITIONAL_IRA", "INHERITED_ROTH_IRA"})
+    void expandedEmployerDoesNotAuthorizeOpeningInheritedObligations(String type) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        for (var route : List.of("I01", "I01null", "I01adv")) {
+            var plan = fixtures.create(route + "-MI-product-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY").plan();
+            var other = fixtures.create(route + "-MI-product-" + type + "-PRIMARY").plan();
+            plan.getAccountPortfolio().addAccount(other.getAccountPortfolio().getAccounts().getFirst());
+            var worker = new ProjectionEngine();
+            assertEquals(FederalRetirementDecision.Status.FEDERAL_COMPOSITION_UNSUPPORTED,
+                    worker.federalOnlyRetirementDecision(plan).status());
+            if (route.equals("I01")) {
+                assertThrows(SpousalIraRmdUnavailable.class,
+                        () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+            } else {
+                assertThrows(UnsupportedOperationException.class,
+                        () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+            }
+        }
     }
 
     @Test
@@ -214,11 +343,12 @@ class T01FederalDispatchTest {
         }
     }
 
-    @Test
-    void cancellationAndLateCompletionCannotReplaceTheAcceptedResult() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"I01adv-MI-singleBroker", "I01null-MI-productRmd-SEP_IRA-PRIMARY",
+            "I01adv-MI-product-ROTH_403B-SPOUSE"})
+    void cancellationAndLateCompletionCannotReplaceTheAcceptedResult(String id) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
-            var id = "I01adv-MI-singleBroker";
             assertEquals("CALCULATED", session.observe(id, fixtures.create(id)).get("outcome"));
             var controller = session.controller;
             var accepted = controller.getAcceptedProjectionSnapshot();
@@ -275,8 +405,12 @@ class T01FederalDispatchTest {
     }
 
     private static void assertOff(CompleteProjectionSnapshot snapshot) {
+        assertOff(snapshot, 16);
+    }
+
+    private static void assertOff(CompleteProjectionSnapshot snapshot, int schema) {
         assertEquals(4, snapshot.version());
-        assertEquals(16, snapshot.annual().schemaVersion());
+        assertEquals(schema, snapshot.annual().schemaVersion());
         var inputs = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
         assertEquals(snapshot.inputsDocument(), inputs.document());
         assertEquals(BasicEstimatedGovernmentRules.captureBundled().sha256(), inputs.governmentRules().sha256());

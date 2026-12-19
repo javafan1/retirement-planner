@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -32,9 +33,21 @@ public class IndependentTaxProjectionTest {
     private static final TaxCalculationOptions MICHIGAN_NO_NIIT =
             new TaxCalculationOptions(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
 
-    @Test
-    void explicitFederalOffBypassesTheDetailedCalculatorEvenForTaxFunding(@TempDir Path scratch) throws Exception {
-        var plan = CompatibilityFixtures.planForResults(scratch, "I01adv-MI-singleRmdEmployerConvert");
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "I01adv-MI-singleRmdEmployerConvert",
+            "I01-MI-productTaxFund-SEP_IRA-PRIMARY",
+            "I01null-MI-productTaxFund-SEP_IRA-PRIMARY",
+            "I01adv-MI-productTaxFund-SEP_IRA-PRIMARY",
+            "I01-MI-productTaxFund-SIMPLE_IRA-PRIMARY",
+            "I01null-MI-productTaxFund-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-productTaxFund-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY"
+    })
+    void explicitFederalOffBypassesTheDetailedCalculatorEvenForTaxFunding(String id, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, id);
+        var mode = plan.getFinancialCalculationMode();
+        if (id.startsWith("I01null")) assertNull(mode);
         var state = new ProductionStateTaxService(
                 Map.of(StateTaxJurisdiction.MI, request -> {
                     throw new AssertionError("Detailed state pricing invoked with explicit state OFF");
@@ -42,12 +55,73 @@ public class IndependentTaxProjectionTest {
         var rules = BasicEstimatedGovernmentRules.captureBundled();
         var worker = ProjectionEngine.forFrozenIndependentTaxPolicy(
                 new TaxFundingCalculator(state).withNiitMode(NiitCalculationMode.OFF), rules.rules());
-        var expected = assertInstanceOf(ProjectionExecutionResult.Completed.class, worker.projectFederalOnly(plan));
         var actual = assertInstanceOf(ProjectionExecutionResult.Completed.class,
                 IndependentTaxProjection.executeFrozen(plan, rules.rules(), null));
-        assertTrue(actual.completedYears().stream().anyMatch(y -> y.getTaxFundingWithdrawal().signum() > 0));
+        var expected = assertInstanceOf(ProjectionExecutionResult.Completed.class, worker.projectFederalOnly(plan));
+        assertEquals(mode, plan.getFinancialCalculationMode());
+        assertEquals(FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED,
+                actual.federalOnly().retirementDecision().status());
+        if (id.contains("productTaxFund")) {
+            // Both pensions together cover the tax. The excess stays in the household.
+            var first = actual.projection().getFirstYear();
+            money("72000", first.getAdjustedGrossIncome());
+            money("0", first.getTaxFundingWithdrawal());
+            money("2555.20", first.getEndingRetainedNonQualifiedAssets());
+        } else {
+            assertTrue(actual.completedYears().stream().anyMatch(y -> y.getTaxFundingWithdrawal().signum() > 0));
+        }
+        var basic = CompatibilityFixtures.planForResults(scratch, "I01" + id.substring(id.indexOf('-')));
+        var oracle = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(basic, rules.rules(), null));
+        assertEquals(RetainedProjectionSnapshot.captureFederalOnly(oracle),
+                RetainedProjectionSnapshot.captureFederalOnly(actual));
         assertEquals(RetainedProjectionSnapshot.captureFederalOnly(expected),
                 RetainedProjectionSnapshot.captureFederalOnly(actual));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01null", "I01", "I01adv"})
+    void designatedRothStillRequiresValidChronologyAndOpeningEvidence(String route, @TempDir Path scratch)
+            throws Exception {
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        for (var type : List.of(AccountType.ROTH_403B, AccountType.ROTH_GOVERNMENTAL_457B)) {
+            var id = route + "-MI-product-" + type.name() + "-PRIMARY";
+            var plan = CompatibilityFixtures.planForResults(scratch, id);
+            var assumptions = plan.getPlanningAssumptions();
+            plan.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
+                    assumptions.getTaxAssumptions(), assumptions.getWithdrawalAssumptions(), null,
+                    2, LocalDate.of(2023, 1, 1), assumptions.getStateTaxAssumptions()));
+            var early = assertThrows(IllegalArgumentException.class,
+                    () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+            assertTrue(early.getMessage().contains("requires 2024 or later"));
+            plan.setPlanningAssumptions(assumptions);
+            var opening = assertThrows(IllegalArgumentException.class,
+                    () -> plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+                            new com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData(2026, amount("500000"), ZERO)));
+            assertTrue(opening.getMessage().contains("only valid for owner-RMD-eligible"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01null", "I01", "I01adv"})
+    void employerAvailabilityAndSameOwnerRothDestinationStillControlConversion(String route, @TempDir Path scratch)
+            throws Exception {
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var suffix = "-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY";
+        for (var status : List.of("Closed", "Available")) {
+            var plan = CompatibilityFixtures.planForResults(scratch, route + "-MI-productConvert" + status + suffix);
+            var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                    IndependentTaxProjection.executeFrozen(plan, rules, null));
+            money(status.equals("Available") ? "25000" : "0", completed.projection().getFirstYear().getRothConversion());
+        }
+        var mixed = CompatibilityFixtures.planForResults(scratch, route + "-MI-productConvertAvailable" + suffix);
+        var portfolio = mixed.getAccountPortfolio();
+        portfolio.removeAccount(portfolio.getAccounts().getLast());
+        portfolio.addAccount(new SepIRA("SEP", AccountOwnership.PRIMARY, amount("20000")));
+        portfolio.addAccount(new Roth403B("Designated Roth", AccountOwnership.PRIMARY, amount("50000")));
+        var noDestination = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(mixed, rules, null));
+        money("0", noDestination.projection().getFirstYear().getRothConversion());
     }
 
     @ParameterizedTest
