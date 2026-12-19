@@ -270,3 +270,7 @@ See the [implementation evidence and exact scope](../TAX-CONFIG-B2-D-INDEPENDENT
 * **History.** Complete version 10 records the independent policy, scope, original plan, reviewed federal, NIIT and Single Life rules, and applicable owner-access decision. Annual evidence and account ledgers remain tied to the accepted role. Older builds may reject V10. Existing V4 Beneficiary projections still use their own annual evidence and, where required, an installed table verified by digest. V9 retains its original legacy provenance. No old result is upgraded.
 
 See the [restoration evidence, scope and outstanding restrictions](../TAX-CONFIG-B2-E2-INDEPENDENT-FEDERAL-RESTORATION.md).
+
+### Legacy and independent execution limits (TAX-CONFIG-B2-G)
+
+The [preservation review](../TAX-CONFIG-B2-G-LEGACY-CAPABILITY-PRESERVATION-AND-DISPATCH-BRIDGE.md) found that the same state and NIIT choices can still select different financial coverage or fail admission under independent execution. In four scheduled survivor cases, both runs calculated zero NIIT but only the legacy run carried limited-source exclusions. The existing desktop selector, approved source policies and saved results remain unchanged.

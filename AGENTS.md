@@ -427,6 +427,107 @@ reference-only for weighted scenarios; preserve Stage 5G exact second-death
 endings and SS precise-PV ranking. Non-table expandable sections use natural
 content height in the outer analyzer scroller; ranking tables remain bounded.
 
+## Mandatory Reuse-First Financial Architecture Policy
+
+Before implementing any new financial calculation, account type,
+tax rule, inheritance behavior, or projection feature:
+
+1. Audit the existing repository for equivalent functionality.
+2. Trace the relevant production execution paths.
+3. Review existing tests, numerical oracles, historical contracts,
+   and prior phase reports.
+4. Classify functionality as:
+    - Already implemented and reusable
+    - Implemented but requiring extension
+    - Genuinely missing
+5. Reuse canonical financial calculations wherever possible.
+6. Do not introduce competing financial algorithms or duplicate
+   tax, RMD, conversion, inheritance, or funding logic.
+7. Justify any new financial calculation or service in the phase report.
+8. Preserve all previously certified financial behavior and
+   historical replay contracts.
+9. If equivalent implementations conflict, stop and report the
+   architectural discrepancy before changing financial behavior.
+
+The objective is one coherent financial execution architecture,
+not separate implementations for individual account families,
+states, tax modes, or analysis features.
+
+Every new retained financial event, receipt treatment or historical schema must be tested through production Save, Save As, Close/Open, historical replay and both Swap directions. In-memory round-trip tests alone are insufficient.
+
+Any new federal-only historical schema must be certified through the actual Results-screen View PDF and Save PDF workflows, not merely through direct PDF exporter tests.
+
+
+### Financial Account Withdrawal Accessibility
+
+Aledrix uses an Owner-Accessible Account Assumption.
+
+- All supported financial accounts are assumed available for
+  ordinary withdrawals by their authorized modeled owner,
+  regardless of age, employment status, or employer-plan
+  distribution restrictions.
+- Do not introduce age-based or employer-plan access gates
+  into ordinary spending, healthcare, Medicare, or tax funding.
+- Preserve account-specific federal and state income-tax
+  treatment, RMD obligations, Roth conversion eligibility,
+  rollover rules, and spousal inheritance authority.
+- Ordinary withdrawal accessibility does not establish
+  eligibility for Roth conversions or retirement rollovers.
+- Early-distribution penalties and actual plan-access
+  restrictions are outside the modeled scope and must be
+  disclosed as limitations.
+- Do not treat the unrestricted-access assumption as
+  evidence that an actual account is legally withdrawable
+  or that distributions are penalty-free.
+- Changes affecting financial semantics require targeted
+  regression tests and modeling-policy documentation.
+
+
+
+GIT OPERATIONS POLICY
+
+Codex is authorized to perform ordinary Git
+operations without requesting separate user
+approval for each command when the current
+task explicitly includes a Git checkpoint.
+
+Authorized operations include:
+
+- git status
+- git diff
+- git add (explicit approved paths only)
+- git commit
+- git tag -a
+- git push origin main
+- git push origin <approved-tag>
+
+Before committing:
+
+1. Verify the exact intended file scope.
+2. Confirm required tests passed.
+3. Exclude unrelated user modifications.
+4. Verify the staged changes.
+5. Confirm no unexpected repository state.
+
+Codex must never perform:
+
+- Force pushes.
+- Destructive resets.
+- Unrequested branch deletion.
+- Existing tag replacement.
+- Discarding unrelated user changes.
+
+Stop if verification fails, remote history
+diverges, or the task does not authorize
+creating a checkpoint.
+
+A task that explicitly prohibits commits
+or pushes still overrides this permission.
+
+After completing a checkpoint, report
+the commit SHA, tag and remote verification.
+
+
 ## Financial Calculation and Licensing Separation
 
 This approved target governs new work. Legacy execution still depends on modes. Decoupling and support for all six state-tax and NIIT combinations remain incomplete. Implementation requires separate owner authorization.
@@ -705,3 +806,139 @@ Selecting focused tests instead of repeatedly executing an unchanged full regres
 The Mandatory Financial Scope Management and Mandatory Reuse-First Financial Architecture policies remain fully applicable.
 
 This policy governs future architectural audits, incremental implementation phases, financial restoration phases, certification checkpoints and GitHub synchronization activities.
+
+
+## Pre-Production Historical Compatibility Policy
+
+### 1. Product status
+
+Aledrix Retirement Planning is currently a pre-production application.
+
+Backward compatibility with saved plans, historical projections, saved analyzer results and persistence formats generated by earlier development releases is not a mandatory product requirement.
+
+The owner accepts recreating development plans, projections and analysis results when doing so materially simplifies implementation or reduces architectural complexity.
+
+Do not assume that backward compatibility with every previously implemented persistence format or projection authority must be maintained indefinitely.
+
+### 2. Mandatory financial preservation
+
+Relaxing historical compatibility requirements does not relax financial correctness requirements.
+
+The following remain mandatory:
+
+- Preservation of certified financial calculations.
+- Preservation of existing supported financial capabilities.
+- Preservation of genuine financial eligibility and admission safeguards.
+- Preservation of certified federal and state-tax calculation behavior.
+- Preservation of account ownership, succession, RMD, Roth conversion, spending and tax-funding semantics.
+- Preservation of meaningful financial regression assertions and independently established financial oracles.
+- Preservation of accurate financial reporting and modeling disclosures.
+
+Distinguish changes to historical representation from changes to actual financial behavior.
+
+No financial regression oracle may be regenerated merely to accommodate a representation change.
+
+### 3. Current-version application functionality
+
+The following current-version capabilities must remain functional and reliable:
+
+- Save, Save As, Close and Open.
+- Projection persistence and restoration.
+- Current and Baseline projection management.
+- Swap Current and Baseline.
+- Deterministic projection replay.
+- Financial evidence integrity and validation.
+- Results Summary, Yearly Details and Account Projection Ledger.
+- PDF reporting and export.
+- Analyzer result persistence, association and reproducibility for supported analyzer capabilities.
+- Cancellation and stale-result protection.
+
+Historical compatibility retirement must not be confused with removal of current-version application functionality.
+
+### 4. Historical authority and persistence architecture
+
+Reuse existing projection authorities, financial workers, serialization mechanisms and replay infrastructure whenever they can truthfully and safely represent the required financial behavior.
+
+Do not introduce a new projection authority, annual financial schema, saved-plan schema, migration mechanism or parallel execution path solely to preserve compatibility with obsolete development releases.
+
+A new version or evidence contract is appropriate when existing contracts cannot truthfully represent newly supported financial behavior or preserve current-version evidence integrity.
+
+A materially different serialized meaning requires a distinct version identifier.
+
+Do not remove existing historical readers, writers or authorities merely because backward compatibility is optional. Retain them when their continued use is less expensive or less risky than their removal.
+
+Historical infrastructure simplification or retirement requires a demonstrated benefit and explicit owner authorization.
+
+### 5. Regression testing requirements
+
+Preserve substantive financial regression coverage regardless of the historical formats used by existing tests.
+
+When historical compatibility creates an implementation obstacle:
+
+- Determine whether the affected tests protect financial correctness, current-version integrity or exclusively obsolete backward compatibility.
+- Preserve substantive financial assertions and genuine safeguards.
+- Prefer adapting test infrastructure over discarding valuable financial tests.
+- Identify representation-specific assertions separately from financial assertions.
+- Obtain owner approval before retiring historical compatibility tests or changing certified regression expectations.
+
+Do not delete, disable, skip or weaken tests merely to accommodate implementation changes.
+
+Do not treat a passing test suite obtained by weakening financial assertions as evidence of successful implementation.
+
+### 6. Implementation efficiency
+
+Prioritize restoration and expansion of supported financial capabilities over maintenance of obsolete development-release compatibility.
+
+When multiple implementation approaches are available, prefer the approach that:
+
+- Reuses the existing financial calculation architecture.
+- Preserves completed and certified financial work.
+- Minimizes unnecessary architectural complexity.
+- Avoids duplicate financial workers and parallel execution paths.
+- Preserves meaningful regression coverage.
+- Maintains current-version application functionality.
+- Minimizes unnecessary migration and backward-compatibility work.
+
+Do not initiate a broad historical infrastructure redesign solely because backward compatibility is no longer mandatory.
+
+Use bounded, incremental implementation whenever practical.
+
+### 7. Independent financial configuration
+
+This policy does not change the approved independent financial configuration architecture.
+
+All six combinations of state-tax method and federal NIIT remain in scope:
+
+- State OFF / NIIT OFF.
+- State OFF / NIIT ON.
+- State ESTIMATOR / NIIT OFF.
+- State ESTIMATOR / NIIT ON.
+- State INDIVIDUAL_STATE / NIIT OFF.
+- State INDIVIDUAL_STATE / NIIT ON.
+
+Basic and Advanced remain reserved for future product licensing and presentation-layer availability. They must not determine live independent financial calculation behavior.
+
+### 8. Owner authorization boundaries
+
+This policy supersedes earlier requirements that treated backward compatibility with obsolete development-release plans, projections and analyzer results as mandatory.
+
+It does not independently authorize:
+
+- Changes to certified financial calculations.
+- Changes to financial modeling policies.
+- Removal of genuine financial safeguards.
+- Unapproved financial admission transitions.
+- Retirement of existing projection authorities.
+- Changes to certified financial regression expectations.
+- Broad architectural redesign.
+- Removal of current-version application functionality.
+
+When historical compatibility is the primary obstacle to implementing a financial capability, identify the obstacle and recommend the smallest practical solution consistent with this policy.
+
+Obtain owner authorization before making material destructive, financial policy or architectural changes.
+
+### 9. Future production compatibility
+
+This policy applies during the pre-production development period.
+
+Before Aledrix enters active production, establish a formal production compatibility, persistence versioning, migration and data-retention policy appropriate for customer-owned financial plans and projection history.

@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.financial.*;
 import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
@@ -7,14 +8,20 @@ import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
+import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.*;
+import com.daviddunn.retirementplanner.domain.tax.state.ProductionStateTaxService;
+import com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
@@ -24,6 +31,24 @@ public class IndependentTaxProjectionTest {
             new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON);
     private static final TaxCalculationOptions MICHIGAN_NO_NIIT =
             new TaxCalculationOptions(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
+
+    @Test
+    void explicitFederalOffBypassesTheDetailedCalculatorEvenForTaxFunding(@TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I01adv-MI-singleRmdEmployerConvert");
+        var state = new ProductionStateTaxService(
+                Map.of(StateTaxJurisdiction.MI, request -> {
+                    throw new AssertionError("Detailed state pricing invoked with explicit state OFF");
+                }));
+        var rules = BasicEstimatedGovernmentRules.captureBundled();
+        var worker = ProjectionEngine.forFrozenIndependentTaxPolicy(
+                new TaxFundingCalculator(state).withNiitMode(NiitCalculationMode.OFF), rules.rules());
+        var expected = assertInstanceOf(ProjectionExecutionResult.Completed.class, worker.projectFederalOnly(plan));
+        var actual = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, rules.rules(), null));
+        assertTrue(actual.completedYears().stream().anyMatch(y -> y.getTaxFundingWithdrawal().signum() > 0));
+        assertEquals(RetainedProjectionSnapshot.captureFederalOnly(expected),
+                RetainedProjectionSnapshot.captureFederalOnly(actual));
+    }
 
     @ParameterizedTest
     @EnumSource(value = StateTaxJurisdiction.class, names = {"MI", "AR", "CA"})

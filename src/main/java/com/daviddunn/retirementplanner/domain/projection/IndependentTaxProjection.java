@@ -59,7 +59,6 @@ public final class IndependentTaxProjection {
         if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR) {
             throw new UnsupportedOperationException("Estimator execution requires frozen reviewed assumptions.");
         }
-        requireCapability(plan, options);
         boolean federalOnly = options.stateMode() == StateIncomeTaxMode.OFF;
         boolean modeled = options.niitMode() == NiitCalculationMode.ON;
         if (!modeled && niitRules != null) throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
@@ -67,6 +66,7 @@ public final class IndependentTaxProjection {
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
                 modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
+        requireCapability(plan, options, engine);
         return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
 
@@ -81,13 +81,13 @@ public final class IndependentTaxProjection {
         if (!federalOnly && !detailedMichigan) {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
-        requireCapability(plan, options);
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
+        requireCapability(plan, options, engine);
         var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
         return new Result(options, residence, outcome);
     }
 
-    private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
+    private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();
         var conversion = plan.getRothConversionRequest();
@@ -110,8 +110,13 @@ public final class IndependentTaxProjection {
                 && (options.niitMode() == NiitCalculationMode.ON || !plan.getConditionalBenefits().isEmpty())
                 && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
 
-        // Preserve unverified legacy bridges in the original execution contract.
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
+            // Ordinary federal settlement already binds both switches explicitly. Keep the
+            // existing admission contract for expanded products and retirement succession.
+            if (accounts.stream().noneMatch(account -> account.getType().isSepOrSimpleIra()
+                    || account.getType().requiresExpandedEmployerFederalProfile())
+                    && engine.federalOnlyRetirementDecision(plan).status()
+                            == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) return;
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
                 throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
             return;
