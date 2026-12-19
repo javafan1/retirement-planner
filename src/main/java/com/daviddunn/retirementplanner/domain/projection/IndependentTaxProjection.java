@@ -87,14 +87,40 @@ public final class IndependentTaxProjection {
         return new Result(options, residence, outcome);
     }
 
-    /** The ordinary federal IRA worker excludes mixed products and survivor conversions. */
+    /** Original products supported by the independent federal workers without survivor conversions. */
     static boolean ordinaryFederalSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
-        return decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
-                && FederalRetirementIntegration.supportsTaxSources(plan)
-                && plan.getAccountPortfolio().getAccounts().stream().allMatch(account -> switch (account.getType()) {
-                    case TRADITIONAL_IRA, SEP_IRA, SIMPLE_IRA, CHECKING, BROKERAGE -> true;
-                    default -> false;
-                });
+        if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                || !FederalRetirementIntegration.supportsTaxSources(plan)) return false;
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
+        if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA)) {
+            // A survivor's own Roth is not a request for Roth succession.
+            return FederalRetirementIntegration.ordinaryIraSources(plan)
+                    && accounts.stream().filter(account -> account.getType() == AccountType.ROTH_IRA)
+                            .allMatch(account -> deaths.isAlive(account.getOwnership(), decision.year()));
+        }
+        if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROLLOVER_IRA)) {
+            return accounts.stream().allMatch(account -> switch (account.getType()) {
+                case ROLLOVER_IRA, CHECKING -> true;
+                default -> false;
+            });
+        }
+        // One employer family with its own minimums and an optional survivor IRA.
+        var employer = accounts.stream().map(account -> account.getType())
+                .filter(AccountType::isPretaxEmployerPlan).findFirst().orElse(null);
+        if (employer != null) {
+            return accounts.stream().allMatch(account -> switch (account.getType()) {
+                case TRADITIONAL_401K, TRADITIONAL_403B -> account.getType() == employer;
+                case TRADITIONAL_IRA -> deaths.isAlive(account.getOwnership(), decision.year());
+                case CHECKING -> true;
+                default -> false;
+            });
+        }
+        return accounts.stream().allMatch(account -> switch (account.getType()) {
+            case TRADITIONAL_IRA, SEP_IRA, SIMPLE_IRA, CHECKING, BROKERAGE -> true;
+            default -> false;
+        });
     }
 
     private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {

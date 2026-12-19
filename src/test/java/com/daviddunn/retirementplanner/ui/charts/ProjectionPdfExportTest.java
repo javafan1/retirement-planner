@@ -38,6 +38,10 @@ class ProjectionPdfExportTest {
             "I01null-MI-couplePrimaryDiesYoung",
             "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
             "I01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-reportedBen",
+            "I01null-MI-successPrimaryDiesRmdPostReserveOwner-ROLLOVER_IRA-PRIMARY",
+            "I01adv-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
+            "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY",
             "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
             "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
     void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
@@ -73,7 +77,17 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains("State income tax: OFF"));
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
-                if (id.contains("Dies")) {
+                // Details show the household total. The PDF lists successor receipts separately.
+                if (id.contains("LateReserveCombo")) {
+                    assertEquals(0, new BigDecimal("30094.02").compareTo(accepted.annual().years().get(3).rmdDuring()));
+                    assertEquals(0, new BigDecimal("44856.59").compareTo(accepted.annual().years().getLast().rmdDuring()));
+                    assertTrue(pdf.contains("20,062.68") && pdf.contains("34,870.85"), id);
+                    assertEquals(id.contains("Owner"), pdf.contains("404,501.83"), id);
+                    assertEquals(id.contains("Owner"), pdf.contains("9,985.74"), id);
+                } else if (id.contains("reportedBen")) {
+                    assertEquals(0, new BigDecimal("19118.96").compareTo(accepted.annual().years().getLast().rmdDuring()));
+                    assertTrue(pdf.contains("9,248.12"), id);
+                } else if (id.contains("Dies")) {
                     assertTrue(pdf.contains(id.contains("Young") ? "1,613.64"
                             : id.contains("Ben") ? "36,065.77" : "20,946.50"), id);
                 }
@@ -110,10 +124,13 @@ class ProjectionPdfExportTest {
                     boolean beneficiary = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions()
                             .getSpousalInheritance().treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
                     var survivor = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "SPOUSE" : "PRIMARY";
-                    boolean restricted = year.getCalendarYear() == death.getDeathYear();
-                    assertEquals(restricted ? "Unavailable" : survivor + (beneficiary ? " (beneficiary)" : ""),
+                    boolean atDeath = year.getCalendarYear() == death.getDeathYear();
+                    boolean minimumDue = atDeath && death.getDeathYear() == 2037;
+                    assertEquals(minimumDue ? survivor + " (RMD recipient)"
+                            : atDeath ? "Unavailable" : survivor + (beneficiary ? " (beneficiary)" : ""),
                             table.getColumns().get(4).getCellData(i));
-                    assertEquals(restricted ? "Restricted" : beneficiary ? "Spouse as Beneficiary" : "Spouse as Owner",
+                    assertEquals(minimumDue ? "Death-year RMD"
+                            : atDeath ? "Restricted" : beneficiary ? "Spouse as Beneficiary" : "Spouse as Owner",
                             table.getColumns().get(5).getCellData(i));
                 }
             }

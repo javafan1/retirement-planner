@@ -32,7 +32,11 @@ import static com.daviddunn.retirementplanner.app.baseline.BaselineDetailsTest.s
 class ProjectionSnapshotPersistenceTest {
     @ParameterizedTest
     @ValueSource(strings = {"I01null-MI-couplePrimaryDiesYoung",
-            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE"})
+            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "I01adv-MI-reportedBen",
+            "I01null-MI-successPrimaryDiesRmdPostReserveOwner-ROLLOVER_IRA-PRIMARY",
+            "I01adv-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
+            "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY"})
     void ordinaryIndependentSuccessionRejectsFalseEvidence(String id, @TempDir Path scratch) throws Exception {
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
         var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
@@ -51,14 +55,16 @@ class ProjectionSnapshotPersistenceTest {
         var changes = new ArrayList<String>();
         var document = frozen.planDocument();
         boolean young = id.contains("Young");
+        var account = snapshot.annual().accounts().getFirst();
+        var other = account.owner() == AccountOwnership.PRIMARY ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        int death = plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear();
+        boolean owner = document.contains("SPOUSE_AS_OWNER");
         var mapper = new ObjectMapper();
         for (var altered : List.of(
-                document.replace(young ? "\"ownership\":\"PRIMARY\"" : "\"ownership\":\"SPOUSE\"",
-                        young ? "\"ownership\":\"SPOUSE\"" : "\"ownership\":\"PRIMARY\""),
-                document.replace(young ? "SPOUSE_AS_OWNER" : "SPOUSE_AS_BENEFICIARY",
-                        young ? "SPOUSE_AS_BENEFICIARY" : "SPOUSE_AS_OWNER"),
-                document.replace(young ? "\"deathYear\":2027" : "\"deathYear\":2036",
-                        young ? "\"deathYear\":2028" : "\"deathYear\":2035"))) {
+                document.replace("\"ownership\":\"" + account.owner() + "\"", "\"ownership\":\"" + other + "\""),
+                document.replace(owner ? "SPOUSE_AS_OWNER" : "SPOUSE_AS_BENEFICIARY",
+                        owner ? "SPOUSE_AS_BENEFICIARY" : "SPOUSE_AS_OWNER"),
+                document.replace("\"deathYear\":" + death, "\"deathYear\":" + (young ? death + 1 : death - 1)))) {
             assertNotEquals(document, altered);
             var forged = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
                     altered, frozen.governmentRules(), null).document();
@@ -66,7 +72,21 @@ class ProjectionSnapshotPersistenceTest {
             assertNotEquals(text, changed);
             changes.add(changed.replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(forged)));
         }
-        if (young) {
+        if (account.type().isPretaxEmployerPlan()) {
+            changes.add(text.replace("\"priorBalance\":439372.68", "\"priorBalance\":439373.68"));
+            changes.add(text.replace("\"divisor\":12.6", "\"divisor\":12.7"));
+            changes.add(text.replace("MODELED_SPOUSAL_DEATH_YEAR_" + (owner ? "401K" : "403B") + "_V1",
+                    "MODELED_SPOUSAL_DEATH_YEAR_IRA_V1"));
+            if (owner) {
+                changes.add(text.replace("\"eligibleTransferredBalance\":404501.83", "\"eligibleTransferredBalance\":404502.83"));
+            }
+        } else if (account.type() == AccountType.ROLLOVER_IRA) {
+            changes.add(text.replace("\"type\":\"ROLLOVER_IRA\"", "\"type\":\"TRADITIONAL_IRA\""));
+            changes.add(text.replace("MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1", "MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1"));
+        } else if (id.contains("reportedBen")) {
+            changes.add(text.replace("\"type\":\"ROTH_IRA\"", "\"type\":\"TRADITIONAL_IRA\""));
+            changes.add(text.replace("\"firstDistributionYear\":2037", "\"firstDistributionYear\":2036"));
+        } else if (young) {
             changes.add(text.replace("MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1", "MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1"));
             changes.add(text.replace(snapshot.provenance(), snapshot.provenance() + CompleteProjectionSnapshot.OWNER_ACCESSIBLE_SUCCESSOR_STAMP));
         } else {

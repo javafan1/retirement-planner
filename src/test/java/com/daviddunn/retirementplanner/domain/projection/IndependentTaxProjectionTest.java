@@ -73,6 +73,39 @@ public class IndependentTaxProjectionTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"ROLLOVER_IRA", "TRADITIONAL_401K", "TRADITIONAL_403B"})
+    void youngSuccessorFundsSpendingAndTaxAfterReserveRunsOut(String product, @TempDir Path scratch) throws Exception {
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        RetainedProjectionSnapshot reference = null;
+        for (var route : List.of("I01", "I01null", "I01adv")) {
+            var plan = CompatibilityFixtures.planForResults(scratch,
+                    route + "-MI-successPrimaryDiesYoungReserveOwner-" + product + "-PRIMARY");
+            // Cover only the opening and death years, forcing actual successor debits from January onward.
+            plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("60000"));
+            assertTrue(ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
+            var original = CompleteProjectionSnapshot.freeze(plan);
+            var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                    IndependentTaxProjection.executeFrozen(plan, rules, null));
+            var annual = RetainedProjectionSnapshot.captureFederalOnly(outcome);
+            assertEquals(original, CompleteProjectionSnapshot.freeze(plan));
+            if (reference == null) reference = annual;
+            else assertEquals(reference, annual);
+            assertEquals(AccountType.valueOf(product), annual.accounts().getFirst().type());
+            for (var year : annual.years().subList(2, 4)) {
+                var debits = year.sources().stream().filter(s -> s.account() != null).toList();
+                assertEquals(List.of("CASH_FLOW", "TAX_FUNDING"), debits.stream().map(s -> s.purpose().name()).toList());
+                assertEquals(0, new BigDecimal("30000").compareTo(debits.getFirst().gross()));
+                assertEquals(new BigDecimal("1613.6357854412800000"), debits.getLast().gross());
+                for (var debit : debits) {
+                    assertEquals(0, debit.account().account());
+                    assertEquals(AccountOwnership.SPOUSE, debit.owner());
+                    assertNotNull(debit.successorOrdinaryTreatment());
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I01", "I01null", "I01adv"})
     void conflictingDecedentRecordsAndFinalYearDeathsRemainUnsupported(String route, @TempDir Path scratch)
             throws Exception {

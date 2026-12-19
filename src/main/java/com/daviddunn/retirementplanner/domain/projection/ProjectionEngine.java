@@ -914,10 +914,11 @@ public class ProjectionEngine {
                             SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, invalid.getMessage());
                 }
             }
-            // V4 already retains each applicable divisor. For newly admitted beneficiary
-            // requests bind the reviewed table by digest too, never an unchecked installation.
+            // A post-RBD employer Owner rollover also pays a beneficiary minimum before transfer.
+            boolean rolloverMinimum = ordinaryIndependentSuccession && decision.deathYearMinimumPolicy()
+                    && (hasOriginal401k(plan) || hasOriginal403b(plan));
             if (independent != null && beneficiaryRules == null
-                    && decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
+                    && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)
                     && (independent.options().niitMode() == NiitCalculationMode.ON
                             || !plan.getConditionalBenefits().isEmpty()
                             || ordinaryIndependentSuccession)) {
