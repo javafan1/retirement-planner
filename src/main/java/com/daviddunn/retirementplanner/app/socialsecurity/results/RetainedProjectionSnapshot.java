@@ -551,10 +551,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                         event.eligibleTransferredBalance()));
             }
         }
-        if (federalOnly && (com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
-                .isFrozenAdvancedIraVersion(verified.version())
-                || verified.version() == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
-                        .FROZEN_INDEPENDENT_FEDERAL_VERSION)) {
+        if (federalOnly && verified.usesFrozenFederalOwnershipForReporting()) {
             var resolver = verified.frozenFederalOwnershipForReporting(frozen, Map.copyOf(events));
             return resolver == null ? year -> List.of() : year -> {
                 var dispositions = resolver.apply(year).accounts();

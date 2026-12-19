@@ -4,8 +4,12 @@ import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
 import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.financial.CheckingAccount;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
+import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption;
 import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
+import com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition;
 import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
@@ -91,7 +95,24 @@ class T01FederalDispatchTest {
         verifyProfile(profile, profile.contains("_IRA-") ? 16 : 20);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"MI-couplePrimaryDiesYoung", "MI-couplePrimaryDiesRmd", "MI-coupleSpouseDiesRmdPost",
+            "MI-couplePrimaryDiesPension", "MI-couplePrimaryDiesPensionSurv", "MI-coupleSpouseDiesBothPensionSurv",
+            "MI-coupleSpouseDiesRmdBen", "MI-couplePrimaryDiesRmdBen", "MI-couplePrimaryDiesBroker",
+            "MI-successPrimaryDiesRmdPostReserveOwner-TRADITIONAL_IRA-PRIMARY",
+            "MI-successPrimaryDiesYoungReserveOwner-TRADITIONAL_IRA-PRIMARY",
+            "MI-successPrimaryDiesRmdPostReserveBen-TRADITIONAL_IRA-PRIMARY",
+            "MI-successSpouseDiesRmdPostReserveOwner-TRADITIONAL_IRA-SPOUSE",
+            "MI-successSpouseDiesRmdPostReserveBen-TRADITIONAL_IRA-SPOUSE"})
+    void traditionalSuccession(String profile) throws Exception {
+        verifyProfile(profile, 16, true);
+    }
+
     private void verifyProfile(String profile, int schema) throws Exception {
+        verifyProfile(profile, schema, false);
+    }
+
+    private void verifyProfile(String profile, int schema, boolean succession) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var id = "I01-" + profile;
@@ -100,7 +121,8 @@ class T01FederalDispatchTest {
             var reference = session.controller.getAcceptedProjectionSnapshot();
             assertOff(reference, schema);
             assertEquals(FinancialCalculationMode.BASIC, reference.restoreInputs().getFinancialCalculationMode());
-            assertTrue(reference.provenance().endsWith("/NO_FEDERAL_SUCCESSION_REQUIRED"));
+            if (succession) assertSuccession(reference);
+            else assertTrue(reference.provenance().endsWith("/NO_FEDERAL_SUCCESSION_REQUIRED"));
             for (var route : List.of("I01null", "I01adv")) {
                 var variant = route + "-" + profile;
                 var scenario = fixtures.create(variant);
@@ -118,6 +140,7 @@ class T01FederalDispatchTest {
                 assertTrue(snapshot.matches(scenario.plan()));
                 assertFalse(snapshot.matches(reference.restoreExecutionPlan()));
                 assertEquivalent(reference, snapshot);
+                if (succession) assertSuccession(snapshot);
                 for (var key : List.of("rows", "evidence", "ledgerDigest", "replay")) {
                     assertEquals(observed.get(key), comparison.get(key), key);
                 }
@@ -125,13 +148,71 @@ class T01FederalDispatchTest {
         }
     }
 
+    private static void assertSuccession(CompleteProjectionSnapshot snapshot) {
+        assertEquals("INDEPENDENT_STATE_OFF_NIIT_OFF_V1/FEDERAL-ONLY-STATE-LOCAL-OFF-V1/FEDERAL_COMPOSITION_SUPPORTED",
+                snapshot.provenance());
+        CompatibilityLedger.verifySuccession(snapshot);
+        assertTrue(snapshot.usesFrozenFederalOwnershipForReporting());
+        var inputs = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
+        var plan = inputs.plan();
+        var capability = FederalRetirementCapability.inspect(plan, inputs.governmentRules().rules(), false);
+        assertNull(capability.restriction());
+        var decision = capability.retirement();
+        var assumptions = plan.getPlanningAssumptions();
+        assertEquals(assumptions.getDeathScenarioAssumptions().getDeathYear(), decision.year());
+        assertEquals(assumptions.getEconomicAssumptions().getSpousalInheritance().treatment(), decision.election());
+        var years = snapshot.annual().years();
+        var survivor = assumptions.getDeathScenarioAssumptions().getDeathScenario() == DeathScenario.PRIMARY_DIES
+                ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var ownership = snapshot.annual().traditionalOwnershipForReporting(snapshot);
+        boolean beneficiary = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
+        var death = years.stream().filter(y -> y.year() == decision.year()).findFirst().orElseThrow();
+        // January 1 deaths through 2036 precede the April 2036 RBD, even for the Post fixtures.
+        assertTrue(death.sources().stream().noneMatch(s -> s.successorRmdTreatment() != null
+                || s.successorOrdinaryTreatment() != null));
+        boolean bothHaveIras = snapshot.annual().accounts().stream().allMatch(a -> a.type().requiresIndividualOwnership());
+        assertEquals(decision.year() >= 2035 && bothHaveIras, death.rmdDuring().signum() > 0);
+        assertEquals(decision.year() >= 2035, years.getLast().rmdDuring().signum() > 0);
+        assertEquals(snapshot.annual().accounts().stream().anyMatch(a -> a.owner() == AccountOwnership.JOINT),
+                snapshot.appliesTaxableSurvivorship());
+        for (var year : years) {
+            assertEquals(0, year.rmdBefore().signum());
+            assertEquals(0, year.federalDeduction().compareTo(new BigDecimal(year.year() <= decision.year() ? "32200" : "16100")));
+            for (var balance : year.balances()) {
+                var account = snapshot.annual().accounts().get(balance.account());
+                if (account.owner() == AccountOwnership.JOINT) {
+                    if (year.year() < decision.year()) assertNull(balance.taxableSuccession());
+                    else assertEquals(survivor, balance.taxableSuccession().survivor());
+                } else if (account.owner() != survivor && year.year() > decision.year()) {
+                    var successor = ownership.apply(year.year()).get(balance.account());
+                    assertEquals(survivor, successor.effectiveRmdRecipient().orElseThrow());
+                    assertEquals(beneficiary ? RetirementOwnershipDisposition.Status.ELIGIBLE_SPOUSAL_BENEFICIARY
+                            : RetirementOwnershipDisposition.Status.ELIGIBLE_SUCCESSOR_OWNERSHIP, successor.status());
+                }
+            }
+        }
+        if (beneficiary) {
+            var obligations = snapshot.annual().beneficiaryIraObligations();
+            assertEquals(years.getLast().year() - decision.year(), obligations.size());
+            for (var due : obligations) {
+                assertEquals(survivor, due.beneficiary());
+                assertEquals(decision.year() + 1, due.firstDistributionYear());
+                assertEquals(new BigDecimal(due.year() == 2036 ? "14.1" : "13.3"), due.divisor());
+                var prior = years.get(due.year() - years.getFirst().year() - 1);
+                var account = snapshot.annual().accounts().getFirst().owner() == due.decedent() ? 0 : 1;
+                assertEquals(0, prior.balances().get(account).endingBalance().compareTo(due.priorBalance()));
+            }
+        } else {
+            assertNull(snapshot.annual().beneficiaryIraObligations());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"I01null", "I01adv"})
-    void specializedProductsDoNotAuthorizeSuccession(String route) throws Exception {
+    void ordinarySuccessionDoesNotAuthorizeEmployerOrConversionProfiles(String route) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
-        for (var profile : List.of("MI-successPrimaryDiesRmdPostReserveOwner-SEP_IRA-PRIMARY",
-                "MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
+        for (var profile : List.of("MI-couplePrimaryDiesRmdConvertSched", "FL-funded",
                 "MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
                 "FL-all18SpouseDiesBen")) {
             var plan = fixtures.create(route + "-" + profile).plan();
@@ -139,6 +220,21 @@ class T01FederalDispatchTest {
                     () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
             assertTrue(failure.getMessage().contains("certified Basic retirement capability"));
         }
+    }
+
+    static Stream<String> sepSimpleSuccessionProfiles() {
+        return Stream.of("SEP_IRA", "SIMPLE_IRA").flatMap(type -> Stream.of(
+                "MI-successPrimaryDiesRmdPostReserveOwner-" + type + "-PRIMARY",
+                "MI-successPrimaryDiesYoungReserveOwner-" + type + "-PRIMARY",
+                "MI-successPrimaryDiesRmdPostReserveBen-" + type + "-PRIMARY",
+                "MI-successSpouseDiesRmdPostReserveOwner-" + type + "-SPOUSE",
+                "MI-successSpouseDiesRmdPostReserveBen-" + type + "-SPOUSE"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("sepSimpleSuccessionProfiles")
+    void sepSimpleSuccession(String profile) throws Exception {
+        verifyProfile(profile, 16, true);
     }
 
     @ParameterizedTest
@@ -157,6 +253,14 @@ class T01FederalDispatchTest {
     })
     void specializedHistory(String id) throws Exception {
         verifyHistory(id, id.contains("_IRA-") ? 16 : 20, "g1b");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01null-MI-couplePrimaryDiesYoung",
+            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "I01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY"})
+    void successionHistory(String id) throws Exception {
+        verifyHistory(id, 16, "g1c");
     }
 
     private void verifyHistory(String id, int schema, String phase) throws Exception {
@@ -180,6 +284,10 @@ class T01FederalDispatchTest {
                     snapshot.nonInvestable(), snapshot.summary(), snapshot.people()));
             assertSame(snapshot, session.controller.getAcceptedProjectionSnapshot());
             StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
+            if (phase.equals("g1c")) {
+                assertSuccession(snapshot);
+                assertSuccession(session.controller.getAcceptedProjectionSnapshot());
+            }
             if (Boolean.getBoolean("aledrix." + phase + ".fixtures")) {
                 var folder = Files.createDirectories(Path.of("target", "b2" + phase, "windows"));
                 var file = folder.resolve(id + ".json");
@@ -200,9 +308,21 @@ class T01FederalDispatchTest {
             "L03-MI-product-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY", "L01-MI-product-ROTH_403B-SPOUSE",
             "L03-MI-product-ROTH_GOVERNMENTAL_457B-PRIMARY"})
     void specializedLegacyInputs(String id) throws Exception {
+        verifyLegacyInputs(id, "g1b", id.startsWith("L01") ? 2 : id.contains("SIMPLE") ? 6 : id.contains("TRADITIONAL") ? 7 : 8);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"L01-MI-couplePrimaryDiesYoung",
+            "L03-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "L01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY"})
+    void successionLegacyInputs(String id) throws Exception {
+        verifyLegacyInputs(id, "g1c", id.startsWith("L01") ? 2 : 6);
+    }
+
+    private void verifyLegacyInputs(String id, String phase, int version) throws Exception {
         var fixture = new CompatibilityFixtures(directory).create(id);
-        var folder = Boolean.getBoolean("aledrix.g1b.fixtures")
-                ? Files.createDirectories(Path.of("target", "b2g1b", "windows")) : directory;
+        var folder = Boolean.getBoolean("aledrix." + phase + ".fixtures")
+                ? Files.createDirectories(Path.of("target", "b2" + phase, "windows")) : directory;
         var file = folder.resolve(id + ".json");
         assertFalse(Files.exists(file), "Use a fresh fixture directory");
         var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
@@ -214,8 +334,8 @@ class T01FederalDispatchTest {
             assertEquals("CALCULATED", result.get("outcome"), id);
             var role = session.controller.getAcceptedProjectionSnapshot();
             assertFalse(role.independentTaxPolicy());
-            assertEquals(id.startsWith("L01") ? 2 : id.contains("SIMPLE") ? 6 : id.contains("TRADITIONAL") ? 7 : 8,
-                    role.version());
+            assertEquals(version, role.version());
+            if (phase.equals("g1c")) CompatibilityLedger.verifySuccession(role);
             for (var year : role.restoreProjection().getYears()) {
                 assertEquals(id.startsWith("L03"), year.getIncomeSources().stream().anyMatch(s -> s.niit().isPresent()));
             }
@@ -344,7 +464,10 @@ class T01FederalDispatchTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01adv-MI-singleBroker", "I01null-MI-productRmd-SEP_IRA-PRIMARY",
+    @ValueSource(strings = {"I01null-MI-couplePrimaryDiesYoung",
+            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "I01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY",
+            "I01adv-MI-singleBroker", "I01null-MI-productRmd-SEP_IRA-PRIMARY",
             "I01adv-MI-product-ROTH_403B-SPOUSE"})
     void cancellationAndLateCompletionCannotReplaceTheAcceptedResult(String id) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);

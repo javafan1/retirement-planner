@@ -31,6 +31,56 @@ import static com.daviddunn.retirementplanner.app.baseline.BaselineDetailsTest.s
 
 class ProjectionSnapshotPersistenceTest {
     @ParameterizedTest
+    @ValueSource(strings = {"I01null-MI-couplePrimaryDiesYoung",
+            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE"})
+    void ordinaryIndependentSuccessionRejectsFalseEvidence(String id, @TempDir Path scratch) throws Exception {
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled(), null);
+        var run = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+        var snapshot = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(),
+                frozen, run, java.time.Instant.now());
+        var codec = new AnalysisSnapshotCodec();
+        var bytes = codec.encodeProjectionDocument(snapshot).bytes();
+        assertEquals(4, snapshot.version());
+        assertEquals(snapshot, codec.decodeDocument(bytes, CompleteProjectionSnapshot.class));
+        String text;
+        try (var gzip = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(bytes))) {
+            text = new String(gzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        }
+        var changes = new ArrayList<String>();
+        var document = frozen.planDocument();
+        boolean young = id.contains("Young");
+        var mapper = new ObjectMapper();
+        for (var altered : List.of(
+                document.replace(young ? "\"ownership\":\"PRIMARY\"" : "\"ownership\":\"SPOUSE\"",
+                        young ? "\"ownership\":\"SPOUSE\"" : "\"ownership\":\"PRIMARY\""),
+                document.replace(young ? "SPOUSE_AS_OWNER" : "SPOUSE_AS_BENEFICIARY",
+                        young ? "SPOUSE_AS_BENEFICIARY" : "SPOUSE_AS_OWNER"),
+                document.replace(young ? "\"deathYear\":2027" : "\"deathYear\":2036",
+                        young ? "\"deathYear\":2028" : "\"deathYear\":2035"))) {
+            assertNotEquals(document, altered);
+            var forged = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                    altered, frozen.governmentRules(), null).document();
+            var changed = text.replace(mapper.writeValueAsString(frozen.document()), mapper.writeValueAsString(forged));
+            assertNotEquals(text, changed);
+            changes.add(changed.replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(forged)));
+        }
+        if (young) {
+            changes.add(text.replace("MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1", "MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1"));
+            changes.add(text.replace(snapshot.provenance(), snapshot.provenance() + CompleteProjectionSnapshot.OWNER_ACCESSIBLE_SUCCESSOR_STAMP));
+        } else {
+            changes.add(text.replace("\"priorBalance\":479674.8", "\"priorBalance\":479675.8"));
+            changes.add(text.replace("\"divisor\":13.3", "\"divisor\":13.4"));
+            var rules = frozen.governmentRules().sha256();
+            var forged = frozen.document().replace(rules, "0".repeat(64));
+            changes.add(text.replace(rules, "0".repeat(64))
+                    .replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(forged)));
+        }
+        rejectChangedDocuments(codec, text, changes);
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I02-MI-couplePrimaryDiesYoung", "I02-FL-all18SpouseDiesBen"})
     void forwardIndependentAuthorityRejectsMismatchedEvidence(String id, @TempDir Path scratch) throws Exception {
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
@@ -60,6 +110,11 @@ class ProjectionSnapshotPersistenceTest {
             changes.add(text.replace("\"brokerage\":true", "\"brokerage\":false"));
             changes.add(text.replace("\"boundedExclusions\"", "\"invalidScope\""));
         }
+        rejectChangedDocuments(codec, text, changes);
+    }
+
+    private static void rejectChangedDocuments(AnalysisSnapshotCodec codec, String text, List<String> changes)
+            throws java.io.IOException {
         for (var altered : changes) {
             assertNotEquals(text, altered);
             var output = new java.io.ByteArrayOutputStream();

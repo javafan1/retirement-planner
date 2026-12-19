@@ -87,6 +87,16 @@ public final class IndependentTaxProjection {
         return new Result(options, residence, outcome);
     }
 
+    /** The ordinary federal IRA worker excludes mixed products and survivor conversions. */
+    static boolean ordinaryFederalSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
+        return decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                && FederalRetirementIntegration.supportsTaxSources(plan)
+                && plan.getAccountPortfolio().getAccounts().stream().allMatch(account -> switch (account.getType()) {
+                    case TRADITIONAL_IRA, SEP_IRA, SIMPLE_IRA, CHECKING, BROKERAGE -> true;
+                    default -> false;
+                });
+    }
+
     private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();
@@ -111,10 +121,9 @@ public final class IndependentTaxProjection {
                 && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
 
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
-            // Federal settlement binds both switches explicitly. Keep the existing
-            // admission contract when retirement succession or its evidence is at issue.
-            if (engine.federalOnlyRetirementDecision(plan).status()
-                    == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) return;
+            var decision = engine.federalOnlyRetirementDecision(plan);
+            if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
+                    || ordinaryFederalSuccession(plan, decision)) return;
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
                 throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
             return;

@@ -1,6 +1,9 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.financial.*;
 import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
@@ -32,6 +35,67 @@ public class IndependentTaxProjectionTest {
             new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON);
     private static final TaxCalculationOptions MICHIGAN_NO_NIIT =
             new TaxCalculationOptions(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesYoung", "coupleSpouseDiesRmdPost",
+            "couplePrimaryDiesRmdBen", "coupleSpouseDiesRmdBen",
+            "successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY"})
+    void ordinarySuccessionUsesActualDecisionAndBypassesState(String profile, @TempDir Path scratch) throws Exception {
+        var state = new ProductionStateTaxService(Map.of(StateTaxJurisdiction.MI, request -> {
+            throw new AssertionError("State pricing invoked for federal succession");
+        }));
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var basic = CompatibilityFixtures.planForResults(scratch, "I01-MI-" + profile);
+        var oracle = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(basic, rules, null));
+        for (var route : List.of("I01", "I01null", "I01adv")) {
+            var plan = CompatibilityFixtures.planForResults(scratch, route + "-MI-" + profile);
+            if (route.equals("I01null")) assertNull(plan.getFinancialCalculationMode());
+            var capability = FederalRetirementCapability.inspect(plan, rules, false);
+            assertEquals(FederalRetirementCapability.Profile.ORDINARY, capability.profile());
+            assertNull(capability.restriction());
+            assertEquals(FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED, capability.retirement().status());
+            assertEquals(profile.endsWith("Young"), capability.needsOwnerAccessibleSuccessors());
+            var worker = ProjectionEngine.forFrozenIndependentTaxPolicy(
+                    new TaxFundingCalculator(state).withNiitMode(NiitCalculationMode.OFF), rules,
+                    capability.needsOwnerAccessibleSuccessors());
+            var actual = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                    IndependentTaxProjection.executeFrozen(plan, rules, null));
+            assertEquals(capability.retirement(), actual.federalOnly().retirementDecision());
+            assertEquals("FEDERAL-ONLY-STATE-LOCAL-OFF-V1", actual.federalOnly().executionPolicy());
+            var bypass = assertInstanceOf(ProjectionExecutionResult.Completed.class, worker.projectFederalOnly(plan));
+            assertEquals(RetainedProjectionSnapshot.captureFederalOnly(oracle),
+                    RetainedProjectionSnapshot.captureFederalOnly(actual));
+            assertEquals(RetainedProjectionSnapshot.captureFederalOnly(oracle),
+                    RetainedProjectionSnapshot.captureFederalOnly(bypass));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void conflictingDecedentRecordsAndFinalYearDeathsRemainUnsupported(String route, @TempDir Path scratch)
+            throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch,
+                route + "-MI-successPrimaryDiesRmdPostReserveOwner-SEP_IRA-PRIMARY");
+        var rules = BasicEstimatedGovernmentRules.captureBundled();
+        var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(new TaxFundingCalculator(), rules.rules());
+        var original = CompleteProjectionSnapshot.freeze(plan);
+        var changed = original.replace("\"deathYear\":2036", "\"deathYear\":2037");
+        assertNotEquals(original, changed);
+        var finalYear = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(changed, rules, null).plan();
+        assertEquals(FederalRetirementDecision.Status.FEDERAL_COMPOSITION_UNSUPPORTED,
+                engine.federalOnlyRetirementDecision(finalYear).status());
+        plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+                new OpeningRmdAccountData(2033, new BigDecimal("500000"), BigDecimal.ZERO));
+        assertEquals(FederalRetirementDecision.Status.FEDERAL_EVIDENCE_REQUIRED,
+                engine.federalOnlyRetirementDecision(plan).status());
+        Class<? extends RuntimeException> refusal = route.equals("I01")
+                ? SpousalIraRmdUnavailable.class : UnsupportedOperationException.class;
+        for (var invalid : List.of(plan, finalYear)) {
+            assertThrows(refusal, () -> IndependentTaxProjection.executeFrozen(invalid, rules.rules(), null));
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {

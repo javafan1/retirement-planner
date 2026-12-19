@@ -13,6 +13,7 @@ import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
 import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.FederalScope;
 import com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable;
 import com.daviddunn.retirementplanner.domain.projection.Projection;
@@ -274,11 +275,19 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public boolean frozenAdvancedIra() { return version == FROZEN_ADVANCED_IRA_VERSION; }
 
+    public boolean usesFrozenFederalOwnershipForReporting() {
+        // V4 ordinary succession already carries the government rules used by settlement.
+        return isFrozenAdvancedIraVersion(version) || version == FROZEN_INDEPENDENT_FEDERAL_VERSION
+                || version == INDEPENDENT_FEDERAL_NIIT_VERSION
+                    && provenance.equals(INDEPENDENT_FEDERAL_NO_NIIT_POLICY + "/" + ProjectionEngine.FEDERAL_ONLY_POLICY
+                            + "/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED);
+    }
+
     public java.util.function.IntFunction<com.daviddunn.retirementplanner.domain.retirementownership.AnnualRetirementOwnership>
             frozenFederalOwnershipForReporting(RetirementPlan frozen, java.util.Map<
                     com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.AccountReference,
                     com.daviddunn.retirementplanner.domain.retirementownership.Spousal401kRollover> rollovers) {
-        var rules = version == FROZEN_INDEPENDENT_FEDERAL_VERSION
+        var rules = independentTaxPolicy()
                 ? FrozenIndependentTaxInputs.decode(inputsDocument).governmentRules()
                 : FrozenAdvancedIraInputs.decode(version, inputsDocument).governmentRules();
         return ProjectionEngine.frozenFederalReportingOwnership(frozen, rules.rules(), rollovers);

@@ -11,6 +11,7 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
+import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption;
 import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
 import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
@@ -34,6 +35,9 @@ class ProjectionPdfExportTest {
             "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
             "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01null-MI-product-ROTH_403B-SPOUSE", "I01adv-MI-productGrow-ROTH_GOVERNMENTAL_457B-PRIMARY",
+            "I01null-MI-couplePrimaryDiesYoung",
+            "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
+            "I01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY",
             "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
             "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
     void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
@@ -69,6 +73,10 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains("State income tax: OFF"));
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
+                if (id.contains("Dies")) {
+                    assertTrue(pdf.contains(id.contains("Young") ? "1,613.64"
+                            : id.contains("Ben") ? "36,065.77" : "20,946.50"), id);
+                }
             }
             if (id.endsWith("Broker")) {
                 assertTrue(pdf.contains("Brokerage basis is unknown"));
@@ -97,11 +105,25 @@ class ProjectionPdfExportTest {
             for (int i = 0; i < accounts.size(); i++) {
                 assertEquals(accounts.get(i).getType().toString(), table.getColumns().get(2).getCellData(i));
                 assertEquals(accounts.get(i).getOwnership().toString(), table.getColumns().get(3).getCellData(i));
+                var death = controller.getCurrentPlan().getPlanningAssumptions().getDeathScenarioAssumptions();
+                if (i == 0 && death.getDeathYear() != null && year.getCalendarYear() >= death.getDeathYear()) {
+                    boolean beneficiary = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions()
+                            .getSpousalInheritance().treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
+                    var survivor = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "SPOUSE" : "PRIMARY";
+                    boolean restricted = year.getCalendarYear() == death.getDeathYear();
+                    assertEquals(restricted ? "Unavailable" : survivor + (beneficiary ? " (beneficiary)" : ""),
+                            table.getColumns().get(4).getCellData(i));
+                    assertEquals(restricted ? "Restricted" : beneficiary ? "Spouse as Beneficiary" : "Spouse as Owner",
+                            table.getColumns().get(5).getCellData(i));
+                }
             }
             var details = new com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsPane(
                     year, null, BigDecimal.ZERO, null);
             var content = ((javafx.scene.control.ScrollPane) details.getCenter()).getContent();
             assertNull(content.lookup("#year-financial-calculation-mode"));
+            var minimum = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getRequiredMinimumDistribution());
+            assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
+                    node instanceof javafx.scene.control.Label label && minimum.equals(label.getText())), minimum);
             var ending = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getEndingInvestableAssets());
             assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
                     node instanceof javafx.scene.control.Label label && ending.equals(label.getText())), ending);

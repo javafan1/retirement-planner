@@ -74,7 +74,7 @@ public class ProjectionEngine {
     private static void validateProjectionInputs(RetirementPlan plan, ProjectionEvaluationContext context,
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit,
             boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer, boolean boundedNiit,
-            boolean independentFederalWithoutSuccession) {
+            boolean independentFederalProducts) {
         if (!boundedNiit && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                 account.getType().isSepOrSimpleIra() && !frozenSepSimple
                 || account.getType().requiresExpandedEmployerFederalProfile()
@@ -82,7 +82,7 @@ public class ProjectionEngine {
                             && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
                     && !(frozenEmployer == FrozenEmployerProfile.DESIGNATED_ROTH && account.getType().isRothEmployerPlan()))
                 && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
-                    || !independentFederalWithoutSuccession
+                    || !independentFederalProducts
                         && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)) {
             throw new IllegalArgumentException("SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.");
         }
@@ -874,6 +874,11 @@ public class ProjectionEngine {
         boolean designatedRoth = employerProfile == FrozenEmployerProfile.DESIGNATED_ROTH;
         boolean boundedNiit = taxFundingCalculator.usesBoundedNiit();
         var independent = plan.getIndependentTaxPolicy();
+        boolean independentOff = independent != null
+                && independent.options().stateMode() == StateIncomeTaxMode.OFF
+                && independent.options().niitMode() == NiitCalculationMode.OFF;
+        boolean ordinaryIndependentSuccession = independentOff
+                && IndependentTaxProjection.ordinaryFederalSuccession(plan, decision);
         if (independent != null && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
                 && taxFundingCalculator.explicitNiitMode().orElse(null) != independent.options().niitMode()) {
             throw new IllegalArgumentException("Independent succession requires matching explicit NIIT pricing.");
@@ -914,7 +919,8 @@ public class ProjectionEngine {
             if (independent != null && beneficiaryRules == null
                     && decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY
                     && (independent.options().niitMode() == NiitCalculationMode.ON
-                            || !plan.getConditionalBenefits().isEmpty())) {
+                            || !plan.getConditionalBenefits().isEmpty()
+                            || ordinaryIndependentSuccession)) {
                 beneficiaryRules = com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled();
             }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
@@ -933,14 +939,13 @@ public class ProjectionEngine {
                 : survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var pricing = engine.pricingFor(plan);
-        boolean independentFederalWithoutSuccession = independent != null
-                && independent.options().stateMode() == StateIncomeTaxMode.OFF
-                && independent.options().niitMode() == NiitCalculationMode.OFF
+        boolean independentFederalProducts = independentOff
                 && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF
-                && decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED;
+                && (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
+                    || ordinaryIndependentSuccession);
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
-                sepSimple, employerProfile, pricing, independentFederalWithoutSuccession);
+                sepSimple, employerProfile, pricing, independentFederalProducts);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),
                     new ProjectionExecutionResult.FederalOnlyEvidence(policy,
@@ -1499,14 +1504,14 @@ public class ProjectionEngine {
     private ProjectionExecutionResult runProjection(RetirementPlan plan, ProjectionEvaluationContext evaluationContext,
             ProjectionEconomicPath economicPath, boolean structured, SpousalIraRmdPolicy spousalIra, boolean versionedRoth,
             RothEmployerSuccession rothSuccession, boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer,
-            RunPricing pricing, boolean independentFederalWithoutSuccession) {
+            RunPricing pricing, boolean independentFederalProducts) {
         java.util.Objects.requireNonNull(plan, "Retirement plan is required.");
         if (!versionedRoth) RothConversionRequest.requireExecutable(plan.getRothConversionRequest());
         plan.validateHouseholdReferences();
         boolean modelsNiit = pricing.funding().modelsNiit();
         boolean boundedNiit = pricing.funding().usesBoundedNiit();
         validateProjectionInputs(plan, evaluationContext, pricing.funding().stateLocalTaxPolicy(), modelsNiit,
-                frozenSepSimple, frozenEmployer, boundedNiit, independentFederalWithoutSuccession);
+                frozenSepSimple, frozenEmployer, boundedNiit, independentFederalProducts);
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,
