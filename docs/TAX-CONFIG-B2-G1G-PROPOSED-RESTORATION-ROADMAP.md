@@ -1,0 +1,73 @@
+# TAX-CONFIG-B2-G1G — Approved federal restoration roadmap
+
+**G1G audit complete · Owner approved the restoration sequence on 20 December 2026.** [Audit](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-AUDIT.md) · [Matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv)
+
+**G1H-1 is the next authorized implementation phase.** Align authoring and execution and correct misleading UI guidance for standalone Inherited Traditional and Inherited Roth IRAs. Preserve their metadata and genuine financial safeguards. Defer standalone payout modeling to INHERITED-IRA. G1H-2 restores previously supported ordinary and survivor Roth conversion scheduling. G1H-3 covers remaining income, funding and reporting checks before G1I consolidates T01 certification.
+
+Preserve the existing architecture, projection authorities and all six independent tax configurations. Complete all previously supported federal functionality under T01 and T02 before broader state integration. Restore both state methods and the Social Security and Monte Carlo analyzers before PRE-BASIS. Preserve current investment growth behavior until the investment taxation phases.
+
+The 13 proposed permanent NIIT admission transitions, 38 state transitions and four separate NIIT coverage conflicts still require owner approval.
+
+This sequence brings applicable FED-COMPAT and NIIT-RESTORE work forward. It does not retire the legacy selector, start B3, or declare analyzers complete.
+
+## 1. G1H — Remaining T01 restoration
+
+| Priority and relative cost | Implementation group | Exit evidence |
+|---|---|---|
+| G1H-1 · Medium | Align authoring and execution for L01–L03, C13/C15 and I07. Resolve effective state method and NIIT on a detached proposed request using existing TaxPolicyResolution, FinancialCapabilityResolution and federal decision predicates. Share the resulting eligibility with both editors, destination setup, Apply and fresh calculation. Keep the original legacy entry behavior where applicable. | Reproduce P1 in both editors with the preference matching and opposing the explicit policy, plus Florida and non-Florida, raw absent/Basic/Advanced, both deaths and both elections. Verify edits, disabling, cancellation, confirmation, zero-balance destination, save and reopen. Keep age, wrong-owner, missing evidence, no eligible balance, Beneficiary and virtual rollover negatives. Test external IRA guidance and refusals without granting execution. |
+| G1H-2 · High | Restore the historical federal combinations behind R03–R13 and C02–C16. Start with P2 six-family and original rollover. Extend the proven predicate for mixed pretax, four IRA products, multiple contracts, original and designated Roth, cash substitutions, both funding orders and scheduled successors. Characterize ordinary Florida V1 with no exposed succession separately before widening OFF. | First establish a genuine financial oracle for each composition. Compare disabled, fixed, 12/22/24 and custom strategies, annual and one-time windows, all cutoffs, original-only and opted-in capacity. Verify prior payment, actual payer, death-year and following-January sequence, effective owner, tax feedback, shortage and receipt identity. Verify ordinary V1 replay can express its actual schedule without inventing a succession. |
+| G1H-3 · Medium, high if a calculation discrepancy appears | Complete authoring and evidence checks for I01–I11, F01–F07, X01–X06 and L08. Align annuity V2 eligibility with explicit OFF while preserving contract proof. Include pension plus survivor pension, conditional monthly and lump payments, qualified principal, premiums, dates and taxable versus excluded cash. Verify ledger, schedule, access and survivorship disclosures. | Reuse B2-E FullSched and the named cash, Medicare and source oracles. Test partial years, filing changes, income-funded and account-funded expenses, retained growth and tax gross-up across IRMAA thresholds. Identify any unresolved filing-status data or D01 settlement question for separate decision. No automatic financial correction. |
+
+**Combine safely.** Share H1 eligibility across surfaces and the two destination checks, with different financial predicates for elective conversion and direct rollover. Reuse those controls in G2. Test H2 IRA families in one parameterized set, pretax plans in a second and designated plans in a third. Keep distinct payer, linkage, ownership, balance and refusal assertions. Run H3 cash and reporting checks on these same projections. Preserve ordinary versus successor scheduling and use representative boundary combinations plus every previously verified exception. Do not multiply every formatting check by every jurisdiction or treat an untested combination as covered.
+
+## 2. G1I — Consolidated T01 certification
+
+**High verification effort.** Keep the original 468 ordered groups, their absent/BASIC/ADVANCED forms and their legacy oracles intact. Add a separately counted inventory of H1–H3 controls from actual historical tests. Reconcile overlap by frozen inputs. Record exact previously refused outcomes, including newly exposed secondary restrictions. Report remaining gaps by matrix ID.
+
+* Compare single and married, both surviving and both first deaths, primary/spouse and valid joint ownership. Include all 18 exposed product families, the two inert types and positive or prior-only opening refusals. Cover all applicable elections, RMD cohorts, RBD and source boundaries, legacy and V1 conversion behavior, income and expense interactions, retained assets and both withdrawal strategies.
+* Compare frozen inputs, annual balances and precision, source and destination, obligations, taxes, funding, effective owners, estate, receipt omissions, reports and replay. Require state/local and NIIT OFF. Preserve the permanent register, approved reversal chain and three streams except separately approved exact transitions. Stop for unexplained differences.
+* Require production Save, Save As, Close/Open, Current/Baseline, both Swap directions, replay, mutation rejection, stale and cancelled results, restored Summary, Details, Account Projection Ledger and Results-screen View PDF and Save PDF. Include new, edited and reopened plans and native acceptance for changed controls.
+* Use focused JUnit for each authorized increment. Consolidate the approved bounded regression and native evidence at certification, recording selectors, fingerprints, skips, failures and inherited exceptions. Carry the two StateTaxPerformanceAuditTest failures and eight IRMAA errors explicitly. Never regenerate a financial expectation to clear a gate.
+
+## 3. G2 — T02 strict and bounded restoration
+
+**G2a · Medium.** Extend proven ordinary pricing to the 103 Advanced-dependent comparisons. Use explicit ON through every bracket trial, Medicare pass and tax-funding iteration. Retain the 123 matching cases, strict refusals, actual zero receipts, and confirmed positive examples. Carry H1/H3 editor changes through the ON qualification path. No synthetic mode, extra product, altered preference or retry after failed pricing.
+
+**G2b · High.** First seek exact approval for `I02-MI-product-SEP_IRA-PRIMARY`. Establish that government, NIIT, product, successor access, Single Life and annual evidence are reproducible under the existing independent contracts. Reuse legacy family checks below their mode-specific wrappers. Combine SEP and SIMPLE, then rollover and employer-family integration. Verify all 52 refused strict-family comparisons (22 V6, 17 V7, eight V8 and five V5), including two directions of death, post-RBD minimums and eligible conversions. Preserve V10 strict successor behavior. Do not weaken unclassified-income or opening-history restrictions.
+
+**G2c · High.** Seek separate approval for the 12 permanent bounded proposals. Derive eligibility before execution from actual holdings, exposure, succession, return and source facts. Reuse boundedFederalWorker and BoundedNiitAuthority. Cover 84 V9 refusals (15 gains, 55 growth, seven Brokerage succession and seven original Roth), P3 preflight, the existing 54 V10 bounded comparisons and positive/zero cases with and without an extra employer account. Preserve unknown gains, exact three exclusion flags, attribution, disclosure and original account identity. Retained growth by itself cannot silently select bounded pricing.
+
+The four scheduled mixed-Roth conflicts require an owner decision about reproducing both source scopes for otherwise equivalent inputs. Preserve current strict and bounded histories and their substantive assertions. Equal tax does not resolve the evidence question. Do not count the four as refusals or fold them into the [13 permanent T02 proposals](../TAX-CONFIG-B2-G-PROPOSED-ADMISSION-TRANSITIONS.csv).
+
+**Evidence decision.** Prefer existing V4 and V10 inputs, scope, execution stamps and annual schemas, with current-version replay using the same truthful worker. Verify the entire graph including the installed versus embedded rule dependency and the reporting selection for each new composition. If an existing contract cannot distinguish materially different meanings, document the exact collision and obtain a separate version decision. No speculative V11, parallel engine, migration or obsolete reader project. Option B permits recreating development artifacts. Retiring readers or tests, altering financial oracles and losing current functionality still require explicit authorization.
+
+## 4. Federal Foundation Completion Gate
+
+**High verification effort.** Require G1I and all G2 results together, all 366 historical T02 comparisons reconciled by scope, added controls beyond both populations, original and approved changed refusal inventories and production lifecycle evidence as above. Repeat the integrated bounded verification where changed code invalidates earlier results. Record inherited skips and risks separately. Reuse unchanged evidence with hashes and keep counts disjoint.
+
+A defensible pass requires every previously supported in-scope federal workflow to be reachable, editable and reproducible without a licensing mode dependency. No unexplained financial, ownership, admission, source, disclosure or replay differences may remain. Every unresolved or excluded scenario needs an explicit disposition and owner approval for any material narrowing. Otherwise report bounded certification and keep the gate open. NIIT ON remains the existing recognized-source model, with genuine classification refusals disclosed. Approval of that limit is not certification of general investment taxation.
+
+## 5. Later integrations
+
+1. **Estimator T03/T04 · High.** Reuse reviewed residence-specific assumptions, government binding and AnnualStateTaxPolicy.Estimated. T03 has 103 historical single controls. The 25 experimental married successes are candidates only. T04 has no restored register successes. Prove household, pension, conditional, account, estimated tax and funding interactions under both NIIT settings.
+2. **Individual state T05/T06 · High.** Reuse the same federal execution with existing detailed and affirmative-zero adapters. Verify each jurisdiction's source facts and evidence, including controlled Arkansas, Michigan limitations, state-specific retirement deductions and actual zero treatment. Review the two sets of 19 proposed transitions separately. Do not import state deductions into OFF.
+3. **B3 and analyzers.** Keep the selector until equivalent supported authoring, recovery and analysis can be preserved. Z01–Z04 remain dependency work for ANALYZER-CORE, SS-RESTORE and MC-RESTORE. Preserve existing launches and associations throughout. Full restoration precedes PRE-BASIS and BASIS. Annual investment income and expanded NIIT remain later work.
+
+## 6. Committed milestones after restoration
+
+Order numbers follow the [project roadmap](Roadmap.md).
+
+| Order | Phase | Objective |
+| --- | --- | --- |
+| 10 | PRE-BASIS | Consolidate certification of existing functionality across all six tax configurations, both state methods and both analyzers. |
+| 11 | BASIS | Track aggregate Brokerage cost basis and tax proportional realized gains or losses on withdrawals. Include applicable spousal basis adjustments. |
+| 12 | INVEST-INCOME | Make Brokerage growth allocation configurable across interest, dividends and capital appreciation. Evaluate qualified and nonqualified dividends, realized long-term gains, unrealized appreciation, reinvestment and basis adjustments. |
+| 13 | NIIT-COMPLETE | Integrate expanded investment income into NIIT. |
+| 14 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
+| 15 | STATE-EXPANSION | Add further detailed state calculators. |
+
+Investment taxation must integrate with federal and state taxes, MAGI, IRMAA, Social Security taxation, Roth conversion bracket fill, tax funding, estate valuation and both analyzers. Detailed financial policies, allocation defaults, realization assumptions and UI designs require separate owner approval before implementation.
+
+## Remaining decisions
+
+Require separate approval for changes to serialized meaning or financial scope, including unsupported chronology, filing-status coverage and any material MAGI policy finding. Preserve single-credit growth and keep the retired retained-interest treatment deferred. The approved sequence does not authorize implementation beyond G1H-1.

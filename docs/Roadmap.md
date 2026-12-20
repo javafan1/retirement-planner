@@ -2,6 +2,18 @@
 
 ## Current checkpoint
 
+**G1G audit complete · Owner approved the restoration sequence.** The [federal capability audit](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-AUDIT.md) and [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) cover 104 federal capability and lifecycle rows including all 20 account types, plus four analyzer dependencies. G1F remains the certified checkpoint. Its 468 T01 comparisons did not exercise the optional survivor IRA source. A targeted check reproduced an Apply refusal despite successful T01 and T02 execution and replay. Six-family and scheduled rollover cases still depend on raw Basic. Both standalone inherited types retain metadata without a demonstrated opening payout policy.
+
+The [approved sequence](TAX-CONFIG-B2-G1G-PROPOSED-RESTORATION-ROADMAP.md) puts **G1H remaining T01 restoration → G1I consolidated T01 certification → G2 strict and bounded T02 → Federal Foundation Completion Gate** before estimator T03/T04 and detailed T05/T06 expansion. Of 366 historical T02 comparisons, 123 match across all raw modes, 103 require Advanced, 136 refuse and four differ in NIIT coverage. A separate bounded rollover setup mismatch also needs attention. The sequence brings applicable FED-COMPAT and NIIT-RESTORE work forward.
+
+**G1H-1 is the next authorized implementation phase.** Align authoring and execution and correct misleading UI guidance for standalone Inherited Traditional and Inherited Roth IRAs. Preserve their metadata and genuine financial safeguards. Defer standalone payout modeling to INHERITED-IRA. G1H-2 restores previously supported ordinary and survivor Roth conversion scheduling. G1H-3 covers remaining income, funding and reporting checks before G1I consolidates T01 certification.
+
+Preserve the existing architecture, projection authorities and all six independent tax configurations. Complete all previously supported federal functionality under T01 and T02 before broader state integration. Restore both state methods and the Social Security and Monte Carlo analyzers before PRE-BASIS. Preserve current investment growth behavior until the investment taxation phases.
+
+The 13 proposed permanent NIIT admission transitions, 38 state transitions and four separate NIIT coverage conflicts still require owner approval.
+
+### Certified history and existing dependencies
+
 [B2-E2](../TAX-CONFIG-B2-E2-INDEPENDENT-FEDERAL-RESTORATION.md) is certified for seven additional controlled state OFF / NIIT ON projections. All 1,581 prior successes remain supported, bringing the baseline to 1,588. V10 records strict successor or bounded mixed-account treatment. V4 and V9 retain their own policies. The owner confirmed [native acceptance](../TAX-CONFIG-B2-E2-NATIVE-WINDOWS-ACCEPTANCE.md) passed for fresh legacy controls and independent history.
 
 1. **[B2-F](../TAX-CONFIG-B2-F-CONSOLIDATED-CERTIFICATION-AND-B3-READINESS.md)** is checkpointed at 5981702. Its 32 paired refusals and four differences in NIIT coverage were reproduced.
@@ -19,7 +31,7 @@
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Each further implementation phase requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1H-1 requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 
@@ -36,11 +48,14 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |
 | 9 | MC-RESTORE | Restore the Monte Carlo analyzer and complete integrated analyzer certification before financial enhancements. |
-| 10 | PRE-BASIS | Certify restoration of financially valid scenarios in the approved financial and geographic scope, including both analyzers. |
-| 11 | BASIS | Model aggregate cost basis as the foundation for later gain recognition and pricing. |
-| 12 | INVEST-INCOME | Model annual taxable investment distributions and configurable reinvestment. |
-| 13 | NIIT-COMPLETE | Expand investment income and NIIT source classification. |
-| 14 | EXPANSION | Add further detailed state calculators. These are optional for BASIS. |
+| 10 | PRE-BASIS | Consolidate certification of existing functionality across all six tax configurations, both state methods and both analyzers. |
+| 11 | BASIS | Track aggregate Brokerage cost basis and tax proportional realized gains or losses on withdrawals. Include applicable spousal basis adjustments. |
+| 12 | INVEST-INCOME | Make Brokerage growth allocation configurable across interest, dividends and capital appreciation. Evaluate qualified and nonqualified dividends, realized long-term gains, unrealized appreciation, reinvestment and basis adjustments. |
+| 13 | NIIT-COMPLETE | Integrate expanded investment income into NIIT. |
+| 14 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
+| 15 | STATE-EXPANSION | Add further detailed state calculators. |
+
+Investment taxation must integrate with federal and state taxes, MAGI, IRMAA, Social Security taxation, Roth conversion bracket fill, tax funding, estate valuation and both analyzers. Detailed financial policies, allocation defaults, realization assumptions and UI designs require separate owner approval before implementation.
 
 Current restoration gaps remain open for review. Comprehensive insurance product modeling remains outside approved product scope. Follow the [mandatory scope policy](../AGENTS.md#mandatory-financial-scope-management) for each implementation phase.
 
