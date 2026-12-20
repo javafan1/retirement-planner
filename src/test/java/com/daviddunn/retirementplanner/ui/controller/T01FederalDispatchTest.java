@@ -159,6 +159,31 @@ class T01FederalDispatchTest {
 
     private static void assertSuccession(CompleteProjectionSnapshot snapshot) {
         var accounts = snapshot.annual().accounts();
+        if (com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
+                snapshot.restoreInputs().getRothConversionRequest())) {
+            assertEquals("INDEPENDENT_STATE_OFF_NIIT_OFF_V1/" + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
+                    + "/FEDERAL_COMPOSITION_SUPPORTED", snapshot.provenance());
+            assertTrue(snapshot.usesFrozenFederalOwnershipForReporting());
+            CompatibilityLedger.verifySuccession(snapshot);
+            var survivor = snapshot.restoreInputs().getPlanningAssumptions().getDeathScenarioAssumptions()
+                    .getDeathScenario() == DeathScenario.PRIMARY_DIES ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+            for (var year : snapshot.annual().years()) {
+                var conversions = year.sources().stream().filter(s -> s.destination() != null).toList();
+                assertEquals(year.roth().signum(), conversions.size());
+                for (var receipt : conversions) {
+                    var source = accounts.get(receipt.account().account());
+                    var destination = accounts.get(receipt.destination().account());
+                    assertEquals(AccountType.TRADITIONAL_IRA, source.type());
+                    assertEquals(AccountType.ROTH_IRA, destination.type());
+                    assertEquals(survivor, source.owner());
+                    assertEquals(survivor, receipt.owner());
+                    assertEquals(survivor, destination.owner());
+                    assertEquals(year.roth(), receipt.taxable());
+                    assertEquals(year.roth(), receipt.gross());
+                }
+            }
+            return;
+        }
         boolean mixed = accounts.stream().anyMatch(account -> account.type() == AccountType.ROTH_IRA);
         var product = accounts.getFirst().type();
         var policy = accounts.stream().anyMatch(a -> a.type().requiresExpandedEmployerFederalProfile())
@@ -185,6 +210,21 @@ class T01FederalDispatchTest {
         var ownership = snapshot.annual().traditionalOwnershipForReporting(snapshot);
         boolean beneficiary = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
         var death = years.stream().filter(y -> y.year() == decision.year()).findFirst().orElseThrow();
+        if (product == AccountType.ROTH_IRA) {
+            var evidence = snapshot.annual().rothSuccession();
+            assertEquals(1, evidence.ownAccounts().size());
+            assertTrue(evidence.transfers().isEmpty());
+            var event = evidence.ownAccounts().getFirst();
+            assertEquals(0, event.source().account());
+            assertEquals(accounts.getFirst().owner(), event.originalOwner());
+            assertNotEquals(survivor, event.originalOwner());
+            assertEquals(survivor, event.survivor());
+            assertEquals(death.year(), event.modeledDeathYear());
+            assertEquals(LocalDate.of(death.year() + 1, 1, 1), event.effectiveDate());
+            assertEquals(0, event.openingPrincipal().compareTo(new BigDecimal("500000")));
+            assertTrue(snapshot.inheritancePlanningDisclosure().contains(event.effectiveDate().toString()));
+            return;
+        }
         if (snapshot.annual().rothSuccession() != null && !snapshot.annual().rothSuccession().transfers().isEmpty()) {
             assertExpandedTransfers(snapshot, survivor, beneficiary);
             return;
@@ -392,16 +432,13 @@ class T01FederalDispatchTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01null", "I01adv"})
-    void ordinarySuccessionDoesNotAuthorizeConversionProfiles(String route) throws Exception {
-        var fixtures = new CompatibilityFixtures(directory);
-        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
-        for (var profile : List.of("MI-couplePrimaryDiesRmdConvertSched", "FL-funded")) {
-            var plan = fixtures.create(route + "-" + profile).plan();
-            var failure = assertThrows(UnsupportedOperationException.class,
-                    () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
-            assertTrue(failure.getMessage().contains("certified Basic retirement capability"));
-        }
+    @ValueSource(strings = {"FL-cutoff", "MI-scheduledOwner", "MI-scheduledBen", "FL-funded",
+            "MI-couplePrimaryDiesRmdConvertSched", "MI-couplePrimaryDiesRmdConvertSchedBen",
+            "MI-coupleSpouseDiesRmdConvertSched", "MI-coupleSpouseDiesRmdConvertSchedBen",
+            "MI-couplePrimaryDiesFullNoBenefitSchedOwner", "MI-coupleSpouseDiesFullNoBenefitSchedBen",
+            "MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "MI-coupleSpouseDiesFullNoBenefitNoPenSchedBen"})
+    void scheduledSurvivorConversion(String profile) throws Exception {
+        verifyProfile(profile, 16, true);
     }
 
     static Stream<String> sepSimpleSuccessionProfiles() {
@@ -410,6 +447,57 @@ class T01FederalDispatchTest {
 
     static Stream<String> rolloverProfiles() {
         return reserveProfiles("ROLLOVER_IRA");
+    }
+
+    static Stream<String> originalRothProfiles() {
+        return Stream.concat(reserveProfiles("ROTH_IRA"), Stream.of(
+                "MI-successPrimaryDiesRmdLateReserveComboOwner-ROTH_IRA-PRIMARY",
+                "MI-successPrimaryDiesRmdLateReserveComboBen-ROTH_IRA-PRIMARY"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("originalRothProfiles")
+    void originalRothSuccession(String profile) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var young = profile.contains("Young");
+        var combo = profile.contains("Combo");
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var legacy = "L01-" + profile;
+            var observed = session.observe(legacy, fixtures.create(legacy));
+            assertEquals("CALCULATED", observed.get("outcome"));
+            var oracle = session.controller.getAcceptedProjectionSnapshot();
+            var independent = "I01-" + profile;
+            var actual = session.observe(independent, fixtures.create(independent));
+            assertEquals("CALCULATED", actual.get("outcome"));
+            for (var key : List.of("rows", "ledgerDigest", "replay")) {
+                assertEquals(observed.get(key), actual.get(key), key);
+            }
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            assertEquals(oracle.summary(), snapshot.summary());
+            assertEquals(oracle.inheritancePlanningDisclosure(), snapshot.inheritancePlanningDisclosure());
+            assertEquals(oracle.taxableSurvivorshipDisclosure(), snapshot.taxableSurvivorshipDisclosure());
+            assertEquals(oracle.annual().rothSuccession(), snapshot.annual().rothSuccession());
+            var cash = new BigDecimal("200000");
+            var ira = new BigDecimal(combo ? "250000" : "0");
+            var periods = List.of("24.6", "23.7", "22.9", "22.0");
+            for (var year : snapshot.annual().years()) {
+                var minimum = combo && year.year() >= 2035 ? ira.divide(new BigDecimal(periods.get(year.year() - 2035)),
+                        2, java.math.RoundingMode.HALF_UP) : BigDecimal.ZERO;
+                var premiums = young ? BigDecimal.ZERO : new BigDecimal(year.year() < (combo ? 2037 : 2036)
+                        ? "4869.60" : "2434.80");
+                ira = ira.subtract(minimum);
+                cash = cash.subtract(new BigDecimal("30000")).subtract(premiums).add(minimum);
+                assertEquals(0, minimum.compareTo(year.rmdDuring()));
+                assertEquals(0, minimum.compareTo(year.agi()));
+                assertEquals(0, year.federalTax().signum());
+                assertEquals(0, year.taxFunding().signum());
+                assertEquals(0, new BigDecimal("500000").compareTo(year.balances().getFirst().endingBalance()));
+                assertEquals(0, cash.compareTo(year.balances().get(1).endingBalance()));
+                if (combo) assertEquals(0, ira.compareTo(year.balances().get(2).endingBalance()));
+                assertEquals(0, cash.add(ira).add(new BigDecimal("500000")).compareTo(year.ending()));
+            }
+        }
+        verifyProfile(profile, 16, true);
     }
 
     private static Stream<String> reserveProfiles(String type) {
@@ -482,6 +570,14 @@ class T01FederalDispatchTest {
         verifyHistory(id, 20, "g1e");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"I01adv-FL-cutoff", "I01-MI-scheduledBen", "I01null-MI-coupleSpouseDiesRmdConvertSched",
+            "I01adv-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboBen-ROTH_IRA-PRIMARY"})
+    void finalSuccessionHistory(String id) throws Exception {
+        verifyHistory(id, 16, "g1f");
+    }
+
     private void verifyHistory(String id, int schema, String phase) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
@@ -495,7 +591,7 @@ class T01FederalDispatchTest {
             var snapshot = session.controller.getAcceptedProjectionSnapshot();
             assertOff(snapshot, schema);
             assertTrue(session.controller.blocksFreshBasicAnalysis());
-            if (phase.equals("g1d") || phase.equals("g1e")) {
+            if (phase.equals("g1d") || phase.equals("g1e") || phase.equals("g1f")) {
                 assertSuccession(snapshot);
                 if (id.startsWith("I01null")) assertNull(snapshot.restoreInputs().getFinancialCalculationMode());
             }
@@ -518,7 +614,7 @@ class T01FederalDispatchTest {
             if (phase.equals("g1c")) {
                 assertSuccession(snapshot);
                 assertSuccession(session.controller.getAcceptedProjectionSnapshot());
-            } else if (phase.equals("g1d") || phase.equals("g1e")) {
+            } else if (phase.equals("g1d") || phase.equals("g1e") || phase.equals("g1f")) {
                 var edited = session.controller.getAcceptedProjectionSnapshot();
                 assertOff(edited, schema);
                 assertTrue(edited.usesFrozenFederalOwnershipForReporting());
@@ -680,8 +776,7 @@ class T01FederalDispatchTest {
         assertTrue(invalid.getMessage().contains("Joint accounts require a spouse"));
 
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
-            for (var profile : List.of("missingElection", "coupleSpouseDiesRmdConvertBen", "couplePrimaryDiesOldRmd",
-                    "successPrimaryDiesRmdLateReserveComboOwner-ROTH_IRA-PRIMARY")) {
+            for (var profile : List.of("missingElection", "coupleSpouseDiesRmdConvertBen", "couplePrimaryDiesOldRmd")) {
                 var id = route + "-MI-" + profile;
                 var observed = session.observe(id, fixtures.create(id));
                 assertEquals("EXPECTED_REFUSAL", observed.get("outcome"), id);
@@ -691,7 +786,7 @@ class T01FederalDispatchTest {
                         case "missingElection" -> "Review the spousal inheritance election";
                         case "coupleSpouseDiesRmdConvertBen" -> "supported version-1 schedule";
                         case "couplePrimaryDiesOldRmd" -> "1960-or-later cohort";
-                        default -> "original Traditional IRA succession prerequisites";
+                        default -> throw new AssertionError(profile);
                     };
                     assertTrue(observed.get("msg").toString().contains(reason), id);
                 }
@@ -703,6 +798,7 @@ class T01FederalDispatchTest {
     @ValueSource(strings = {"I01null-MI-couplePrimaryDiesYoung",
             "I01adv-MI-successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
             "I01-MI-successPrimaryDiesRmdPostReserveOwner-SIMPLE_IRA-PRIMARY",
+            "I01null-MI-coupleSpouseDiesRmdConvertSched", "I01adv-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
             "I01adv-MI-singleBroker", "I01null-MI-productRmd-SEP_IRA-PRIMARY",
             "I01adv-MI-product-ROTH_403B-SPOUSE"})
     void cancellationAndLateCompletionCannotReplaceTheAcceptedResult(String id) throws Exception {

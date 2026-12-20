@@ -17,6 +17,8 @@ import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdMembership;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.rules.RmdRules;
 import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 
 import java.time.LocalDate;
 import java.time.Year;
@@ -132,9 +134,15 @@ final class SpousalIraRmdPolicy {
         return account.getType() == sourceType && !deaths.isAlive(account.getOwnership(), lastYear);
     }
 
-    private static boolean originalRothRequest(RetirementPlan plan, SpousalInheritanceAssumption.Treatment election) {
-        return plan.getIndependentTaxPolicy() == null && plan.getConditionalBenefits().isEmpty()
-                && (plan.getRothConversionRequest() == null || !plan.getRothConversionRequest().isEnabled())
+    static boolean originalRothRequest(RetirementPlan plan, SpousalInheritanceAssumption.Treatment election) {
+        var independent = plan.getIndependentTaxPolicy();
+        // A Roth-only succession can coexist with the survivor's own Traditional IRA.
+        // Keep deceased Traditional positions on their existing admission path.
+        if (independent != null && (independent.options().stateMode() != StateIncomeTaxMode.OFF
+                || independent.options().niitMode() != NiitCalculationMode.OFF
+                || requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
+                        != SpousalInheritanceAdmission.Prerequisite.NO_MATCHING_DECEASED_SOURCE)) return false;
+        return FederalRetirementIntegration.supportsTaxSources(plan)
                 && plan.getAccountPortfolio().getAccounts().stream().allMatch(account -> switch (account.getType()) {
                     case ROTH_IRA, CHECKING, TRADITIONAL_IRA -> true;
                     default -> false;

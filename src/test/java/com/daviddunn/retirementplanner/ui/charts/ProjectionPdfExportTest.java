@@ -45,6 +45,9 @@ class ProjectionPdfExportTest {
             "I01adv-MI-successPrimaryDiesYoungReserveOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01null-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01adv-FL-all18Owner", "I01-FL-all18SpouseDiesBen",
+            "I01adv-FL-cutoff", "I01-MI-scheduledBen", "I01null-MI-coupleSpouseDiesRmdConvertSched",
+            "I01adv-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboBen-ROTH_IRA-PRIMARY",
             "I05-MI-singleRmdConvertBroker", "I03-MI-singleRmdEmployer",
             "L02-MI-productTaxFund-MONEY_MARKET-PRIMARY", "L02-MI-singleRmdEmployer"})
     void restoredStateAdmissionsUseBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
@@ -84,7 +87,15 @@ class ProjectionPdfExportTest {
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
                 // Details show the household total. The PDF lists successor receipts separately.
-                if (id.contains("all18")) {
+                if (id.contains("-ROTH_IRA-")) {
+                    assertTrue(pdf.contains(id.contains("Young") ? "2028-01-01" : "2038-01-01"));
+                    assertTrue(pdf.contains(id.contains("Young") ? "580,000" : "780,522"));
+                } else if (accepted.provenance().contains("SURVIVOR-CONVERSION")) {
+                    var request = accepted.restoreInputs().getRothConversionRequest();
+                    assertTrue(pdf.contains("Roth End Year") && pdf.contains("When RMDs Begin"));
+                    assertTrue(pdf.contains(request.getScheduling().rmdSchedulingPolicy().label()));
+                    assertTrue(pdf.contains(id.contains("ConvertSched") ? "25,000" : "20,000"));
+                } else if (id.contains("all18")) {
                     for (var value : java.util.List.of("22,000", "25,945.95", "12,972.97",
                             id.endsWith("Ben") ? "28,540.53" : "27,170.73", "Survivor Roth IRA", "2041-01-01",
                             "$350000", "$50000", "$75000")) {
@@ -138,12 +149,18 @@ class ProjectionPdfExportTest {
                     assertEquals(transferred ? survivor + " (recipient)" : "Unavailable", table.getColumns().get(4).getCellData(i));
                     assertEquals(transferred ? "Transferred out" : "Restricted", table.getColumns().get(5).getCellData(i));
                 }
-                if (i == 0 && death.getDeathYear() != null && year.getCalendarYear() >= death.getDeathYear()) {
-                    boolean beneficiary = controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions()
+                var account = accounts.get(i);
+                var deceased = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "PRIMARY" : "SPOUSE";
+                if (death.getDeathYear() != null && year.getCalendarYear() >= death.getDeathYear()
+                        && account.getOwnership().name().equals(deceased)
+                        && (i == 0 || account.getType() == AccountType.ROTH_IRA
+                                || account.getType() == AccountType.TRADITIONAL_IRA)) {
+                    boolean roth = account.getType() == AccountType.ROTH_IRA;
+                    boolean beneficiary = !roth && controller.getCurrentPlan().getPlanningAssumptions().getEconomicAssumptions()
                             .getSpousalInheritance().treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY;
                     var survivor = death.getDeathScenario() == DeathScenario.PRIMARY_DIES ? "SPOUSE" : "PRIMARY";
                     boolean atDeath = year.getCalendarYear() == death.getDeathYear();
-                    boolean minimumDue = atDeath && (death.getDeathYear() == 2037 || death.getDeathYear() == 2040);
+                    boolean minimumDue = !roth && atDeath && (death.getDeathYear() == 2037 || death.getDeathYear() == 2040);
                     assertEquals(minimumDue ? survivor + " (RMD recipient)"
                             : atDeath ? "Unavailable" : survivor + (beneficiary ? " (beneficiary)" : ""),
                             table.getColumns().get(4).getCellData(i));
@@ -156,6 +173,9 @@ class ProjectionPdfExportTest {
                     year, null, BigDecimal.ZERO, null);
             var content = ((javafx.scene.control.ScrollPane) details.getCenter()).getContent();
             assertNull(content.lookup("#year-financial-calculation-mode"));
+            var converted = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getRothConversion());
+            assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
+                    node instanceof javafx.scene.control.Label label && converted.equals(label.getText())), converted);
             var minimum = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getRequiredMinimumDistribution());
             assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
                     node instanceof javafx.scene.control.Label label && minimum.equals(label.getText())), minimum);

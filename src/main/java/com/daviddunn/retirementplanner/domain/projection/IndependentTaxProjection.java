@@ -9,6 +9,7 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.model.TaxTreatment;
 import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
@@ -87,10 +88,13 @@ public final class IndependentTaxProjection {
         return new Result(options, residence, outcome);
     }
 
-    /** Original products supported by the independent federal workers without survivor conversions. */
-    static boolean ordinaryFederalSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
-        if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
-                || !FederalRetirementIntegration.supportsTaxSources(plan)) return false;
+    /** OFF/OFF compositions using pretax or employer succession, including the verified divisor path. */
+    static boolean supportsPretaxOrEmployerSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
+        if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
+        if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
+            return plan.getConditionalBenefits().isEmpty() && FederalRetirementIntegration.ordinaryIraSources(plan);
+        }
+        if (!FederalRetirementIntegration.supportsTaxSources(plan)) return false;
         var accounts = plan.getAccountPortfolio().getAccounts();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
@@ -155,7 +159,9 @@ public final class IndependentTaxProjection {
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
             var decision = engine.federalOnlyRetirementDecision(plan);
             if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
-                    || ordinaryFederalSuccession(plan, decision)) return;
+                    || supportsPretaxOrEmployerSuccession(plan, decision)
+                    || decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                        && SpousalIraRmdPolicy.originalRothRequest(plan, decision.election())) return;
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
                 throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
             return;

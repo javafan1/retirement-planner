@@ -280,6 +280,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return isFrozenAdvancedIraVersion(version) || version == FROZEN_INDEPENDENT_FEDERAL_VERSION
                 || version == INDEPENDENT_FEDERAL_NIIT_VERSION
                     && List.of(ProjectionEngine.FEDERAL_ONLY_POLICY, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY,
+                            ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY,
                             ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY, ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY,
                             ProjectionEngine.FEDERAL_ONLY_403B_POLICY, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY)
                         .stream().anyMatch(worker -> provenance.equals(INDEPENDENT_FEDERAL_NO_NIIT_POLICY + "/" + worker

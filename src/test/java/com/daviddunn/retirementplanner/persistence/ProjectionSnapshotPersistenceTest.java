@@ -39,6 +39,9 @@ class ProjectionSnapshotPersistenceTest {
             "I01-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY",
             "I01null-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01adv-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "I01adv-FL-cutoff", "I01-MI-scheduledBen", "I01null-MI-coupleSpouseDiesRmdConvertSched",
+            "I01adv-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
+            "I01null-MI-successPrimaryDiesRmdLateReserveComboBen-ROTH_IRA-PRIMARY",
             "I01adv-FL-all18Owner", "I01-FL-all18SpouseDiesBen"})
     void ordinaryIndependentSuccessionRejectsFalseEvidence(String id, @TempDir Path scratch) throws Exception {
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(scratch, id);
@@ -63,11 +66,23 @@ class ProjectionSnapshotPersistenceTest {
         int death = plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear();
         boolean owner = document.contains("SPOUSE_AS_OWNER");
         var mapper = new ObjectMapper();
-        for (var altered : List.of(
+        var alterations = new ArrayList<>(List.of(
                 document.replace("\"ownership\":\"" + account.owner() + "\"", "\"ownership\":\"" + other + "\""),
-                document.replace(owner ? "SPOUSE_AS_OWNER" : "SPOUSE_AS_BENEFICIARY",
-                        owner ? "SPOUSE_AS_BENEFICIARY" : "SPOUSE_AS_OWNER"),
-                document.replace("\"deathYear\":" + death, "\"deathYear\":" + (young ? death + 1 : death - 1)))) {
+                document.replace("\"deathYear\":" + death, "\"deathYear\":" + (young ? death + 1 : death - 1))));
+        if (account.type() == AccountType.ROTH_IRA) {
+            // Either Traditional election permits the same Roth event. Omit the required election entirely.
+            alterations.add(document.replaceFirst(",\"spousalInheritance\":\\{[^}]+}", ""));
+        } else {
+            alterations.add(document.replace(owner ? "SPOUSE_AS_OWNER" : "SPOUSE_AS_BENEFICIARY",
+                    owner ? "SPOUSE_AS_BENEFICIARY" : "SPOUSE_AS_OWNER"));
+        }
+        if (snapshot.provenance().contains("SURVIVOR-CONVERSION")) {
+            alterations.add(id.contains("cutoff")
+                    ? document.replace("PERMANENTLY_STOP_AT_FIRST_RMD", "CONTINUE_THROUGH_END_YEAR")
+                    : document.replace("\"conversionEndYear\":" + plan.getRothConversionRequest().getScheduling().conversionEndYear(),
+                            "\"conversionEndYear\":" + death));
+        }
+        for (var altered : alterations) {
             assertNotEquals(document, altered);
             var forged = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
                     altered, frozen.governmentRules(), null).document();
@@ -75,7 +90,29 @@ class ProjectionSnapshotPersistenceTest {
             assertNotEquals(text, changed);
             changes.add(changed.replace(snapshot.inputDigest(), CompleteProjectionSnapshot.digest(forged)));
         }
-        if (id.contains("all18")) {
+        if (account.type() == AccountType.ROTH_IRA) {
+            changes.add(text.replace("\"source\":{\"account\":0", "\"source\":{\"account\":1"));
+            changes.add(text.replace("\"survivor\":\"SPOUSE\"", "\"survivor\":\"PRIMARY\""));
+            changes.add(text.replace("\"originalOwner\":\"PRIMARY\"", "\"originalOwner\":\"SPOUSE\""));
+            changes.add(text.replace("\"effectiveDate\":\"" + (death + 1), "\"effectiveDate\":\"" + death));
+            changes.add(text.replace("\"openingPrincipal\":500000", "\"openingPrincipal\":500001"));
+        } else if (snapshot.provenance().contains("SURVIVOR-CONVERSION")) {
+            if (id.contains("ConvertSched")) {
+                changes.add(text.replace("\"taxFunding\":2877.47", "\"taxFunding\":2878.47"));
+                changes.add(text.replace("\"agi\":60312", "\"agi\":60313"));
+                changes.add(text.replace("\"taxable\":25000", "\"taxable\":25001"));
+                changes.add(text.replace("\"destination\":{\"account\":2", "\"destination\":{\"account\":3"));
+            } else {
+                changes.add(text.replace("MODELED_SPOUSAL_DEATH_YEAR_IRA_V1", "MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1"));
+                changes.add(text.replace("\"requestedRoth\":" + (id.contains("cutoff") ? "0" : "20000"),
+                        "\"requestedRoth\":10000"));
+                if (id.contains("scheduledBen")) {
+                    changes.add(text.replace("\"destination\":{\"account\":3", "\"destination\":{\"account\":2"));
+                    changes.add(text.replace("\"account\":{\"account\":1", "\"account\":{\"account\":0"));
+                    changes.add(text.replace("\"requiredAmount\":42666.67", "\"requiredAmount\":42666.68"));
+                }
+            }
+        } else if (id.contains("all18")) {
             assertEquals(20, snapshot.annual().schemaVersion());
             changes.add(text.replace("\"alreadyDistributed\":0", "\"alreadyDistributed\":1"));
             changes.add(text.replace("\"priorBalance\":192000", "\"priorBalance\":192001"));

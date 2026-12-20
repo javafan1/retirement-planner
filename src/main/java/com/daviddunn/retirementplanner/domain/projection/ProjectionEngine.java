@@ -877,8 +877,8 @@ public class ProjectionEngine {
         boolean independentOff = independent != null
                 && independent.options().stateMode() == StateIncomeTaxMode.OFF
                 && independent.options().niitMode() == NiitCalculationMode.OFF;
-        boolean ordinaryIndependentSuccession = independentOff
-                && IndependentTaxProjection.ordinaryFederalSuccession(plan, decision);
+        boolean independentSuccession = independentOff
+                && IndependentTaxProjection.supportsPretaxOrEmployerSuccession(plan, decision);
         if (independent != null && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
                 && taxFundingCalculator.explicitNiitMode().orElse(null) != independent.options().niitMode()) {
             throw new IllegalArgumentException("Independent succession requires matching explicit NIIT pricing.");
@@ -915,13 +915,13 @@ public class ProjectionEngine {
                 }
             }
             // A post-RBD employer Owner rollover also pays a beneficiary minimum before transfer.
-            boolean rolloverMinimum = ordinaryIndependentSuccession && decision.deathYearMinimumPolicy()
+            boolean rolloverMinimum = independentSuccession && decision.deathYearMinimumPolicy()
                     && hasPretaxEmployerPlan(plan);
             if (independent != null && beneficiaryRules == null
                     && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)
                     && (independent.options().niitMode() == NiitCalculationMode.ON
                             || !plan.getConditionalBenefits().isEmpty()
-                            || ordinaryIndependentSuccession)) {
+                            || independentSuccession)) {
                 beneficiaryRules = com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled();
             }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
@@ -943,7 +943,7 @@ public class ProjectionEngine {
         boolean independentFederalProducts = independentOff
                 && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF
                 && (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
-                    || ordinaryIndependentSuccession);
+                    || independentSuccession);
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
                 sepSimple, employerProfile, pricing, independentFederalProducts);

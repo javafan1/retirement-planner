@@ -31,6 +31,156 @@ import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
 public class IndependentTaxProjectionTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void originalRothRequiresFollowingJanuaryForQualifiedSurvivorSpending(String route, @TempDir Path scratch)
+            throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch,
+                route + "-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY");
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var reserve = plan.getAccountPortfolio().getAccounts().getLast();
+        // Separate boundary exercise. Fund only the year before death, then both years.
+        reserve.setCurrentBalance(amount("30000"));
+        var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class,
+                IndependentTaxProjection.executeFrozen(plan, rules, null));
+        assertEquals(2027, failure.fundingFailure().calendarYear());
+        reserve.setCurrentBalance(amount("60000"));
+        var run = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, rules, null));
+        var annual = RetainedProjectionSnapshot.captureFederalOnly(run);
+        for (var year : annual.years().subList(2, 4)) {
+            var debit = year.sources().getFirst();
+            assertEquals(0, debit.account().account());
+            assertEquals(AccountOwnership.SPOUSE, debit.owner());
+            assertNotNull(debit.successorOrdinaryTreatment());
+            money("30000", debit.gross());
+            money("0", debit.taxable());
+            money("0", year.agi());
+            money("0", year.rmdDuring());
+            money("0", year.federalTax());
+        }
+        money("440000", annual.years().getLast().ending());
+        money("500000", plan.getAccountPortfolio().getAccounts().getFirst().getCurrentBalance());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void survivorOwnMinimumStopsTheScheduledConversion(String route, @TempDir Path scratch) throws Exception {
+        var years = scheduled(scratch, route, "FL-cutoff").years();
+        var death = years.getFirst();
+        money("50000", death.rmdDuring());
+        money("40000", death.sources().getFirst().gross());
+        assertNotNull(death.sources().getFirst().successorRmdTreatment());
+        money("10000", death.sources().get(1).gross());
+        assertNull(death.sources().get(1).successorRmdTreatment());
+        money("64425.90", years.getLast().rmdDuring());
+        for (var year : years) {
+            money("0", year.requestedRoth());
+            money("0", year.roth());
+            money("10000", year.balances().get(3).endingBalance());
+            assertTrue(year.sources().stream().noneMatch(source -> source.destination() != null));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void decedentAndInheritedMinimaDoNotStopOriginalSurvivorSources(String route, @TempDir Path scratch)
+            throws Exception {
+        for (var election : List.of("Owner", "Ben")) {
+            var years = scheduled(scratch, route, "MI-scheduled" + election).years();
+            money("40000", years.getFirst().rmdDuring());
+            money(election.equals("Ben") ? "42666.67" : "0", years.getLast().rmdDuring());
+            for (var year : years) {
+                money("20000", year.roth());
+                var receipt = year.sources().getLast();
+                assertEquals(AccountOwnership.SPOUSE, receipt.owner());
+                assertEquals(1, receipt.account().account());
+                assertEquals(3, receipt.destination().account());
+                money("20000", receipt.taxable());
+            }
+            money("60000", years.getLast().balances().get(1).endingBalance());
+            money("50000", years.getLast().balances().get(3).endingBalance());
+        }
+        var plan = scheduledPlan(scratch, route, "MI-scheduledBen");
+        var request = plan.getRothConversionRequest();
+        plan.setRothConversionRequest(new RothConversionRequest(true, request.getStartYear(), request.getAnnualAmount(),
+                null, request.getStrategy(), request.getFrequency(), null, request.getScheduling(),
+                RothConversionRequest.SourcePolicy.VERSION_1_SURVIVOR_OWNED_IRA));
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+        assertTrue(refusal.getMessage().contains("Beneficiary-retained assets cannot be converted"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void survivorConversionTaxFundingKeepsTheActualTaxableDebits(String route, @TempDir Path scratch)
+            throws Exception {
+        var brokerage = scheduled(scratch, route, "FL-funded").years();
+        money("2840", brokerage.getFirst().taxFunding());
+        money("390", brokerage.getLast().taxFunding());
+        for (var year : brokerage) {
+            var debit = year.sources().stream().filter(s -> s.purpose().name().equals("TAX_FUNDING")).findFirst().orElseThrow();
+            assertEquals(4, debit.account().account());
+            assertNull(debit.taxable()); // Brokerage basis and taxable gain are unknown.
+            assertEquals(0, year.agi().compareTo(year.rmdDuring().add(year.roth())));
+            assertEquals(year.taxFunding(), debit.gross());
+            money("20000", year.spouseRoth());
+        }
+        for (var direction : List.of("Primary", "Spouse")) {
+            var death = scheduled(scratch, route, "MI-couple" + direction + "DiesRmdConvertSched").years().get(1);
+            money("25000", death.roth());
+            money("2877.471696222224384", death.taxFunding());
+            money("60312.271696222224384", death.agi());
+            money("28112.271696222224384", death.federalTaxable());
+            money("2877.47260354666692608", death.federalTax());
+            assertEquals(0, death.agi().compareTo(death.sources().stream()
+                    .map(s -> s.taxable()).reduce(ZERO, BigDecimal::add)));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    void survivorCannotConvertIntoTheDecedentsRoth(String route, @TempDir Path scratch) throws Exception {
+        var plan = scheduledPlan(scratch, route, "MI-couplePrimaryDiesRmdConvertSched");
+        var portfolio = plan.getAccountPortfolio();
+        var destination = portfolio.getAccounts().getLast();
+        assertEquals(AccountType.ROTH_IRA, destination.getType());
+        assertEquals(AccountOwnership.SPOUSE, destination.getOwnership());
+        portfolio.removeAccount(destination);
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, rules, null));
+        var death = outcome.completedYears().get(1);
+        money("25000", death.getRequestedRothConversion());
+        money("0", death.getRothConversion());
+        money("25000", death.getRothConversionShortfall());
+        assertTrue(death.getIncomeSources().stream().noneMatch(s -> s.destination().isPresent()));
+    }
+
+    private static RetirementPlan scheduledPlan(Path scratch, String route, String profile) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, route + "-" + profile);
+        if (route.equals("I01null")) {
+            plan.copyFinancialCalculationModeFrom(CompatibilityFixtures.planForResults(scratch, "U01-MI-single"));
+            assertNull(plan.getFinancialCalculationMode());
+        }
+        return plan;
+    }
+
+    private static RetainedProjectionSnapshot scheduled(Path scratch, String route, String profile) throws Exception {
+        var plan = scheduledPlan(scratch, route, profile);
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var original = CompleteProjectionSnapshot.freeze(plan);
+        var capability = FederalRetirementCapability.inspect(plan, rules, false);
+        assertNull(capability.restriction());
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, rules, null));
+        assertEquals(original, CompleteProjectionSnapshot.freeze(plan));
+        assertEquals(capability.retirement(), outcome.federalOnly().retirementDecision());
+        assertEquals(ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY, outcome.federalOnly().executionPolicy());
+        return RetainedProjectionSnapshot.captureFederalOnly(outcome);
+    }
+
     private static final TaxCalculationOptions FEDERAL_NIIT =
             new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON);
     private static final TaxCalculationOptions MICHIGAN_NO_NIIT =
