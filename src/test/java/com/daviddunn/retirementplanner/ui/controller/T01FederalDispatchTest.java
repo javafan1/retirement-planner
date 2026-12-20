@@ -728,13 +728,10 @@ class T01FederalDispatchTest {
             var worker = new ProjectionEngine();
             assertEquals(FederalRetirementDecision.Status.FEDERAL_COMPOSITION_UNSUPPORTED,
                     worker.federalOnlyRetirementDecision(plan).status());
-            if (route.equals("I01")) {
-                assertThrows(SpousalIraRmdUnavailable.class,
-                        () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
-            } else {
-                assertThrows(UnsupportedOperationException.class,
-                        () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
-            }
+            var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                    () -> IndependentTaxProjection.executeFrozen(plan, rules, null));
+            assertEquals(SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT, refusal.reason());
+            assertTrue(refusal.detail().contains("inherited opening account"));
         }
     }
 

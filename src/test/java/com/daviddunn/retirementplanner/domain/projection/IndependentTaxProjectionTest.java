@@ -293,10 +293,11 @@ public class IndependentTaxProjectionTest {
                 new OpeningRmdAccountData(2033, new BigDecimal("500000"), BigDecimal.ZERO));
         assertEquals(FederalRetirementDecision.Status.FEDERAL_EVIDENCE_REQUIRED,
                 engine.federalOnlyRetirementDecision(plan).status());
-        Class<? extends RuntimeException> refusal = route.equals("I01")
-                ? SpousalIraRmdUnavailable.class : UnsupportedOperationException.class;
         for (var invalid : List.of(plan, finalYear)) {
-            assertThrows(refusal, () -> IndependentTaxProjection.executeFrozen(invalid, rules.rules(), null));
+            var refusal = assertThrows(SpousalIraRmdUnavailable.class,
+                    () -> IndependentTaxProjection.executeFrozen(invalid, rules.rules(), null));
+            assertEquals(invalid == finalYear ? SpousalIraRmdUnavailable.Reason.INVALID_OWNERSHIP_CHRONOLOGY
+                    : SpousalIraRmdUnavailable.Reason.INCOMPATIBLE_ACCOUNT_HISTORY, refusal.reason());
         }
     }
 

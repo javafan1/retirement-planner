@@ -538,14 +538,33 @@ public class ProjectionEngine {
     }
 
     private static boolean supportsHistoricalRothScheduling(RetirementPlan plan) {
-        if (!isFloridaBasic(plan)) return false;
+        return isFloridaBasic(plan) && (noProjectedDeath(plan)
+                || requestsAppliedSpousalIraRmd(plan) || isEmptySpousalRetirementSuccession(plan));
+    }
+
+    private static boolean noProjectedDeath(RetirementPlan plan) {
         var assumptions = plan.getPlanningAssumptions();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
                 Optional.empty());
         int finalYear = SpousalIraRmdPolicy.finalRequestYear(plan);
-        return deaths.firstDeathYear().filter(year -> year.getValue() <= finalYear).isEmpty()
-                || requestsAppliedSpousalIraRmd(plan)
-                || isEmptySpousalRetirementSuccession(plan);
+        return deaths.firstDeathYear().filter(year -> year.getValue() <= finalYear).isEmpty();
+    }
+
+    /** Called only after the federal decision has ruled out retirement succession. */
+    static void requireOrdinaryFederalSchedule(RetirementPlan plan) {
+        var request = plan.getRothConversionRequest();
+        if (!RothConversionRequest.usesVersionedExecution(request)) return;
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy == null || policy.options().stateMode() != StateIncomeTaxMode.OFF
+                || policy.options().niitMode() != NiitCalculationMode.OFF
+                || !noProjectedDeath(plan) && !isEmptySpousalRetirementSuccession(plan)) {
+            throw new RothConversionRequest.SchedulingUnavailable(
+                    "Ordinary federal version-1 scheduling requires state tax and NIIT OFF and no retirement succession.");
+        }
+        if (request.getSourcePolicy() != null) {
+            throw new SurvivorIraConversionSources.Unavailable(
+                    "Survivor IRA sourcing requires eligible Spouse-as-Owner succession.");
+        }
     }
 
     private static boolean isFloridaBasic(RetirementPlan plan) {
@@ -880,11 +899,11 @@ public class ProjectionEngine {
         boolean independentOff = independent != null
                 && independent.options().stateMode() == StateIncomeTaxMode.OFF
                 && independent.options().niitMode() == NiitCalculationMode.OFF;
-        boolean independentSuccession = independentOff
-                && IndependentTaxProjection.supportsPretaxOrEmployerSuccession(plan, decision);
-        if (independent != null && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+        boolean versioned = RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest());
+        if (independent != null
+                && (versioned || decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED)
                 && taxFundingCalculator.explicitNiitMode().orElse(null) != independent.options().niitMode()) {
-            throw new IllegalArgumentException("Independent succession requires matching explicit NIIT pricing.");
+            throw new IllegalArgumentException("Independent retirement execution requires matching explicit NIIT pricing.");
         }
         if (designatedRoth) {
             FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
@@ -893,10 +912,7 @@ public class ProjectionEngine {
         }
         if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
             SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
-            if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
-                throw new RothConversionRequest.SchedulingUnavailable(
-                        "Version-1 Roth scheduling is not yet certified for federal-only execution.");
-            }
+            requireOrdinaryFederalSchedule(plan);
         } else {
             if (boundedNiit) {
                 decision.requireSupported();
@@ -918,20 +934,17 @@ public class ProjectionEngine {
                 }
             }
             // A post-RBD employer Owner rollover also pays a beneficiary minimum before transfer.
-            boolean rolloverMinimum = independentSuccession && decision.deathYearMinimumPolicy()
+            boolean rolloverMinimum = independentOff && decision.deathYearMinimumPolicy()
                     && hasPretaxEmployerPlan(plan);
             if (independent != null && beneficiaryRules == null
-                    && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)
-                    && (independent.options().niitMode() == NiitCalculationMode.ON
-                            || !plan.getConditionalBenefits().isEmpty()
-                            || independentSuccession)) {
+                    && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)) {
                 beneficiaryRules = com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled();
             }
             retirement = SpousalIraRmdPolicy.federalTraditionalIra(plan, engine.governmentRules.getRmdRules(),
                     decision.election(), decision.deathYearMinimumPolicy(), mixedIras || roth != null, originalRolloverFamily,
                     hasOriginal401k(plan), hasOriginal403b(plan), beneficiaryRules);
         }
-        boolean survivorConversion = retirement != null && RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest());
+        boolean survivorConversion = retirement != null && versioned;
         String policy = plan.getAccountPortfolio().getAccounts().stream()
                 .anyMatch(account -> account.getType().requiresExpandedEmployerFederalProfile())
                 ? FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY
@@ -944,11 +957,9 @@ public class ProjectionEngine {
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var pricing = engine.pricingFor(plan);
         boolean independentFederalProducts = independentOff
-                && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF
-                && (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
-                    || independentSuccession);
+                && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF;
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
-                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, survivorConversion, roth,
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, retirement, versioned, roth,
                 sepSimple, employerProfile, pricing, independentFederalProducts);
         if (outcome instanceof ProjectionExecutionResult.Completed completed) {
             return new ProjectionExecutionResult.Completed(completed.completedYears(), completed.rothSuccession(),

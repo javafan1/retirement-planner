@@ -201,8 +201,14 @@ class FederalRothAuthoringTest {
         }
     }
 
-    @Test void unavailableUntilFollowingJanuaryCannotCoverDeathYearShortage() throws Exception {
-        var plan = new CompatibilityFixtures(directory).create("I02null-FL-coupleSpouseDiesRmdConvertSched").plan();
+    @ParameterizedTest
+    @ValueSource(strings = {"I02null", "I01null", "I01bas", "I01adv"})
+    void unavailableUntilFollowingJanuaryCannotCoverDeathYearShortage(String route) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(route + "-FL-coupleSpouseDiesRmdConvertSched").plan();
+        if (route.startsWith("I01")) {
+            com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(
+                    plan, 1, AccountType.ROLLOVER_IRA);
+        }
         var portfolio = plan.getAccountPortfolio();
         portfolio.getAccounts(AccountOwnership.PRIMARY).forEach(portfolio::removeAccount);
         var request = plan.getRothConversionRequest();
@@ -224,11 +230,13 @@ class FederalRothAuthoringTest {
     @Test void unsupportedRequestsRemainRefused() throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         for (var id : List.of("I02-MI-coupleSpouseDiesRmdConvertCondDeathSched", "I01-MI-missingElection",
-                "I01-FL-single", "I03-FL-couplePrimaryDies", "I04-FL-couplePrimaryDies",
+                "I01-FL-single", "I02-FL-single", "I03-FL-couplePrimaryDies", "I04-FL-couplePrimaryDies",
                 "I05-MI-coupleSpouseDies", "I06-MI-coupleSpouseDies")) {
             var plan = fixtures.create(id).plan();
             var proposed = extend(plan, true);
-            assertFalse(RothConversionConfiguration.scheduling(plan, true).supported(), id);
+            var scheduling = RothConversionConfiguration.scheduling(plan, true);
+            assertEquals(id.equals("I01-FL-single"), scheduling.supported(), id);
+            assertFalse(scheduling.survivorIra(), id);
             var before = CompleteProjectionSnapshot.freeze(plan);
             assertThrows(IllegalArgumentException.class, () -> destinations.apply(plan, proposed), id);
             assertEquals(before, CompleteProjectionSnapshot.freeze(plan));

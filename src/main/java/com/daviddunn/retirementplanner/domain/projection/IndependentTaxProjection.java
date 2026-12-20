@@ -67,7 +67,7 @@ public final class IndependentTaxProjection {
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
                 modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
-        requireCapability(plan, options, engine);
+        requireCapability(plan, options);
         return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
 
@@ -83,57 +83,18 @@ public final class IndependentTaxProjection {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
-        requireCapability(plan, options, engine);
+        requireCapability(plan, options);
         var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
         return new Result(options, residence, outcome);
     }
 
-    /** OFF/OFF compositions using pretax or employer succession, including the verified divisor path. */
-    static boolean supportsPretaxOrEmployerSuccession(RetirementPlan plan, FederalRetirementDecision decision) {
-        if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
-        if (RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest())) {
-            return plan.getConditionalBenefits().isEmpty() && FederalRetirementIntegration.ordinaryIraSources(plan);
+    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
+        // Explicit OFF/OFF uses the federal worker's full retirement decision and source checks.
+        // A second inventory allowlist here used to send supported combinations back to raw Basic.
+        if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
+            return;
         }
-        if (!FederalRetirementIntegration.supportsTaxSources(plan)) return false;
-        var accounts = plan.getAccountPortfolio().getAccounts();
-        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
-                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
-        if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA)) {
-            // A surviving owner's IRA can receive a designated Roth rollover. Original Roth IRA
-            // succession remains separate. The federal worker verifies each source and destination.
-            if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA
-                    && !deaths.isAlive(account.getOwnership(), decision.year()))) return false;
-            return FederalRetirementIntegration.ordinaryIraSources(plan)
-                    || accounts.stream().anyMatch(account -> account.getType().isRothEmployerPlan()
-                            && account.getType().requiresExpandedEmployerFederalProfile()
-                            && SpousalInheritanceAdmission.hasFinancialExposure(account)
-                            && !deaths.isAlive(account.getOwnership(), decision.year()));
-        }
-        if (accounts.stream().anyMatch(account -> account.getType() == AccountType.ROLLOVER_IRA)) {
-            return accounts.stream().allMatch(account -> switch (account.getType()) {
-                case ROLLOVER_IRA, CHECKING -> true;
-                default -> false;
-            });
-        }
-        // One employer family with its own minimums and an optional survivor IRA.
-        var employer = accounts.stream().map(account -> account.getType())
-                .filter(AccountType::isPretaxEmployerPlan).findFirst().orElse(null);
-        if (employer != null) {
-            return accounts.stream().allMatch(account -> switch (account.getType()) {
-                case TRADITIONAL_401K, TRADITIONAL_403B, TRADITIONAL_GOVERNMENTAL_457B ->
-                        account.getType() == employer;
-                case TRADITIONAL_IRA -> deaths.isAlive(account.getOwnership(), decision.year());
-                case CHECKING -> true;
-                default -> false;
-            });
-        }
-        return accounts.stream().allMatch(account -> switch (account.getType()) {
-            case TRADITIONAL_IRA, SEP_IRA, SIMPLE_IRA, CHECKING, BROKERAGE -> true;
-            default -> false;
-        });
-    }
 
-    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();
         var conversion = plan.getRothConversionRequest();
@@ -153,19 +114,8 @@ public final class IndependentTaxProjection {
         // The federal worker validates the actual election, chronology and source authority.
         if (options.stateMode() == StateIncomeTaxMode.OFF && plan.getIndependentTaxPolicy() != null
                 && options.equals(plan.getIndependentTaxPolicy().options())
-                && (options.niitMode() == NiitCalculationMode.ON || !plan.getConditionalBenefits().isEmpty())
                 && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
 
-        if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
-            var decision = engine.federalOnlyRetirementDecision(plan);
-            if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
-                    || supportsPretaxOrEmployerSuccession(plan, decision)
-                    || decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
-                        && SpousalIraRmdPolicy.originalRothRequest(plan, decision.election())) return;
-            if (plan.getFinancialCalculationMode() != FinancialCalculationMode.BASIC)
-                throw new UnsupportedOperationException("Federal-only execution without NIIT requires the certified Basic retirement capability.");
-            return;
-        }
         if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             throw new UnsupportedOperationException("Independent execution requires the existing explicit Advanced retirement profile.");
         }

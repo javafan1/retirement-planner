@@ -2,7 +2,6 @@ package com.daviddunn.retirementplanner.domain.roth;
 
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
-import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionReadiness;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
@@ -103,9 +102,6 @@ public final class RothConversionConfiguration {
             return new Scheduling(false, false, "Versioned scheduling is unavailable for this state tax method.");
         }
         var setup = FederalRetirementCapability.requireSetup(plan, proposed);
-        if (setup.retirement().status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) {
-            return new Scheduling(false, false, "Versioned scheduling requires supported federal spousal succession.");
-        }
         return new Scheduling(true, setup.survivorIra(), "");
     }
 

@@ -55,6 +55,32 @@ class FederalRothDesktopTest {
     }
 
     @ParameterizedTest
+    @CsvSource({"I01adv,true", "I01null,false"})
+    void ordinaryScheduleCanBeEditedWithoutSuccessorSources(String route, boolean summary) throws Exception {
+        var plan = FederalCombinationHistoryTest.bothAlive(
+                new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan());
+        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                Object view = field(window, summary ? "resultsSummaryView" : "rothConversionView");
+                Object pending = field(view, summary ? "pendingRothSchedule" : "pendingSchedule");
+                assertTrue(((CheckBox) field(pending, "survivorIra")).isDisabled());
+                TextField end = field(pending, "endYear");
+                assertFalse(end.isDisabled());
+                end.setText("2036");
+                apply(window, summary);
+                assertEquals(2036, plan.getRothConversionRequest().getScheduling().conversionEndYear());
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            assertEquals(List.of(0, 25000, 25000, 0), controller.getAcceptedProjectionSnapshot()
+                    .restoreProjection().getYears().stream().map(y -> y.getRothConversion().intValueExact()).toList());
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"I01null,true", "I02adv,false"})
     void destinationConsentIsAtomicAndSurvivorSpecific(String route, boolean summary) throws Exception {
         var plan = new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan();

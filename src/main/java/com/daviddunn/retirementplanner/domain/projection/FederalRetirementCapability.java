@@ -107,13 +107,16 @@ public record FederalRetirementCapability(
         }
         var engine = new ProjectionEngine();
         var decision = engine.federalOnlyRetirementDecision(plan);
-        if (decision.status() == NO_FEDERAL_SUCCESSION_REQUIRED) return new Setup(decision, false);
+        if (decision.status() == NO_FEDERAL_SUCCESSION_REQUIRED) {
+            if (policy != null) ProjectionEngine.requireOrdinaryFederalSchedule(plan);
+            return new Setup(decision, false);
+        }
         decision.requireSupported();
         var profile = select(plan, engine, () -> decision);
         requireSources(plan, profile, decision);
         if (policy != null && IndependentTaxProjection.forwardScope(plan).isEmpty()) {
             // V4 has a narrower product envelope than the V10 forward worker.
-            IndependentTaxProjection.requireCapability(plan, policy.options(), engine);
+            IndependentTaxProjection.requireCapability(plan, policy.options());
         }
         if (profile == Profile.BOUNDED_NIIT) {
             NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);

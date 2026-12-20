@@ -14,7 +14,7 @@ import java.time.LocalDate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class RothSchedulingExecutionTest {
+public class RothSchedulingExecutionTest {
     @ParameterizedTest
     @CsvSource({
             "ANNUAL, 2025, 2027, 20000, 20000, 0",
@@ -159,7 +159,7 @@ class RothSchedulingExecutionTest {
         money("0", projection.getYearAt(21).getRothConversion());
     }
 
-    private static RetirementPlan plan(String amount, String alreadyPaid) {
+    public static RetirementPlan plan(String amount, String alreadyPaid) {
         var household = new Household(new Person("Primary", "Example", LocalDate.of(1951, 1, 1)),
                 new Person("Spouse", "Example", LocalDate.of(1965, 1, 1)));
         var ira = new TraditionalIRA("Original IRA", AccountOwnership.PRIMARY, new BigDecimal(amount));

@@ -912,7 +912,7 @@ public class FederalOnlyExecutionTest {
         portfolio.addAccount(rollover);
     }
 
-    private static RetirementPlan survivorConversionPlan(boolean primaryDies, boolean beneficiary, int survivorBirth,
+    static RetirementPlan survivorConversionPlan(boolean primaryDies, boolean beneficiary, int survivorBirth,
             String survivorBalance) {
         var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", survivorBalance,
                 1960, survivorBirth);
@@ -2437,6 +2437,10 @@ public class FederalOnlyExecutionTest {
     }
 
     private static List<?> financialFacts(ProjectionYear row) {
+        return financialFacts(row, row.getIncomeSources());
+    }
+
+    static List<?> financialFacts(ProjectionYear row, List<IncomeSourceAttribution> receipts) {
         return java.util.Arrays.asList(row.getCalendarYear(), row.getBeginningInvestableAssets(), row.getInvestmentGrowth(),
                 row.getAnnualExpenses(), row.getRequiredMinimumDistribution(), row.getRmdDistributedBeforeProjection(),
                 row.getRmdDistributedInProjection(), row.beneficiaryIraRmd(), row.getPortfolioWithdrawal(),
@@ -2446,7 +2450,7 @@ public class FederalOnlyExecutionTest {
                 row.getHouseholdCashSettlement(), row.getAnnualPartBPremium(), row.getAnnualPartDPremium(),
                 row.getEndingRetainedNonQualifiedAssets(), row.getFederalStandardDeduction(), row.getRequestedRothConversion(),
                 row.getEndingAccountSnapshots().stream().map(ProjectedAccountSnapshot::getEndingBalance).toList(),
-                row.getIncomeSources().stream().map(receipt -> List.of(receipt.kind(), receipt.purpose(), receipt.owner(),
+                receipts.stream().map(receipt -> List.of(receipt.kind(), receipt.purpose(), receipt.owner(),
                         receipt.account(), receipt.grossAmount(), receipt.modeledTaxableAmount(), receipt.taxYear(),
                         receipt.successorRmd().map(IncomeSourceAttribution.SuccessorRmd::treatment),
                         receipt.successorOrdinary().map(IncomeSourceAttribution.SuccessorOrdinary::treatment),
