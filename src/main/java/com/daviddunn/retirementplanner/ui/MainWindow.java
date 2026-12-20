@@ -8,6 +8,7 @@ import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.Person;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.projection.Projection;
+import com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission;
 import com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsRequest;
 import com.daviddunn.retirementplanner.domain.projection.summary.ProjectionSummary;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
@@ -148,8 +149,8 @@ public class MainWindow {
         portfolioChartView = new PortfolioChartView();
         rothConversionView =
                 new RothConversionView();
-        rothConversionView.setFederalOnly(() -> !controller.stateLocalIncomeTaxesEnabled());
-        resultsSummaryView.setFederalOnly(() -> !controller.stateLocalIncomeTaxesEnabled());
+        rothConversionView.setFederalOnly(controller::federalOnlyForFreshProjection);
+        resultsSummaryView.setFederalOnly(controller::federalOnlyForFreshProjection);
         nonInvestableAssetsView =
                 new NonInvestableAssetsView();
 
@@ -1169,6 +1170,8 @@ public class MainWindow {
     private void runControlledTaxProjection(boolean basic) {
         dismissArkansasProgress();
         dismissProjectionFailureWarning();
+        boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null
+                && controller.federalOnlyForFreshProjection();
         ApplicationController.ControlledProjectionRun basicRun;
         try {
             basicRun = basic ? controller.beginBasicProjection() : null;
@@ -1177,12 +1180,13 @@ public class MainWindow {
             statusLabel.setText(refusal.getMessage());
             return;
         }
-        String name = basic ? "Basic estimated projection" : "Arkansas projection";
+        String name = independent ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
         var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
         arkansasProgress = feedback;
         int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
         try {
-            var run = basic ? basicRun : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
+            var run = independent ? controller.beginIndependentTaxProjection()
+                    : basic ? basicRun : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress == feedback && controller.isArkansasProjectionRunning()) {
                     var message = "Arkansas projection running… " + completed + " of " + totalYears + " years completed.";
                     statusLabel.setText(message);
@@ -1203,7 +1207,9 @@ public class MainWindow {
                 try {
                     outcome = controller.finishControlledArkansasProjection(run);
                 } catch (Exception error) {
-                    if (basic) presentBasicWorkerFailure(error, run);
+                    if (independent) {
+                        if (controller.canPresentControlledArkansasFailure(run)) presentFederalFailure(error);
+                    } else if (basic) presentBasicWorkerFailure(error, run);
                     else presentArkansasProjectionFailure(error, run);
                     return;
                 }
@@ -1219,11 +1225,22 @@ public class MainWindow {
             }));
         } catch (Exception error) {
             dismissArkansasProgress();
-            if (basic) {
+            if (independent) presentFederalFailure(error);
+            else if (basic) {
                 projectionFundingNotice.setText(error.getMessage());
                 statusLabel.setText(error.getMessage());
             } else presentArkansasProjectionFailure(error, null);
         }
+    }
+
+    private void presentFederalFailure(Exception error) {
+        if (ProjectionFailureMessages.isCancelled(error)) return;
+        var cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
+                ? error.getCause() : error;
+        String reason = cause.getMessage() == null ? "Review the federal projection inputs." : cause.getMessage();
+        projectionFundingNotice.setText(reason);
+        statusLabel.setText("Federal projection could not be completed.");
+        presentFederalRetirementRefusal("Projection Could Not Be Calculated", reason);
     }
 
     private void presentBasicWorkerFailure(Exception error, ApplicationController.ControlledProjectionRun run) {
@@ -1437,13 +1454,20 @@ public class MainWindow {
         resultsView.setBreakEvenAnalysis(null);
         resultsSummaryView.setBreakEvenAnalysis(null);
 
-        if (!restored && !preparedStartup) controller.invalidateProjection();
+        boolean federalOnly = controller.federalOnlyForFreshProjection();
+        boolean independentFederal = federalOnly && controller.getCurrentPlan().getIndependentTaxPolicy() != null;
+        if (!restored && !preparedStartup && !(independentFederal && runProjection)) controller.invalidateProjection();
         projectionFundingNotice.setText("");
 
         boolean evaluatingCurrent = runProjection && !restored && !preparedStartup;
         try {
-            if (evaluatingCurrent && !controller.stateLocalIncomeTaxesEnabled()) {
+            if (evaluatingCurrent && federalOnly) {
                 var plan = controller.getCurrentPlan();
+                if (independentFederal) {
+                    rothConversionView.refresh(plan);
+                    resultsSummaryView.refreshRothEditor(plan);
+                    SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
+                }
                 var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
                 if (!RothDestinationCreationDialog.confirm(stage, owners, true)) {
                     statusLabel.setText("A designated Roth employer plan rollover needs a survivor Roth IRA. Recalculate to create one.");
@@ -1452,14 +1476,20 @@ public class MainWindow {
                 if (rothDestinationService.applyRolloverDestinations(plan)) {
                     controller.markModified();
                     accountsView.load(plan);
+                    updateWindowTitle();
                 }
+                if (independentFederal && controller.isCurrentPlanReadyForProjection()) {
+                    runControlledTaxProjection(false);
+                    return;
+                }
+                if (independentFederal) controller.invalidateProjection();
             }
             Projection projection =
                     restored || preparedStartup ? controller.peekCurrentProjection() : runProjection ? controller.getCurrentProjection() : null;
             evaluatingCurrent = false;
             var retainedFundingFailure = controller.getCurrentFundingFailure();
             if (projection == null && retainedFundingFailure.isPresent() && controller.getAcceptedProjectionSnapshot() != null
-                    && (!controller.stateLocalIncomeTaxesEnabled()
+                    && (federalOnly
                     || com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.requestsAppliedSpousalIraRmd(controller.getCurrentPlan()))) {
                 projectionFundingNotice.setText(ProjectionFailureMessages.insufficientFundingMessage(retainedFundingFailure.orElseThrow()));
                 statusLabel.setText("Projection not completed. Previous accepted result retained.");
@@ -1511,7 +1541,8 @@ public class MainWindow {
     }
 
     private List<Pension> pensionsToReview(RetirementPlan plan) {
-        return controller.stateLocalIncomeTaxesEnabled() && !controller.selectsFreshBasicEstimate()
+        return controller.stateLocalIncomeTaxesEnabled() && !controller.federalOnlyForFreshProjection()
+                && !controller.selectsFreshBasicEstimate()
                 ? AlabamaPensionPreflight.pensionsToReview(plan.getHousehold(), plan.getPlanningAssumptions())
                 : List.of();
     }
@@ -1791,7 +1822,7 @@ public class MainWindow {
         if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable refusal) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());
-            if (!controller.stateLocalIncomeTaxesEnabled()) {
+            if (controller.federalOnlyForFreshProjection()) {
                 presentFederalRetirementRefusal(refusal.reason()
                                 == com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED
                         ? "Roth Conversion Schedule Required" : "Projection Could Not Be Calculated", refusal.getMessage());

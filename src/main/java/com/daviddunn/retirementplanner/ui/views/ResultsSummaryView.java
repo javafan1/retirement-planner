@@ -3709,6 +3709,12 @@ public class ResultsSummaryView extends BorderPane {
         return PdfExportWorkflowFactory.create("Export Retirement Projection", chooser);
     }
 
+    /** Allow correction of a refused schedule even before the first accepted projection. */
+    public void refreshRothEditor(RetirementPlan plan) {
+        if (currentPlan != plan) load(plan, null, List.of());
+        else loadRothConversion(plan);
+    }
+
     private void loadRothConversion(
             RetirementPlan plan) {
 

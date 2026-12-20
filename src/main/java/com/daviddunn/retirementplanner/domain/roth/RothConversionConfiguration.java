@@ -1,6 +1,11 @@
 package com.daviddunn.retirementplanner.domain.roth;
 
 import com.daviddunn.retirementplanner.domain.model.*;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionReadiness;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import java.math.BigDecimal;
 import java.util.*;
 
@@ -52,12 +57,77 @@ public final class RothConversionConfiguration {
         return new Assessment(!sources.isEmpty(), canEnable, sources, String.join("\n", messages));
     }
 
+    public record Scheduling(boolean supported, boolean survivorIra, String guidance) { }
+
+    /** Check a versioned, original-source draft so an invalid saved request can still be repaired. */
+    public static Scheduling scheduling(RetirementPlan plan, boolean legacyFederalOnly) {
+        if (plan == null) return new Scheduling(false, false, "Open a plan to configure scheduling.");
+        if (plan.getIndependentTaxPolicy() == null) {
+            boolean supported = legacyFederalOnly ? ProjectionEngine.supportsFederalOnlySurvivorScheduling(plan)
+                    : ProjectionEngine.supportsVersionedRothScheduling(plan);
+            var election = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
+            boolean survivor = legacyFederalOnly ? supported && election != null
+                    && election.treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+                    : ProjectionEngine.supportsSurvivorIraConversionSources(plan);
+            return new Scheduling(supported, survivor, supported ? "" : legacyFederalOnly
+                    ? "Apply a supported federal-only spousal death to enable versioned scheduling."
+                    : "Versioned scheduling requires a supported Florida Basic normal projection.");
+        }
+        if (!ProjectionReadiness.isReady(plan)) {
+            return new Scheduling(false, false, "Complete household dates to configure a conversion schedule.");
+        }
+        var draft = plan.getRothConversionRequest();
+        if (draft == null) draft = plan.getNewPlanRothSchedulingDraft();
+        int opening = plan.getPlanningAssumptions().getProjectionStartDate().getYear();
+        int start = draft == null ? opening : draft.getStartYear();
+        var frequency = draft == null ? RothConversionFrequency.ANNUAL : draft.getFrequency();
+        var schedule = draft == null ? null : draft.getScheduling();
+        if (schedule == null) {
+            int last = Math.addExact(opening, plan.getPlanningAssumptions().getProjectionLengthYears() - 1);
+            schedule = new RothConversionRequest.Scheduling(1,
+                    frequency == RothConversionFrequency.ONE_TIME ? start : Math.max(start, last),
+                    RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR);
+        }
+        var proposed = new RothConversionRequest(true, start, draft == null ? BigDecimal.ZERO : draft.getAnnualAmount(),
+                draft == null ? null : draft.getStopRule(), draft == null ? RothConversionStrategy.FIXED_AMOUNT : draft.getStrategy(),
+                frequency, draft == null ? null : draft.getCustomTargetTaxableIncome(), schedule);
+        try {
+            return independentScheduling(plan, proposed);
+        } catch (IllegalArgumentException | UnsupportedOperationException refusal) {
+            return new Scheduling(false, false, refusal.getMessage());
+        }
+    }
+
+    private static Scheduling independentScheduling(RetirementPlan plan, RothConversionRequest proposed) {
+        if (plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) {
+            return new Scheduling(false, false, "Versioned scheduling is unavailable for this state tax method.");
+        }
+        var setup = FederalRetirementCapability.requireSetup(plan, proposed);
+        if (setup.retirement().status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) {
+            return new Scheduling(false, false, "Versioned scheduling requires supported federal spousal succession.");
+        }
+        return new Scheduling(true, setup.survivorIra(), "");
+    }
+
     public static void validateTransition(RetirementPlan plan, RothConversionRequest proposed) {
-        if (proposed != null && proposed.isEnabled() && proposed.getSourcePolicy() != null
-                && !com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.supportsSurvivorIraConversionSources(plan)) {
+        if (proposed == null || !proposed.isEnabled()) return;
+        if (plan.getIndependentTaxPolicy() != null) {
+            try {
+                var eligibility = independentScheduling(plan, proposed);
+                if (proposed.getScheduling() != null && !eligibility.supported()) {
+                    throw new RothConversionRequest.SchedulingUnavailable(eligibility.guidance());
+                }
+                if (proposed.getSourcePolicy() != null && !eligibility.survivorIra()) {
+                    throw new SurvivorIraConversionSources.Unavailable(
+                            "A Spouse-as-Owner projection with an eligible original IRA is required.");
+                }
+            } catch (UnsupportedOperationException refusal) {
+                throw new IllegalArgumentException(refusal.getMessage(), refusal);
+            }
+        } else if (proposed.getSourcePolicy() != null && !ProjectionEngine.supportsSurvivorIraConversionSources(plan)) {
             throw new SurvivorIraConversionSources.Unavailable("Survivor IRA conversion requires an admitted Spouse-as-Owner IRA projection.");
         }
-        if (proposed == null || !proposed.isEnabled() || assess(plan).canEnable()) return;
+        if (assess(plan).canEnable()) return;
         if (!same(plan.getRothConversionRequest(), proposed))
             throw new IllegalArgumentException("Roth conversions cannot be newly enabled or edited without a supported present-owner source available now or in a future year. The saved schedule remains unchanged.");
     }

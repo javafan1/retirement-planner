@@ -65,7 +65,7 @@ public record SpousalInheritanceAdmission(
         }
     }
 
-    static void requireNoOpeningBeneficiaryObligation(RetirementPlan plan) {
+    public static void requireNoOpeningBeneficiaryObligation(RetirementPlan plan) {
         for (var account : plan.getAccountPortfolio().getAccounts()) {
             var type = account.getType();
             if ((type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA)
@@ -75,6 +75,16 @@ public record SpousalInheritanceAdmission(
                         + "that this projection does not support.");
             }
         }
+    }
+
+    /** Potential original IRA only. Annual ownership and remaining capacity are determined during execution. */
+    static boolean hasDeceasedIra(RetirementPlan plan, int year) {
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                account.getType().getRmdAccountCategory() == com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory.IRA
+                        && hasFinancialExposure(account)
+                        && deaths.deathDate(account.getOwnership()).filter(date -> date.getYear() == year).isPresent());
     }
 
     static boolean hasFinancialExposure(Account account) {

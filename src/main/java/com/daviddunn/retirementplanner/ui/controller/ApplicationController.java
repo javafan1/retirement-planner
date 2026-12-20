@@ -1249,7 +1249,13 @@ public class ApplicationController {
         return com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled();
     }
 
-    synchronized ControlledProjectionRun beginIndependentTaxProjection() {
+    public boolean federalOnlyForFreshProjection() {
+        if (currentPlan == null) return false;
+        var policy = TaxPolicyResolution.fresh(currentPlan, stateLocalIncomeTaxesEnabled());
+        return FinancialCapabilityResolution.stateFor(currentPlan, policy) == FinancialCapabilityResolution.State.OFF;
+    }
+
+    public synchronized ControlledProjectionRun beginIndependentTaxProjection() {
         if (!isCurrentPlanReadyForProjection() || currentPlan.getIndependentTaxPolicy() == null
                 || planFileBusy || swapPreparing || !projectionRestoration.toCompletableFuture().isDone()) {
             throw new IllegalStateException("The plan is not ready for independent tax execution.");

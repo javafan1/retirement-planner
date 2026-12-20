@@ -1,0 +1,203 @@
+package com.daviddunn.retirementplanner.ui.controller;
+
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.financial.RothIRA;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.ui.MainWindow;
+import com.daviddunn.retirementplanner.ui.dialogs.AccountDialog;
+import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
+import com.daviddunn.retirementplanner.ui.views.RothConversionView;
+import com.daviddunn.retirementplanner.ui.wizard.NewPlanWizardTestSupport;
+import javafx.application.Platform;
+import javafx.scene.control.*;
+import javafx.stage.Window;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static com.daviddunn.retirementplanner.ui.wizard.NewPlanWizardTestSupport.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+class FederalRothDesktopTest {
+    @TempDir Path directory;
+
+    @BeforeAll static void start() throws Exception {
+        NewPlanWizardTestSupport.startFx();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"I01adv-MI,true,false", "I02null-FL,false,true", "I02bas-MI,true,true", "I01null-FL,false,false"})
+    void bothEditorsPublishFreshResults(String route, boolean preference, boolean summary) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(route + "-coupleSpouseDiesRmdConvertSched").plan();
+        var proposed = FederalRothAuthoringTest.extend(plan, true);
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                edit(window, summary);
+                apply(window, summary);
+                assertEquals(proposed.getSourcePolicy(), plan.getRothConversionRequest().getSourcePolicy());
+                assertEquals(2060, plan.getRothConversionRequest().getScheduling().conversionEndYear());
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            FederalRothAuthoringTest.assertOwnerReport(controller.getAcceptedProjectionSnapshot());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"I01null,true", "I02adv,false"})
+    void destinationConsentIsAtomicAndSurvivorSpecific(String route, boolean summary) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan();
+        FederalRothAuthoringTest.extend(plan, true);
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(RothIRA.class::isInstance).toList().forEach(accounts::removeAccount);
+        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                edit(window, summary);
+                var before = CompleteProjectionSnapshot.freeze(plan);
+                var revision = controller.getSourcePlanRevision();
+                var prompts = answer("Cancel");
+                apply(window, summary);
+                assertEquals(1, prompts.get());
+                assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+                assertEquals(revision, controller.getSourcePlanRevision());
+                assertFalse(controller.isArkansasProjectionRunning());
+                prompts = answer("Create Modeled Account");
+                apply(window, summary);
+                assertEquals(1, prompts.get());
+                assertEquals(revision + 1, controller.getSourcePlanRevision());
+                assertEquals(3, accounts.getAccounts().size());
+                var created = assertInstanceOf(RothIRA.class, accounts.getAccounts().getLast());
+                assertTrue(created.isModeledDestination());
+                assertEquals(BigDecimal.ZERO, created.getCurrentBalance());
+                assertEquals(com.daviddunn.retirementplanner.domain.model.AccountOwnership.PRIMARY, created.getOwnership());
+            });
+            awaitPublication(controller);
+            var snapshot = controller.getAcceptedProjectionSnapshot();
+            assertTrue(snapshot.restoreProjection().getYears().stream().flatMap(y -> y.getIncomeSources().stream())
+                    .anyMatch(s -> s.successorConversion().isPresent()));
+            StateAdmissionTest.verifyHistory(directory, controller, snapshot);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"false,false", "true,false", "true,true"})
+    void recalculateReusesBoundedWorkerAndOnlyCreatesAfterConsent(boolean preference, boolean missing) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I02bas-FL-all18Owner").plan();
+        var portfolio = plan.getAccountPortfolio();
+        if (missing) {
+            for (var account : portfolio.getAccounts()) {
+                if (account instanceof RothIRA) portfolio.removeAccount(account);
+                if (account.getType().isRothEmployerPlan()) {
+                    portfolio.removeAccount(account);
+                    portfolio.addAccount(
+                            com.daviddunn.retirementplanner.domain.financial.AccountFactory.create(
+                                    account.getType(), account.getName(), account.getOwnership(), account.getCurrentBalance()));
+                }
+            }
+        }
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                ResultsSummaryView summary = field(window, "resultsSummaryView");
+                var recalc = (Button) summary.lookup("#recalculate-projection");
+                if (missing) {
+                    var prompts = answer("Cancel");
+                    recalc.fire();
+                    assertEquals(1, prompts.get());
+                    assertFalse(controller.isArkansasProjectionRunning());
+                    assertTrue(portfolio.getAccounts().stream().noneMatch(RothIRA.class::isInstance));
+                }
+                var prompts = answer("Create Modeled Account");
+                recalc.fire();
+                assertEquals(missing ? 1 : 0, prompts.get());
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            var result = controller.getAcceptedProjectionSnapshot();
+            assertEquals(10, result.version());
+            var year = result.restoreProjection().getFirstYear();
+            assertEquals(0, new BigDecimal("72000").compareTo(year.getRequiredMinimumDistribution()));
+            assertEquals(0, new BigDecimal("4280").compareTo(year.getFederalIncomeTax()));
+            assertEquals(3, result.annual().rothSuccession().transfers().size());
+            if (missing) {
+                var destination = portfolio.getAccounts().stream().filter(RothIRA.class::isInstance).findFirst().orElseThrow();
+                assertEquals(0, destination.getCurrentBalance().signum());
+                StateAdmissionTest.verifyHistory(directory, controller, result);
+            }
+        }
+    }
+
+    private static void edit(MainWindow window, boolean summary) throws Exception {
+        Object view = field(window, summary ? "resultsSummaryView" : "rothConversionView");
+        Object pending = field(view, summary ? "pendingRothSchedule" : "pendingSchedule");
+        CheckBox optIn = field(pending, "survivorIra");
+        assertFalse(optIn.isDisabled());
+        ((TextField) field(pending, "endYear")).setText("2060");
+        optIn.fire();
+        assertTrue(optIn.isSelected());
+    }
+
+    private static void apply(MainWindow window, boolean summary) throws Exception {
+        if (summary) {
+            ResultsSummaryView view = field(window, "resultsSummaryView");
+            ((Button) field(view, "applyRothButton")).fire();
+        } else {
+            RothConversionView view = field(window, "rothConversionView");
+            ((Button) field(view, "applyButton")).fire();
+        }
+    }
+
+    private static AtomicInteger answer(String choice) {
+        var prompts = new AtomicInteger();
+        Platform.runLater(() -> List.copyOf(Window.getWindows()).stream().filter(Window::isShowing)
+                .map(w -> w.getScene().getRoot()).filter(DialogPane.class::isInstance).map(DialogPane.class::cast)
+                .forEach(pane -> {
+                    if (pane.getStyleClass().contains("roth-destination-confirmation")) {
+                        prompts.incrementAndGet();
+                        button(pane, choice).fire();
+                    } else ((Button) pane.lookupButton(pane.getButtonTypes().getFirst())).fire();
+                }));
+        return prompts;
+    }
+
+    private static void awaitPublication(ApplicationController controller) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (controller.isArkansasProjectionRunning() && System.nanoTime() < end) pulses();
+        fx(() -> {
+            assertFalse(controller.isArkansasProjectionRunning());
+            assertNotNull(controller.getAcceptedProjectionSnapshot());
+            assertTrue(controller.getAcceptedProjectionSnapshot().matches(controller.getCurrentPlan()));
+        });
+    }
+
+    @Test void inheritedAccountGuidanceExplainsTheOpeningLimit() throws Exception {
+        fx(() -> {
+            var dialog = new AccountDialog(null);
+            ComboBox<AccountType> types = field(dialog, "typeCombo");
+            for (var type : List.of(AccountType.INHERITED_TRADITIONAL_IRA, AccountType.INHERITED_ROTH_IRA)) {
+                types.setValue(type);
+                assertTrue(types.getAccessibleHelp().contains("Beneficiary distributions are not modeled"));
+                assertTrue(types.getParent().getChildrenUnmodifiable().stream()
+                        .anyMatch(n -> n.isVisible() && n instanceof Label label
+                                && label.getText().contains("positive balance")
+                                && types.getAccessibleHelp().startsWith(label.getText())));
+            }
+        });
+    }
+}

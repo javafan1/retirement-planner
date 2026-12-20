@@ -1,12 +1,16 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.baseline.RetirementPlanSnapshot;
 import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.rules.GovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 
 import java.util.Objects;
@@ -82,7 +86,44 @@ public record FederalRetirementCapability(
         return Profile.ORDINARY;
     }
 
-    private static void checkSuccession(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement) {
+    public record Setup(FederalRetirementDecision retirement, boolean survivorIra) { }
+
+    /**
+     * Check the same source and profile gates as fresh execution on the proposed schedule.
+     * Receiving IRA creation and binding need consent, so setup validates those links separately.
+     */
+    public static Setup requireSetup(RetirementPlan source, RothConversionRequest request) {
+        var inputs = RetirementPlanSnapshot.fromRetirementPlan(source);
+        var plan = new RetirementPlan(inputs.getHousehold(), inputs.getAccountPortfolio(),
+                inputs.getPlanningAssumptions(), request, inputs.getNonInvestableAssets(), null,
+                inputs.getConditionalBenefits());
+        if (inputs.getFinancialCalculationMode() != null) plan.setFinancialCalculationMode(inputs.getFinancialCalculationMode());
+        var policy = inputs.getIndependentTaxPolicy();
+        if (policy != null) {
+            plan.setIndependentTaxPolicy(policy);
+            if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
+                throw new IllegalArgumentException("Federal rollover and survivor scheduling require state tax OFF.");
+            }
+        }
+        var engine = new ProjectionEngine();
+        var decision = engine.federalOnlyRetirementDecision(plan);
+        if (decision.status() == NO_FEDERAL_SUCCESSION_REQUIRED) return new Setup(decision, false);
+        decision.requireSupported();
+        var profile = select(plan, engine, () -> decision);
+        requireSources(plan, profile, decision);
+        if (policy != null && IndependentTaxProjection.forwardScope(plan).isEmpty()) {
+            // V4 has a narrower product envelope than the V10 forward worker.
+            IndependentTaxProjection.requireCapability(plan, policy.options(), engine);
+        }
+        if (profile == Profile.BOUNDED_NIIT) {
+            NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+        }
+        boolean survivorIra = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+                && SpousalInheritanceAdmission.hasDeceasedIra(plan, decision.year());
+        return new Setup(decision, survivorIra);
+    }
+
+    private static void requireSources(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement) {
         boolean exposed = retirement.status() != NO_FEDERAL_SUCCESSION_REQUIRED;
         switch (profile) {
             case ORDINARY -> {
@@ -99,7 +140,11 @@ public record FederalRetirementCapability(
             case IRA, SEP_SIMPLE, PRETAX_EMPLOYER -> FederalRetirementIntegration.requireFrozenAdvancedIraSuccession(
                     plan, retirement, profile == Profile.SEP_SIMPLE, profile == Profile.PRETAX_EMPLOYER);
         }
-        if (exposed && ProjectionEngine.hasOriginalRothEmployer(plan)) {
+    }
+
+    private static void checkSuccession(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement) {
+        requireSources(plan, profile, retirement);
+        if (retirement.status() != NO_FEDERAL_SUCCESSION_REQUIRED && ProjectionEngine.hasOriginalRothEmployer(plan)) {
             // Validate the existing owner, recipient and authorization links. Never retain the account graph.
             try {
                 RothEmployerSuccession.federalRothEmployer(plan);

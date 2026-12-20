@@ -723,7 +723,7 @@ public class RothConversionView extends VBox {
         }
         try {
             dirty.set(currentPlan != null
-                    && !values(readValidated()).equals(values(currentPlan.getRothConversionRequest())));
+                    && !values(readDraft()).equals(values(currentPlan.getRothConversionRequest())));
         }
         catch (InputException exception) {
             dirty.set(currentPlan != null);
@@ -731,6 +731,14 @@ public class RothConversionView extends VBox {
     }
 
     private RothConversionRequest readValidated() {
+        var proposed = readDraft();
+        return read(enabledCheckBox, "Conversion schedule", () -> {
+            com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.validateTransition(currentPlan, proposed);
+            return proposed;
+        });
+    }
+
+    private RothConversionRequest readDraft() {
         RothConversionRequest applied = currentPlan.getRothConversionRequest();
         if (!enabledCheckBox.isSelected()) {
             // Explicit disable retains every saved configuration field. Legacy null
@@ -758,12 +766,9 @@ public class RothConversionView extends VBox {
         if (!pendingSchedule.selected() && stop == null && (applied == null || applied.getStopRule() != null)) {
             throw new InputException(stopRuleComboBox, "Stop rule requires a selection.");
         }
-        return read(enabledCheckBox, "Conversion schedule", () -> {
-            var proposed = new RothConversionRequest(true, year, amount, stop, strategy, frequency, target,
-                    pendingSchedule.read(), pendingSchedule.readSourcePolicy());
-            com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.validateTransition(currentPlan, proposed);
-            return proposed;
-        });
+        return read(enabledCheckBox, "Conversion schedule", () -> new RothConversionRequest(
+                true, year, amount, stop, strategy, frequency, target,
+                pendingSchedule.read(), pendingSchedule.readSourcePolicy()));
     }
 
     private static List<Object> values(RothConversionRequest request) {

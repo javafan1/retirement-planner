@@ -292,6 +292,12 @@ public class AccountDialog extends Dialog<Account> {
         requiredFieldAttachments.add(RequiredFieldSupport.attach(balanceLabel, balanceField));
         var inheritedRequired = javafx.beans.binding.Bindings.createBooleanBinding(
                 () -> isInheritedType(typeCombo.getValue()), typeCombo.valueProperty());
+        var inheritedNotice = new Label(INHERITED_GUIDANCE);
+        inheritedNotice.setWrapText(true);
+        inheritedNotice.setMaxWidth(420);
+        inheritedNotice.visibleProperty().bind(inheritedRequired);
+        inheritedNotice.managedProperty().bind(inheritedRequired);
+        grid.add(inheritedNotice, 0, legendRow + 1, 2, 1);
         requiredFieldAttachments.add(RequiredFieldSupport.attach(originalOwnerDobLabel,
                 originalOwnerDobPicker, inheritedRequired));
         requiredFieldAttachments.add(RequiredFieldSupport.attach(originalOwnerDeathLabel,
@@ -312,9 +318,9 @@ public class AccountDialog extends Dialog<Account> {
         InputHelp.install(nameField, "Display name for this modeled account. Leading and trailing whitespace is removed when saved.");
         InputHelp.install(ownershipCombo, "Person who owns the account. Retirement accounts require Primary or Spouse ownership; only eligible non-retirement accounts allow Joint. RMDs and Roth transfers follow the individual owner.");
         InputHelp.install(balanceField, "Current account value in dollars used as the opening investable balance. Enter the balance at the projection start; prior December 31 RMD balances are entered separately.");
-        InputHelp.install(originalOwnerDobPicker, "Original deceased owner's birth date, not the beneficiary's. Required for inherited IRAs and used with death date and relationship to determine inherited-account RMD treatment.");
-        InputHelp.install(originalOwnerDeathPicker, "Original owner's date of death. Required for inherited IRAs; its year helps determine the applicable inherited distribution rules and deadlines.");
-        InputHelp.install(beneficiaryRelationshipCombo, "Beneficiary's relationship to the original owner. Used with inherited IRA dates to select the modeled distribution treatment; it does not designate a new beneficiary for this account.");
+        InputHelp.install(originalOwnerDobPicker, "Enter the deceased original owner's birth date. This is required for the inherited IRA record.");
+        InputHelp.install(originalOwnerDeathPicker, "Enter the original owner's date of death. This record does not calculate a distribution deadline.");
+        InputHelp.install(beneficiaryRelationshipCombo, "Record the beneficiary's relationship to the original owner. Choosing Spouse here does not apply the projection's spousal inheritance election.");
         InputHelp.linkGridLabels(grid);
         getDialogPane().setContent(grid);
 
@@ -548,10 +554,16 @@ public class AccountDialog extends Dialog<Account> {
                 .getVisualBounds();
     }
 
+    private static final String INHERITED_GUIDANCE =
+            "You can save this inherited IRA and its original owner details. Beneficiary distributions are not modeled. "
+                    + "A positive balance prevents federal projection. Owner RMD entries are unavailable for this account. "
+                    + "Use the plan's death scenario for a future spousal inheritance.";
+
     private void updateForAccountTypeChange() {
 
         AccountType type = typeCombo.getValue();
         String typeHelp = switch (type) {
+            case INHERITED_TRADITIONAL_IRA, INHERITED_ROTH_IRA -> INHERITED_GUIDANCE;
             case TRADITIONAL_GOVERNMENTAL_457B -> "Governmental plans only. Fully pretax, with taxable modeled withdrawals and separate employer RMDs. Eligible direct Roth IRA rollover is assumed after required payments. Real plan permissions and penalties are outside the model.";
             case ROTH_403B -> "Designated Roth employer balance. Withdrawals are modeled as qualified and tax-free. No lifetime owner RMD. Eligible spouse direct Roth IRA rollover is assumed. Qualification clocks and nonqualified earnings are outside the model.";
             case ROTH_GOVERNMENTAL_457B -> "Governmental designated Roth plans only. Withdrawals are modeled as qualified and tax-free. No lifetime owner RMD. Eligible spouse direct Roth IRA rollover is assumed. Plan access and qualification are not verified.";

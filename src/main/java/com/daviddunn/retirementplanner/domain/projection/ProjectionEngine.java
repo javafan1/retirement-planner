@@ -530,6 +530,9 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsVersionedRothScheduling(RetirementPlan plan) {
+        if (plan != null && plan.getIndependentTaxPolicy() != null) {
+            return supportsFederalOnlySurvivorScheduling(plan);
+        }
         return requestsRothSuccession(plan) || requestsCombinedSpousalFamilies(plan) || requestsOriginalRolloverIraFamily(plan)
                 || supportsHistoricalRothScheduling(plan);
     }
@@ -618,18 +621,15 @@ public class ProjectionEngine {
 
     public static boolean supportsFederalOnlyRothEmployerSetup(RetirementPlan plan) {
         if (!hasOriginalRothEmployer(plan)) return false;
+        if (plan.getIndependentTaxPolicy() != null) {
+            if (plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) return false;
+            return FederalRetirementCapability.requireSetup(plan, plan.getRothConversionRequest())
+                    .retirement().status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+        }
         var engine = new ProjectionEngine();
         var decision = engine.federalOnlyRetirementDecision(plan);
         if (decision.status() != FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED) return false;
-        if (engine.requiresBoundedFederalNiit(plan)) {
-            com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
-            FederalRetirementIntegration.requireFederalSuccessionSources(plan, decision);
-        } else if (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
-                && plan.getIndependentTaxPolicy() == null) {
-            FederalRetirementIntegration.requireFrozenAdvancedRothEmployer(plan, decision);
-        } else {
-            FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision);
-        }
+        FederalRetirementCapability.requireSetup(plan, plan.getRothConversionRequest());
         return true;
     }
 
@@ -666,6 +666,9 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsFederalOnlySurvivorScheduling(RetirementPlan plan) {
+        if (plan != null && plan.getIndependentTaxPolicy() != null) {
+            return com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.scheduling(plan, true).supported();
+        }
         if (plan == null || !plan.getConditionalBenefits().isEmpty()) return false;
         var mode = com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(plan);
         var engine = new ProjectionEngine();
@@ -1024,6 +1027,9 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsSurvivorIraConversionSources(RetirementPlan plan) {
+        if (plan != null && plan.getIndependentTaxPolicy() != null) {
+            return com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.scheduling(plan, false).survivorIra();
+        }
         return (requestsCombinedSpousalFamilies(plan) || requestsOriginalRolloverIraFamily(plan)) && rolloverIraOwnerElection(plan)
                 || supportsHistoricalRothScheduling(plan)
                     && (requestsSpousalIraRmd(plan) || isEmptySpousalRetirementSuccession(plan));

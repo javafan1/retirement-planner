@@ -133,7 +133,7 @@ public final class IndependentTaxProjection {
         });
     }
 
-    private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
+    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();
         var conversion = plan.getRothConversionRequest();

@@ -4,7 +4,7 @@ import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.roth.RothRmdSchedulingPolicy;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.CheckBox;
-import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import javafx.scene.control.Label;
 import javafx.scene.control.TextField;
@@ -66,15 +66,10 @@ public final class PendingRothSchedulingView extends GridPane {
     }
 
     public void refreshAdmission(RetirementPlan plan) {
-        boolean off = federalOnly.getAsBoolean();
-        boolean supported = off ? ProjectionEngine.supportsFederalOnlySurvivorScheduling(plan)
-                : ProjectionEngine.supportsVersionedRothScheduling(plan);
-        versioned.setDisable(!supported);
-        survivorRoute.set(off ? supported && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance().treatment()
-                == com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
-                : ProjectionEngine.supportsSurvivorIraConversionSources(plan));
-        pending.setText(supported ? "" : off ? "Apply a supported federal-only spousal death to enable versioned scheduling."
-                : "Versioned scheduling requires a supported Florida Basic normal projection.");
+        var eligibility = RothConversionConfiguration.scheduling(plan, federalOnly.getAsBoolean());
+        versioned.setDisable(!eligibility.supported());
+        survivorRoute.set(eligibility.survivorIra());
+        pending.setText(eligibility.guidance());
         pending.setManaged(versioned.isDisabled());
     }
 
@@ -97,7 +92,7 @@ public final class PendingRothSchedulingView extends GridPane {
 
     public RothConversionRequest.Scheduling read() {
         if (!selected()) return null;
-        if (versioned.isDisabled()) throw new RothConversionRequest.SchedulingUnavailable();
+        if (versioned.isDisabled()) throw new RothConversionRequest.SchedulingUnavailable(pending.getText());
         int end = Integer.parseInt(endYear.getText().trim());
         var selectedPolicy = Arrays.stream(RothRmdSchedulingPolicy.values())
                 .filter(value -> value.label().equals(policy.getValue())).findFirst()

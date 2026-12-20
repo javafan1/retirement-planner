@@ -6,6 +6,7 @@ import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
+import com.daviddunn.retirementplanner.domain.projection.EffectiveHouseholdDeathView;
 
 import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
@@ -41,7 +42,8 @@ public final class RothConversionDestinationService {
 
         int startYear = plan.getPlanningAssumptions().getProjectionStartDate().getYear();
         int endYear = Math.addExact(startYear, plan.getPlanningAssumptions().getProjectionLengthYears() - 1);
-        if (request.getSourcePolicy() != null) endYear = Math.min(endYear, request.getScheduling().conversionEndYear());
+        boolean independentSchedule = plan.getIndependentTaxPolicy() != null && request.getScheduling() != null;
+        if (independentSchedule || request.getSourcePolicy() != null) endYear = Math.min(endYear, request.getScheduling().conversionEndYear());
         int firstScheduledYear = Math.max(startYear, request.getStartYear());
         if (firstScheduledYear > endYear) {
             return List.of();
@@ -51,7 +53,8 @@ public final class RothConversionDestinationService {
         List<Account> accounts = plan.getAccountPortfolio().getAccounts();
         List<AccountOwnership> missing = new ArrayList<>();
         AccountOwnership prospectiveSuccessor = null;
-        if (request.getSourcePolicy() != null && (ProjectionEngine.requestsSpousalIraRmd(plan)
+        if (request.getSourcePolicy() != null && (plan.getIndependentTaxPolicy() != null
+                || ProjectionEngine.requestsSpousalIraRmd(plan)
                 || ProjectionEngine.requestsOriginalRolloverIraFamily(plan)
                 || ProjectionEngine.requestsCombinedSpousalFamilies(plan))) {
             var deaths = plan.getPlanningAssumptions().getDeathScenarioAssumptions();
@@ -63,12 +66,15 @@ public final class RothConversionDestinationService {
                 };
             }
         }
-        int lastScheduledYear = endYear;
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
         for (AccountOwnership owner : List.of(AccountOwnership.PRIMARY, AccountOwnership.SPOUSE)) {
             if (!presentOwners.contains(owner) || hasDestination(accounts, owner)) {
                 continue;
             }
-            boolean sourceUsableDuringSchedule = accounts.stream()
+            int lastScheduledYear = !independentSchedule ? endYear
+                    : Math.min(endYear, deaths.deathDate(owner).map(date -> date.getYear() - 1).orElse(endYear));
+            boolean sourceUsableDuringSchedule = firstScheduledYear <= lastScheduledYear && accounts.stream()
                     .filter(account -> account.getOwnership() == owner)
                     .filter(account -> RothConversionEligibilityPolicy.isSupportedPretaxSource(account.getType()))
                     .anyMatch(account -> usableDuringSchedule(account, firstScheduledYear, lastScheduledYear));
@@ -83,8 +89,6 @@ public final class RothConversionDestinationService {
     public ApplyResult apply(RetirementPlan plan, RothConversionRequest request) {
         Objects.requireNonNull(plan);
         Objects.requireNonNull(request);
-        RothConversionConfiguration.validateTransition(plan, request);
-
         RothConversionRequest originalRequest = plan.getRothConversionRequest();
         boolean requestChanged = !RothConversionConfiguration.same(originalRequest, request);
         List<AccountOwnership> missingOwners = ownersRequiringDestination(plan, request);
