@@ -1,8 +1,12 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G1H-2 certified
+## Current checkpoint · G1H-3 certified
 
-**G1H-2 certified · 20 December 2026.** [Federal combinations and scheduling](TAX-CONFIG-B2-G1H-2-FEDERAL-COMBINATIONS-AND-SCHEDULING.md) restores T01 ordinary V1 schedules, six-family succession, original Rollover IRA successor conversions and supported mixed portfolios across absent, Basic and Advanced raw fields. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-2-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-2-certified`. G1H-3 has not started. G1I retains consolidated regression and T01 certification.
+**G1H-3 certified · 21 December 2026.** [Federal income, funding and reporting](TAX-CONFIG-B2-G1H-3-FEDERAL-INCOME-FUNDING-AND-REPORTING.md) restores T01 contract-only annuity entry and execution across absent, Basic and Advanced raw fields, and supported conditional benefits with younger successor access. Applied schedules, effective ownership and actual Roth sources follow the selected result. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-3-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-3-certified`.
+
+The [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) records 90 verified T01 rows among 104 non-analyzer rows. Two owner decisions remain unresolved before G1I. X06 concerns Medicare tier changes after funding. X05 concerns missing IRMAA coverage for three filing statuses. Existing settlement, admissions, history and protected expectations remain in force. G1I has not started.
+
+**G1H-2 certified · 20 December 2026.** [Federal combinations and scheduling](TAX-CONFIG-B2-G1H-2-FEDERAL-COMBINATIONS-AND-SCHEDULING.md) restores T01 ordinary V1 schedules, six-family succession, original Rollover IRA successor conversions and supported mixed portfolios across absent, Basic and Advanced raw fields. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-2-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-2-certified`. G1I retains consolidated regression and T01 certification.
 
 **G1G audit complete · Owner approved the restoration sequence.** The [federal capability audit](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-AUDIT.md) and [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) cover 104 federal capability and lifecycle rows including all 20 account types, plus four analyzer dependencies. The 468 G1F T01 comparisons did not exercise the optional survivor IRA source. The G1G audit reproduced an Apply refusal despite successful T01 and T02 execution and replay. At audit time, six-family and scheduled rollover cases required raw Basic. Both standalone inherited types retain metadata without a demonstrated opening payout policy.
 
@@ -33,7 +37,7 @@ The 13 proposed permanent NIIT admission transitions, 38 state transitions and f
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1H-2 requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1H-3 requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 

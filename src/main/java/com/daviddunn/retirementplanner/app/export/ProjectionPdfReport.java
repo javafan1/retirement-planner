@@ -9,7 +9,13 @@ import java.util.Objects;
 public record ProjectionPdfReport(String planName, ProjectionChartModel charts,
         BigDecimal averageEffectiveTaxRate, BigDecimal afterTaxEstateHeirValue,
         ProjectionComparison baselineComparison, String inheritancePlanningDisclosure, String taxableSurvivorshipDisclosure,
-        String independentTaxDisclosure) {
+        String independentTaxDisclosure, String rothConversionDisclosure) {
+    public ProjectionPdfReport(String planName, ProjectionChartModel charts, BigDecimal averageEffectiveTaxRate,
+            BigDecimal afterTaxEstateHeirValue, ProjectionComparison baselineComparison, String inheritancePlanningDisclosure,
+            String taxableSurvivorshipDisclosure, String independentTaxDisclosure) {
+        this(planName, charts, averageEffectiveTaxRate, afterTaxEstateHeirValue, baselineComparison,
+                inheritancePlanningDisclosure, taxableSurvivorshipDisclosure, independentTaxDisclosure, "");
+    }
     public ProjectionPdfReport(String planName, ProjectionChartModel charts, BigDecimal averageEffectiveTaxRate,
             BigDecimal afterTaxEstateHeirValue, ProjectionComparison baselineComparison) {
         this(planName, charts, averageEffectiveTaxRate, afterTaxEstateHeirValue, baselineComparison, "");
@@ -27,6 +33,7 @@ public record ProjectionPdfReport(String planName, ProjectionChartModel charts,
     }
 
     public ProjectionPdfReport {
+        Objects.requireNonNull(rothConversionDisclosure);
         Objects.requireNonNull(independentTaxDisclosure);
         Objects.requireNonNull(taxableSurvivorshipDisclosure);
         Objects.requireNonNull(planName);

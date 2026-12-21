@@ -144,6 +144,9 @@ class StateAdmissionTest {
         assertEquals(TaxPolicyResolution.historical(expected), TaxPolicyResolution.historical(actual));
         assertEquals(expected.inputsDocument(), actual.inputsDocument());
         assertEquals(expected.annual(), actual.annual());
+        assertEquals(expected.rothConversionDisclosure(), actual.rothConversionDisclosure());
+        assertEquals(expected.inheritancePlanningDisclosure(), actual.inheritancePlanningDisclosure());
+        assertEquals(expected.taxableSurvivorshipDisclosure(), actual.taxableSurvivorshipDisclosure());
         assertEquals(CompatibilityLedger.capture(expected), CompatibilityLedger.capture(actual));
         assertEquals(expected.annual().years().size(), actual.restoreProjection().getYears().size());
     }

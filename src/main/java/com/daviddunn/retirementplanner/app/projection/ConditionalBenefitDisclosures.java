@@ -23,7 +23,7 @@ public final class ConditionalBenefitDisclosures {
 
     public static List<String> lines(RetirementPlan plan, String side) {
         var lines = new ArrayList<String>();
-        if (plan.getFinancialCalculationMode() != null)
+        if (plan.getIndependentTaxPolicy() == null && plan.getFinancialCalculationMode() != null)
             lines.add(side + " — Financial Calculation Mode: " + plan.getFinancialCalculationMode().label() + ". " + plan.getFinancialCalculationMode().disclosure());
         lines.addAll(ContractualPremiumDisclosures.lines(plan.getHousehold(), side));
         lines.add(side + ": " + (plan.getConditionalBenefits().isEmpty()
@@ -58,7 +58,10 @@ public final class ConditionalBenefitDisclosures {
                         + "; original adjusted investment " + a.originalInvestment().toPlainString() + "; opening remaining investment "
                         + a.openingInvestment().toPlainString() + " as of " + a.basisAsOf() + "; tax annuity starting date "
                         + a.taxAnnuityStartingDate() + "; acquired " + a.acquisitionDate() + "; qualification " + a.qualification() + ".");
-                lines.add(side + " — " + (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                boolean omitNiit = plan.getIndependentTaxPolicy() == null
+                        ? plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                        : plan.getIndependentTaxPolicy().options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF;
+                lines.add(side + " — " + (omitNiit
                         ? "Already purchased nonqualified after-tax fixed single-life annuity. Finite documented investment recovery; no separate liquid asset, purchase or survivor/refund. NIIT Not Modeled. Projected federal taxes omit NIIT; future investment earnings are not excluded basis recovery."
                         : ANNUITY_SCOPE));
             }

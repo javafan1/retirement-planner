@@ -26,11 +26,18 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
     private final Label error = text("");
     private final List<RequiredFieldSupport.Attachment> markers = new ArrayList<>();
     private ConditionalBenefitDefinition accepted;
+    private boolean contractEdited;
 
     public NonqualifiedAnnuityDialog(RetirementPlan plan, ConditionalBenefitDefinition existing, boolean duplicate) {
         // A legacy plan gains the original Phase D guarded semantics when an annuity is added.
         // Disclose that prospective policy even before its first annuity has been committed.
-        boolean niitMode = plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC;
+        var policy = com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution.fresh(plan, null);
+        boolean niitMode = policy.independent()
+                .map(p -> p.options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
+                .orElseGet(() -> plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC);
+        boolean stateEnabled = policy.independent()
+                .map(p -> p.options().stateMode() != com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF)
+                .orElse(true);
         var identity = existing == null || duplicate ? UUID.randomUUID() : existing.id();
         setTitle(existing == null || duplicate ? "Add Nonqualified Income Annuity" : "Edit Nonqualified Income Annuity");
         setResizable(true);
@@ -58,11 +65,11 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
         form.getChildren().add(text("Investment as-of / projection opening: "+plan.getPlanningAssumptions().getProjectionStartDate()+". Opening must be the first day of a month. Changing it requires re-verifying remaining investment."));
         form.getChildren().add(text("Qualification: personal after-tax fixed single-life commercial annuity; annuitant receives payments, age 59½ or later; no variable, joint, refund or period-certain feature; no separately represented contract asset. Insurer/tax documentation validates the split and opening investment. Remaining investment at death is not automatically refunded or deducted."));
         if (niitMode) form.getChildren().add(text("NIIT: domestic individual standard-deduction planning subset, no foreign/CFC/PFIC MAGI adjustments, special elections, investment deductions or loss carryovers. Qualified IRA/Roth distributions can increase MAGI without becoming investment income. Generic pensions, other taxable conditional income and positive brokerage assets are unsupported. Annuity-enabled execution rejects unclassified growth on cash accounts or retained household assets; qualified-account market growth remains supported. Inputs are not automatically changed. Future earnings are not tax-excluded basis recovery."));
-        else form.getChildren().add(text("Basic: NIIT Not Modeled. Projected federal taxes omit NIIT. Annuity basis, state tax and contract restrictions still apply; existing account growth conventions are unchanged."));
-        if (plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC) qualified.setText("I confirm the documented annuity contract and payment/basis assumptions.");
+        else form.getChildren().add(text("NIIT Not Modeled. Projected federal taxes omit NIIT. Documented investment and contract restrictions still apply."));
+        if (!niitMode) qualified.setText("I confirm the documented annuity contract and payment/basis assumptions.");
         qualified.setWrapText(true); field("Required qualification acknowledgment",qualified,"qualification","These are your verified planning assumptions, not a legal determination by Aledrix.");
         form.getChildren().add(text("Gross payment funds household expenses and taxes once; only actual surplus becomes retained household nonqualified assets. Federal NIIT is separate from Medicare premiums."));
-        try { NonqualifiedAnnuityAdmission.requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()); }
+        try { if (stateEnabled) NonqualifiedAnnuityAdmission.requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()); }
         catch(UnsupportedOperationException unsupported) { form.getChildren().add(text("Definition may be saved, but execution is unsupported: "+unsupported.getMessage())); }
         form.getChildren().add(RequiredFieldSupport.createLegend());
         var scroll = new ScrollPane(form); scroll.setId("annuity-form-scroll"); scroll.setFitToWidth(true);
@@ -81,20 +88,26 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
             if(!sameOpening) form.getChildren().add(text("Projection opening changed. Previous remaining investment was verified as of "
                     +terms.basisAsOf()+". Reverify the amount for the new opening and confirm qualification; it has not been rolled forward automatically."));
         }
-        for(var field:List.of(gross,excluded,original,remaining)) field.textProperty().addListener((o,old,value)->qualified.setSelected(false));
-        annuitant.valueProperty().addListener((o,old,value)->qualified.setSelected(false));
+        for(var field:List.of(gross,excluded,original,remaining)) field.textProperty().addListener((o,old,value)->contractChanged());
+        annuitant.valueProperty().addListener((o,old,value)->contractChanged());
         for(var picker:List.of(purchase,taxStart,cashStart)) {
-            picker.valueProperty().addListener((o,old,value)->qualified.setSelected(false));
-            picker.getEditor().textProperty().addListener((o,old,value)->qualified.setSelected(false));
+            // Initialize the editor before observing changes. Skin creation writes this text on first show.
+            picker.getEditor().setText(picker.getConverter().toString(picker.getValue()));
+            picker.valueProperty().addListener((o,old,value)->contractChanged());
+            picker.getEditor().textProperty().addListener((o,old,value)->contractChanged());
         }
         getDialogPane().lookupButton(ConditionalBenefitDialog.SAVE).addEventFilter(ActionEvent.ACTION,event->{
             try {
                 if(!qualified.isSelected()) throw new IllegalArgumentException(niitMode
                         ? "Confirm the documented annuity and bounded NIIT assumptions."
                         : "Confirm the documented annuity contract, payment split and remaining investment.");
-                var terms=new NonqualifiedAnnuityTerms(read(purchase),read(taxStart),number(excluded),number(original),number(remaining),
+                // Renaming a quoted contract under OFF/OFF must not discard existing V1 evidence.
+                boolean retainTerms = !duplicate && existing != null && !contractEdited
+                        && policy.independent().filter(p -> p.federalOnlyWithoutNiit()).isPresent()
+                        && existing.annuityTerms().basisAsOf().equals(plan.getPlanningAssumptions().getProjectionStartDate());
+                var terms=retainTerms ? existing.annuityTerms() : new NonqualifiedAnnuityTerms(read(purchase),read(taxStart),number(excluded),number(original),number(remaining),
                         plan.getPlanningAssumptions().getProjectionStartDate(),
-                        plan.getFinancialCalculationMode() == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+                        !niitMode
                             ? NonqualifiedAnnuityTerms.Qualification.PERSONAL_GENERAL_RULE_FIXED_SINGLE_LIFE_V2
                             : NonqualifiedAnnuityTerms.Qualification.DOMESTIC_STANDARD_DEDUCTION_GENERAL_RULE_FIXED_SINGLE_LIFE_V1);
                 accepted=new ConditionalBenefitDefinition(identity,name.getText().strip(),Category.NONQUALIFIED_INCOME_ANNUITY,
@@ -107,6 +120,10 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
         setResultConverter(button->button==ConditionalBenefitDialog.SAVE?accepted:null);
         setOnShown(event->Platform.runLater(name::requestFocus));
         setOnHidden(event->markers.forEach(RequiredFieldSupport.Attachment::close));
+    }
+    private void contractChanged() {
+        contractEdited = true;
+        qualified.setSelected(false);
     }
     private void field(String title,Control control,String id,String help) {
         var label=text(title); control.setId("annuity-"+id); control.setAccessibleText(title); control.setMaxWidth(Double.MAX_VALUE);

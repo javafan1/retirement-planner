@@ -190,6 +190,9 @@ public class ProjectionPdfExporter {
             if (!report.inheritancePlanningDisclosure().isEmpty()) {
                 writeKeyValue("Inheritance planning", report.inheritancePlanningDisclosure(), GRAY);
             }
+            if (!report.rothConversionDisclosure().isEmpty()) {
+                writeKeyValue("Roth conversions", report.rothConversionDisclosure(), GRAY);
+            }
             if (plan.getHousehold().hasSpouse() && !report.taxableSurvivorshipDisclosure().isEmpty()) {
                 writeKeyValue("Applied account policy", report.taxableSurvivorshipDisclosure(), GRAY);
             }
@@ -277,12 +280,10 @@ public class ProjectionPdfExporter {
             }
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
-                if (advancedEmployerSuccession && account != null && source.destination().isPresent()
+                if (advancedFederalOnly && account != null && source.destination().isPresent()
                         && source.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION) {
-                    var destination = source.destination().orElseThrow();
                     writeKeyValue(year.getCalendarYear() + " / Roth conversion",
-                            account.type() + " " + account.name() + " (" + account.owner() + ") to "
-                                    + destination.type() + " " + destination.name() + " (" + destination.owner() + "), "
+                            com.daviddunn.retirementplanner.app.projection.RothConversionReporting.transfer(source) + ", "
                                     + conditionalMoney(source.grossAmount()), GRAY);
                     continue;
                 }

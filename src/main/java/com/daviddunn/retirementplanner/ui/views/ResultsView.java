@@ -34,6 +34,7 @@ public class ResultsView extends BorderPane {
     private final TableView<ProjectionYear> table;
 
     private final Label summaryLabel;
+    private final Label appliedPolicy = new Label();
     private final Button breakEvenButton = new Button("Break-Even Analysis");
     private BreakEvenAnalysisResult breakEvenAnalysis;
     private Consumer<BreakEvenAnalysisResult> breakEvenHandler;
@@ -82,7 +83,12 @@ public class ResultsView extends BorderPane {
             if (getScene() != null) dialog.initOwner(getScene().getWindow());
             dialog.showAndWait();
         });
-        setTop(new HBox(18, summaryLabel, breakEvenButton));
+        appliedPolicy.setId("yearly-applied-policy");
+        appliedPolicy.setWrapText(true);
+        appliedPolicy.setMinWidth(0);
+        appliedPolicy.visibleProperty().bind(appliedPolicy.textProperty().isNotEmpty());
+        appliedPolicy.managedProperty().bind(appliedPolicy.visibleProperty());
+        setTop(new javafx.scene.layout.VBox(6, new HBox(18, summaryLabel, breakEvenButton), appliedPolicy));
         setCenter(table);
 
         BorderPane.setMargin(
@@ -285,7 +291,8 @@ public class ResultsView extends BorderPane {
                             new ProjectionYearDetailsRequest(
                                     detailsYears,
                                     row.getItem(),
-                                    nonInvestableAssetProjections));
+                                    nonInvestableAssetProjections,
+                                    appliedPolicy.getText()));
                 }
             });
 
@@ -331,7 +338,13 @@ public class ResultsView extends BorderPane {
             List<NonInvestableAssetProjection>
                     nonInvestableAssetProjections) {
 
+        load(projection, nonInvestableAssetProjections, null);
+    }
+
+    public void load(Projection projection, List<NonInvestableAssetProjection> nonInvestableAssetProjections,
+                     com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot accepted) {
         setBreakEvenAnalysis(null);
+        appliedPolicy.setText(projection == null || accepted == null ? "" : accepted.yearlyFederalDisclosure());
 
         detailsYears = projection == null ? List.of() : projection.getYears();
 
@@ -377,7 +390,8 @@ public class ResultsView extends BorderPane {
                         + firstYear.getCalendarYear()
                         + " - "
                         + lastYear.getCalendarYear()
-                        + " | " + firstYear.getStateTaxJurisdiction() + " state income tax");
+                        + (firstYear.stateLocalTaxesDisabled() ? " | State income tax: OFF"
+                                : " | " + firstYear.getStateTaxJurisdiction() + " state income tax"));
     }
 
     /**

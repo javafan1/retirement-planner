@@ -88,7 +88,10 @@ public final class FederalRetirementIntegration {
     }
 
     private static boolean supportsConditionalSources(RetirementPlan plan) {
-        if (plan.getIndependentTaxPolicy() != null && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)) return false;
+        // Explicit federal OFF already binds ordinary owner access on execution and replay.
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy != null && !policy.federalOnlyWithoutNiit()
+                && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)) return false;
         boolean modeled = plan.getIndependentTaxPolicy() == null ? FinancialCalculationPolicy.modelsNiit(plan)
                 : plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON;
         // The only modeled-NIIT interaction here is qualified principal on the strict IRA path.

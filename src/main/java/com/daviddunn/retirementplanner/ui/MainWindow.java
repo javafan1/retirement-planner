@@ -1505,7 +1505,8 @@ public class MainWindow {
             projectionYearView.load(projection);
             resultsView.load(
                     projection,
-                    (runProjection || (restored || preparedStartup) && projection != null) ? controller.getCurrentNonInvestableAssetProjections() : List.of());
+                    (runProjection || (restored || preparedStartup) && projection != null) ? controller.getCurrentNonInvestableAssetProjections() : List.of(),
+                    projection != null && projection == controller.peekCurrentProjection() ? controller.getAcceptedProjectionSnapshot() : null);
             assumptionsView.refresh(
                     controller.getCurrentPlan());
 

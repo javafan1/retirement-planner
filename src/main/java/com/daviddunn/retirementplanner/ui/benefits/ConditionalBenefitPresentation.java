@@ -86,7 +86,7 @@ public final class ConditionalBenefitPresentation {
                     +"; remaining investment at opening: "+money(benefit.annuityTerms().openingInvestment())
                     +"; original adjusted investment: "+money(benefit.annuityTerms().originalInvestment())
                     +"; tax annuity starting date: "+benefit.annuityTerms().taxAnnuityStartingDate());
-            lines.add("Finite investment recovery; later payments are fully taxable after exhaustion. Taxable annuity income participates in NIIT. No liquid annuity asset, post-death payment, refund or final-return deduction is modeled.");
+            lines.add("Payments become fully taxable after investment recovery. Taxable annuity income participates in NIIT only when modeled. No liquid annuity asset, post-death payment, refund or final-return deduction is modeled.");
             lines.add("Destination: "+DESTINATION); return List.copyOf(lines);
         }
         if (benefit.paymentPattern() == PaymentPattern.MONTHLY_RECURRING) {

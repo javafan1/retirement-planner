@@ -252,7 +252,7 @@ public class ResultsSummaryView extends BorderPane {
                 displayedSnapshot != null && displayedSnapshot.independentTaxPolicy()
                         ? displayedSnapshot.independentTaxDisclosure() + " | " + displayedSnapshot.provenance()
                                 + " | Projection " + displayedSnapshot.id() + " | Source " + displayedSnapshot.sourcePlanId()
-                        : "");
+                        : "", displayedSnapshot == null ? "" : displayedSnapshot.rothConversionDisclosure());
     }
 
     private final PdfExportWorkflowCoordinator<ProjectionPdfExportCapture> projectionPdfWorkflow =
@@ -478,7 +478,7 @@ public class ResultsSummaryView extends BorderPane {
                                     detailsYears,
                                     row.getItem(),
                                     nonInvestableAssetProjections,
-                                    socialSecurityReductionText(controller.getAcceptedProjectionSnapshot())));
+                                    yearDetailsDisclosure()));
                 }
             });
 
@@ -1484,6 +1484,7 @@ public class ResultsSummaryView extends BorderPane {
         calculationModeDisclosure.setWrapText(true);
         calculationModeDisclosure.setId("summary-financial-calculation-mode");
         appliedRothSchedule.setWrapText(true);
+        appliedRothSchedule.setId("summary-applied-roth");
         appliedRothSchedule.setVisible(false);
         appliedRothSchedule.setManaged(false);
         inheritancePlanningNotice.setWrapText(true);
@@ -2590,7 +2591,10 @@ public class ResultsSummaryView extends BorderPane {
         displayedSnapshot = projection != null && projection == controller.peekCurrentProjection()
                 && plan == controller.getCurrentPlan() ? controller.getAcceptedProjectionSnapshot() : null;
         String inheritanceDisclosure = frozenInheritanceDisclosure(projection);
-        if (inheritanceDisclosure.isEmpty() && couple
+        if (couple && displayedSnapshot != null && displayedSnapshot.independentTaxPolicy() && displayedSnapshot.federalOnly()) {
+            inheritanceDisclosure = (inheritanceDisclosure + " " + displayedSnapshot.taxableSurvivorshipDisclosure()).strip();
+        }
+        if (inheritanceDisclosure.isEmpty() && couple && (displayedSnapshot == null || !displayedSnapshot.independentTaxPolicy())
                 && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
             inheritanceDisclosure = "Spousal retirement account inheritance. "
                     + com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence.NOTICE;
@@ -2598,9 +2602,7 @@ public class ResultsSummaryView extends BorderPane {
         inheritancePlanningNotice.setText(inheritanceDisclosure);
         inheritancePlanningNotice.setVisible(!inheritanceDisclosure.isEmpty());
         inheritancePlanningNotice.setManaged(!inheritanceDisclosure.isEmpty());
-        var accepted = controller.getAcceptedProjectionSnapshot();
-        String rothDisclosure = accepted != null && projection != null && projection == controller.peekCurrentProjection()
-                ? accepted.rothSchedulingDisclosure() : "";
+        String rothDisclosure = displayedSnapshot == null ? "" : displayedSnapshot.rothConversionDisclosure();
         appliedRothSchedule.setText(rothDisclosure);
         appliedRothSchedule.setVisible(!rothDisclosure.isEmpty());
         appliedRothSchedule.setManaged(!rothDisclosure.isEmpty());
@@ -2890,6 +2892,14 @@ public class ResultsSummaryView extends BorderPane {
         }
 
         updateDeathScenarioControls();
+    }
+
+    private String yearDetailsDisclosure() {
+        var reduction = socialSecurityReductionText(displayedSnapshot);
+        if (displayedSnapshot == null) return reduction;
+        var federal = displayedSnapshot.yearlyFederalDisclosure();
+        if (federal.isEmpty()) return reduction;
+        return reduction == null ? federal : reduction + "\n" + federal;
     }
 
     static String socialSecurityReductionText(

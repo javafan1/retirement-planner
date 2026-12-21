@@ -616,8 +616,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return true;
     }
 
+    /** Recorded suffix only. V4 binds its access decision through the frozen inputs instead. */
     public boolean hasOwnerAccessibleSuccessors() {
         return usesOwnerAccessibleSuccessors(provenance);
+    }
+
+    public boolean appliesOwnerAccessibleSuccessors() {
+        return hasOwnerAccessibleSuccessors()
+                || version == INDEPENDENT_FEDERAL_NIIT_VERSION && !independentFederalNiit()
+                    && usesFrozenFederalOwnershipForReporting()
+                    && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(restoreExecutionPlan());
     }
 
     private static final String OFF_KEY = "federal-only=";
@@ -627,6 +635,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String taxableSurvivorshipDisclosure() {
+        if (independentTaxPolicy() && federalOnly() && !hasTaxableSuccession(annual)) {
+            return "Taxable/cash survivorship: no transfer recorded";
+        }
         return "Taxable/cash survivorship: " + (appliesTaxableSurvivorship() ? "V1" : "Legacy (not modeled)");
     }
 
@@ -1113,16 +1124,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String rothSchedulingDisclosure() {
-        boolean survivorSchedule = provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY + "/")
-                || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY + "/")
-                || (provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY + "/")
-                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_403B_POLICY + "/")
-                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY + "/")
-                    || provenance.startsWith(OFF_KEY + ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY + "/"))
-                    && com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(
-                            restoreInputs().getRothConversionRequest());
-        if (!survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
+        boolean independent = independentTaxPolicy() && federalOnly();
+        if (!independent && !provenance.startsWith(OFF_KEY) && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
+        if (!com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) return "";
+        boolean survivorSchedule = federalSuccessionApplied();
+        if (!independent && !survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
         var schedule = request.getScheduling();
         String target = switch (request.getStrategy()) {
             case FIXED_AMOUNT -> " $" + request.getAnnualAmount().toPlainString();
@@ -1132,19 +1139,46 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return "Applied Roth schedule " + request.getStartYear() + "–" + schedule.conversionEndYear()
                 + ". " + schedule.rmdSchedulingPolicy().label() + ". " + request.getFrequency()
                 + " " + request.getStrategy().name().replace('_', ' ') + target + "."
-                + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : "")
-                + (survivorSchedule ? " From the death year, the cutoff uses the survivor's own IRA RMDs"
-                        + (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EMPLOYER_SCHEMA
-                                ? " and original Traditional 401(k) RMDs."
-                                : annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
-                                    ? " and original Traditional employer-account RMDs." : ".") : "");
+                + (usesSurvivorSources(request) ? " Includes eligible survivor-owned traditional IRAs." : " Original sources only.")
+                + (survivorSchedule ? " From the death year, only the survivor's own RMDs count toward the cutoff."
+                        : " The cutoff uses household RMDs.");
+    }
+
+    public String rothConversionDisclosure() {
+        var schedule = rothSchedulingDisclosure();
+        if (!independentTaxPolicy() || !federalOnly()) return schedule;
+        return (schedule + " " + RothConversionReporting.totals(annual)).strip();
+    }
+
+    public boolean federalSuccessionApplied() {
+        return federalOnly() && provenance.contains("/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED);
+    }
+
+    public String yearlyFederalDisclosure() {
+        if (!independentTaxPolicy() || !federalOnly()) return "";
+        return (independentTaxDisclosure() + " | " + taxableSurvivorshipDisclosure() + " "
+                + inheritancePlanningDisclosure() + " " + rothConversionDisclosure()).strip();
     }
 
     public String inheritancePlanningDisclosure() {
         var disclosure = recordedInheritancePlanningDisclosure();
-        return hasOwnerAccessibleSuccessors()
+        if (federalSuccessionApplied() && (independentTaxPolicy() || provenance.startsWith(OFF_KEY))) {
+            var assumptions = restoreInputs().getPlanningAssumptions();
+            var death = assumptions.getDeathScenarioAssumptions();
+            var survivor = death.getDeathScenario() == com.daviddunn.retirementplanner.domain.model.DeathScenario.PRIMARY_DIES
+                    ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+            boolean pretax = annual.accounts().stream().anyMatch(a -> a.owner() != survivor && a.type().isSubjectToOwnerRmd());
+            if (pretax) {
+                var election = assumptions.getEconomicAssumptions().getSpousalInheritance();
+                disclosure = election.treatment().label() + ". " + survivor
+                        + " has ordinary access to eligible successor accounts from January 1, "
+                        + (death.getDeathYear() + 1) + ". Original account identities are retained for spending and tax funding."
+                        + (disclosure.isEmpty() ? "" : " " + disclosure);
+            }
+        }
+        return appliesOwnerAccessibleSuccessors()
                 ? (disclosure.isEmpty() ? "" : disclosure + " ")
-                    + "Ordinary successor withdrawals use Owner-Accessible V1. Early-distribution penalties are outside the model."
+                    + "Ordinary successor withdrawals use Owner-Accessible V1. Actual plan restrictions and early-distribution penalties are outside the model."
                 : disclosure;
     }
 
@@ -1209,7 +1243,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                     + "Actual plan access and Roth qualification are not verified.";
         }
         if (annual.rothSuccession() == null) {
-            return SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual) + fundingDisclosure;
+            return ((independentTaxPolicy() ? "" : SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual))
+                    + fundingDisclosure).strip();
         }
         var evidence = annual.rothSuccession();
         var description = new StringBuilder(evidence.policy()).append(". Traditional execution: ")

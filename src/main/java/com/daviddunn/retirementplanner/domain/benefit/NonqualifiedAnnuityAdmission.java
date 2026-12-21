@@ -31,20 +31,22 @@ public final class NonqualifiedAnnuityAdmission {
 
     private static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit,
             boolean permitsUnmodeledBrokerage) {
-        boolean annuities = ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits());
-        if (annuities) {
-        var opening = plan.getPlanningAssumptions().getProjectionStartDate();
-        requireOpening(opening);
-        if (stateTaxEnabled) requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
-        for (var definition : plan.getConditionalBenefits()) {
-            if (definition.annuityTerms() != null) {
-                if (plan.getFinancialCalculationMode() == null && definition.annuityTerms().qualification()
+        if (ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits())) {
+            var opening = plan.getPlanningAssumptions().getProjectionStartDate();
+            requireOpening(opening);
+            if (stateTaxEnabled) requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+            var policy = plan.getIndependentTaxPolicy();
+            boolean explicitFederalOff = !stateTaxEnabled && !modelsNiit
+                    && policy != null && policy.federalOnlyWithoutNiit();
+            for (var definition : plan.getConditionalBenefits()) {
+                var terms = definition.annuityTerms();
+                if (terms == null) continue;
+                if (!explicitFederalOff && plan.getFinancialCalculationMode() == null && terms.qualification()
                         != NonqualifiedAnnuityTerms.Qualification.DOMESTIC_STANDARD_DEDUCTION_GENERAL_RULE_FIXED_SINGLE_LIFE_V1)
                     throw new NiitUnsupportedInputException("Select an explicit calculation mode for the new annuity qualification.");
-                if (!definition.annuityTerms().basisAsOf().equals(opening))
+                if (!terms.basisAsOf().equals(opening))
                     throw new NiitUnsupportedInputException("Verify remaining annuity investment as of the current projection opening.");
             }
-        }
         }
         if (!modelsNiit) return;
         requireOpening(plan.getPlanningAssumptions().getProjectionStartDate());

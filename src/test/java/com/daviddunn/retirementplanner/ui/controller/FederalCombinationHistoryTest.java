@@ -66,6 +66,18 @@ class FederalCombinationHistoryTest {
                 var snapshot = session.controller.getAcceptedProjectionSnapshot();
                 assertEquals(document, snapshot.planDocument());
                 assertEquals(4, snapshot.version());
+                if (six) {
+                    assertEquals("", snapshot.rothSchedulingDisclosure());
+                } else {
+                    var banner = snapshot.rothSchedulingDisclosure();
+                    assertTrue(banner.contains("Applied Roth schedule 2035–" + (example.endsWith("Long") ? 2060 : 2037)), banner);
+                    assertEquals(ordinary, banner.contains("household RMDs"));
+                    assertEquals(!ordinary, banner.contains("survivor's own RMDs"));
+                    assertEquals(!ordinary, banner.contains("Includes eligible survivor-owned"));
+                    assertTrue(snapshot.rothConversionDisclosure().contains(example.endsWith("Long")
+                            ? "original sources $175,000.00 and successor sources $200,000.00"
+                            : "original sources $75,000.00 and successor sources $0.00"));
+                }
                 assertEquals(six ? 19 : 16, snapshot.annual().schemaVersion());
                 assertEquals(!ordinary, snapshot.usesFrozenFederalOwnershipForReporting());
                 var ownership = snapshot.annual().traditionalOwnershipForReporting(snapshot);

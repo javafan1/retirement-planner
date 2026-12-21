@@ -211,8 +211,7 @@ public final class AccountProjectionLedgerView extends VBox {
             year.setValue(ledger.years().get(yearIndex));
             slider.setValue(yearIndex);
             scope.setText("Projection year " + year.getValue() + " | Historical format: Schema "
-                    + displayed.annual().schemaVersion() + policySummary
-                    + (displayed.hasOwnerAccessibleSuccessors() ? " | Ordinary successor access: V1" : ""));
+                    + displayed.annual().schemaVersion() + policySummary);
         }
     }
 
@@ -225,6 +224,7 @@ public final class AccountProjectionLedgerView extends VBox {
             return;
         }
         policySummary = " | " + snapshot.taxableSurvivorshipDisclosure();
+        if (snapshot.appliesOwnerAccessibleSuccessors()) policySummary += " | Ordinary successor access: V1";
         var frozen = snapshot.restoreExecutionPlan();
         var assumptions = frozen.getPlanningAssumptions();
         var death = assumptions.getDeathScenarioAssumptions();
@@ -237,7 +237,8 @@ public final class AccountProjectionLedgerView extends VBox {
         if (roth != null) {
             policySummary += " | Roth inheritance: Spousal Roth Succession";
         }
-        if (!traditional.isEmpty() && !traditional.equals("NONE")) {
+        if (!traditional.isEmpty() && !traditional.equals("NONE")
+                || snapshot.federalSuccessionApplied() && roth == null) {
             var selection = assumptions.getEconomicAssumptions().getSpousalInheritance();
             if (selection != null) policySummary += " | Traditional inheritance: " + selection.treatment().label();
         }
@@ -247,7 +248,10 @@ public final class AccountProjectionLedgerView extends VBox {
                 + "\nRetained schema " + snapshot.annual().schemaVersion()
                 + (designatedRoth ? "\nFrozen policy: " + CompleteProjectionSnapshot.FROZEN_ADVANCED_ROTH_EMPLOYER_POLICY : "")
                 + "\nFrozen calculation: " + assumptions.getStateTaxAssumptions().jurisdiction() + " / "
-                + com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen)
+                + (snapshot.independentTaxPolicy() ? snapshot.independentTaxDisclosure()
+                        : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen))
+                + (snapshot.independentTaxPolicy() && snapshot.federalOnly()
+                        ? "\n" + snapshot.rothConversionDisclosure() + "\n" + snapshot.inheritancePlanningDisclosure() : "")
                 + "\nFrozen death scenario: " + death.getDeathScenario()
                 + (death.getDeathYear() == null ? "" : " (" + death.getDeathYear() + ")")
                 + (roth == null ? "" : "\nRoth policy: " + roth.policy())
@@ -272,6 +276,15 @@ public final class AccountProjectionLedgerView extends VBox {
                 .append("Net balance change: ").append(change(row.netChange())).append('\n')
                 .append("Closing balance: ").append(money(row.closing())).append('\n');
         if (!row.authorityDetail().isEmpty()) text.append(row.authorityDetail()).append('\n');
+        var annual = displayed.annual();
+        for (var receipt : annual.years().get(ledger.years().indexOf(row.year())).sources()) {
+            if (receipt.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION
+                    && receipt.account() != null && receipt.destination() != null
+                    && (receipt.account().account() == row.occurrence() || receipt.destination().account() == row.occurrence())) {
+                text.append(com.daviddunn.retirementplanner.app.projection.RothConversionReporting.transfer(annual, receipt))
+                        .append(" | ").append(money(receipt.gross())).append('\n');
+            }
+        }
         var roth = displayed.annual().rothSuccession();
         if (roth != null && row.status().equals("Transferred out")) {
             roth.transfers().stream().filter(event -> event.source().account() == row.occurrence())

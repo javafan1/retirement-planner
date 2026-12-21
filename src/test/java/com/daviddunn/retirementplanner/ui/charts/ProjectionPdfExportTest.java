@@ -30,6 +30,112 @@ class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
 
     @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Contract", "Premium", "Access", "Sources"})
+    void federalIncomeReportsFollowSavedRoles(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, true);
+        var plan = com.daviddunn.retirementplanner.ui.controller.FederalIncomeHistoryTest.example(folder, example);
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var baseline = controller.getAcceptedProjectionSnapshot();
+        controller.saveAs(folder.resolve("original.json"));
+        controller.saveCurrentAsBaseline("Before edit");
+        if (example.equals("Sources")) {
+            var request = plan.getRothConversionRequest();
+            plan.setRothConversionRequest(new RothConversionRequest(true, 2035, request.getAnnualAmount(), null,
+                    request.getStrategy(), request.getFrequency(), null,
+                    new RothConversionRequest.Scheduling(1, 2037, request.getScheduling().rmdSchedulingPolicy())));
+        } else {
+            plan.getAccountPortfolio().getAccounts().getLast().deposit(BigDecimal.ONE);
+        }
+        controller.markModified();
+        controller.invalidateProjection();
+        runIndependentNiit(controller);
+        var edited = controller.getAcceptedProjectionSnapshot();
+        assertNotEquals(baseline.inputDigest(), edited.inputDigest());
+        controller.save();
+        var fork = folder.resolve("fork.json");
+        controller.saveAs(fork);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        controller.newPlan();
+        controller.open(fork);
+        awaitProjectionRestoration(controller);
+        for (var expected : List.of(edited, baseline, edited)) {
+            if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
+                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                        .get(30, java.util.concurrent.TimeUnit.SECONDS)));
+                controller.save();
+            }
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertEquals(expected.id(), current.id());
+            assertEquals(expected.annual(), current.annual());
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(controller);
+                var projection = controller.peekCurrentProjection();
+                summary.load(controller.getCurrentPlan(), projection, current.restoreNonInvestable());
+                var banner = (javafx.scene.control.Label) summary.lookup("#summary-applied-roth");
+                assertEquals(expected.rothConversionDisclosure(), banner.getText());
+                var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                yearly.load(projection, current.restoreNonInvestable(), current);
+                var header = ((javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy")).getText();
+                assertTrue(header.contains("NIIT: Not Modeled"));
+                assertTrue(header.contains(banner.getText()));
+                var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                ledger.refreshProjections();
+                var policy = ((javafx.scene.control.Label) ((javafx.scene.control.TitledPane)
+                        ledger.lookup("#ledger-technical")).getContent()).getText();
+                assertTrue(policy.contains("NIIT: Not Modeled"));
+                assertTrue(policy.contains(banner.getText()));
+                var pdf = runResultsPdf(summary, folder, true);
+                assertEquals(pdf, runResultsPdf(summary, folder, false));
+                assertTrue(pdf.contains(expected.id().toString()));
+                assertTrue(pdf.contains("NIIT: Not Modeled"));
+                assertFalse(pdf.contains("Federal calculation mode"));
+                switch (example) {
+                    case "Contract" -> {
+                        assertFalse(banner.isVisible());
+                        assertTrue(pdf.contains("closing recoverable investment"));
+                        assertFalse(pdf.contains("Domestic standard-deduction NIIT subset"));
+                    }
+                    case "Premium" -> {
+                        assertTrue(pdf.contains("Applied Roth schedule"));
+                        assertTrue(pdf.contains("Original source"));
+                        assertTrue(pdf.contains("excluded") && pdf.contains("10,000"));
+                        assertTrue(header.contains("SPOUSE AS BENEFICIARY"), header);
+                    }
+                    case "Access" -> {
+                        assertTrue(header.contains("Owner-Accessible V1"));
+                        assertTrue(policy.contains("Owner-Accessible V1"));
+                        assertTrue(pdf.contains("Owner-Accessible V1"));
+                        assertTrue(pdf.contains("1,613.64"));
+                    }
+                    case "Sources" -> {
+                        boolean successor = expected == baseline;
+                        assertTrue(banner.getText().contains(successor ? "2035–2060" : "2035–2037"));
+                        assertTrue(pdf.contains(successor ? "$200,000.00" : "$75,000.00"));
+                        assertTrue(pdf.contains("Original source"));
+                        assertEquals(successor, pdf.contains("Successor source"));
+                        var selector = (ComboBox<?>) ledger.lookup("#ledger-year");
+                        selector.getSelectionModel().select(selector.getItems().indexOf(2042));
+                        var table = (javafx.scene.control.TableView<?>) ledger.lookup("#ledger-accounts");
+                        table.getSelectionModel().select(1);
+                        var text = ((javafx.scene.control.TextArea) ledger.lookup("#ledger-account-detail")).getText();
+                        assertEquals("PRIMARY", table.getColumns().get(4).getCellData(1));
+                        var owner = "original SPOUSE, effective PRIMARY";
+                        assertEquals(successor, text.contains(owner), text);
+                        assertEquals(successor, pdf.contains(owner));
+                        var pane = new com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsPane(
+                                projection.getYearAt(8), null, BigDecimal.ZERO, null);
+                        var content = ((javafx.scene.control.ScrollPane) pane.getCenter()).getContent();
+                        assertEquals(successor, content.lookupAll(".label").stream().anyMatch(node ->
+                                node instanceof javafx.scene.control.Label label && label.getText().contains(owner)));
+                    }
+                }
+            });
+        }
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             "I01null-MI-single", "I02bas-MI-single", "I05null-MI-single", "I06bas-MI-single",
             "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",

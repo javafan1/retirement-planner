@@ -596,6 +596,17 @@ public class ProjectionYearDetailsPane
                     year.getSpouseRothConversion(), null);
         }
 
+        for (var receipt : year.getIncomeSources()) {
+            if (receipt.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION
+                    && receipt.account().isPresent() && receipt.destination().isPresent()) {
+                var detail = new Label(com.daviddunn.retirementplanner.app.projection.RothConversionReporting.transfer(receipt)
+                        + " | " + com.daviddunn.retirementplanner.ui.util.UIFormatters.money(receipt.grossAmount()));
+                detail.setWrapText(true);
+                detail.setMinWidth(0);
+                detail.setMaxWidth(850);
+                grid.add(detail, 0, row++, 5, 1);
+            }
+        }
         row = addSubsectionHeader(
                 grid, row, "Required Minimum Distributions");
 

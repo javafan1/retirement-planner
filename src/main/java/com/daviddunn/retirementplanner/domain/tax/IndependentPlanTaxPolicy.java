@@ -9,6 +9,10 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
         Objects.requireNonNull(options, "Independent plan tax choices required.");
     }
 
+    public boolean federalOnlyWithoutNiit() {
+        return options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF;
+    }
+
     public boolean detailedMichiganRequested() {
         return options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && options.niitMode() == NiitCalculationMode.OFF;
     }
