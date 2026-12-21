@@ -89,6 +89,18 @@ public final class IrmaaRules {
     public IrmaaBracket getBracket(
             FilingStatus filingStatus,
             java.math.BigDecimal modifiedAdjustedGrossIncome) {
+        return findBracket(filingStatus, modifiedAdjustedGrossIncome)
+                .orElseThrow(() ->
+                        new IllegalArgumentException(
+                                "No IRMAA bracket found for filing status "
+                                        + filingStatus
+                                        + " and MAGI "
+                                        + modifiedAdjustedGrossIncome));
+    }
+
+    public java.util.Optional<IrmaaBracket> findBracket(
+            FilingStatus filingStatus,
+            java.math.BigDecimal modifiedAdjustedGrossIncome) {
 
         Objects.requireNonNull(
                 filingStatus,
@@ -104,13 +116,7 @@ public final class IrmaaRules {
                 .filter(bracket ->
                         bracket.contains(
                                 modifiedAdjustedGrossIncome))
-                .findFirst()
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                                "No IRMAA bracket found for filing status "
-                                        + filingStatus
-                                        + " and MAGI "
-                                        + modifiedAdjustedGrossIncome));
+                .findFirst();
     }
 
     @Override

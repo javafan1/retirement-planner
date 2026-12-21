@@ -29,9 +29,9 @@ public record MedicarePremiumCalculation(
                 modifiedAdjustedGrossIncome,
                 "Modified adjusted gross income is required.");
 
-        Objects.requireNonNull(
-                irmaaBracket,
-                "IRMAA bracket is required.");
+        if (coveredMedicareParticipants != 0) {
+            Objects.requireNonNull(irmaaBracket, "IRMAA bracket is required.");
+        }
 
         Objects.requireNonNull(
                 monthlyPartBPremium,
@@ -53,8 +53,11 @@ public record MedicarePremiumCalculation(
                 totalAnnualMedicarePremium,
                 "Total annual Medicare premium is required.");
 
-        Objects.requireNonNull(
-                coveredMedicareParticipants,
-                "Covered Medicare Participants is required.");
+        if (coveredMedicareParticipants < 0 || coveredMedicareParticipants == 0
+                && (monthlyPartBPremium.signum() != 0 || annualPartBPremium.signum() != 0
+                || monthlyPartDPremium.signum() != 0 || annualPartDPremium.signum() != 0
+                || totalAnnualMedicarePremium.signum() != 0)) {
+            throw new IllegalArgumentException("Medicare premiums require covered participants.");
+        }
     }
 }

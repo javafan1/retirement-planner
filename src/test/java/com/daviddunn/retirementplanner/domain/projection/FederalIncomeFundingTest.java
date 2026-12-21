@@ -243,7 +243,7 @@ class FederalIncomeFundingTest {
         assertThrows(IllegalArgumentException.class, () -> rules.getBracket(status, BigDecimal.ZERO));
     }
 
-    @Test void medicarePricingAndFinalIncomeStraddleFirstThreshold() throws Exception {
+    @Test void medicareSettlementCrossesFirstThresholdInEveryRawMode() throws Exception {
         var plan = legacy("single");
         var household = plan.getHousehold();
         household.removeExpense(household.getExpenses().getFirst());
@@ -252,11 +252,12 @@ class FederalIncomeFundingTest {
         var priced = year.getMedicarePremiumCalculation();
         var rules = BasicEstimatedGovernmentRules.captureBundled().rules().getIrmaaRules();
         var funded = rules.getBracket(FilingStatus.SINGLE, year.getAdjustedGrossIncome());
-        // Diagnostic only. The alternative bracket is not applied to the accepted cash settlement.
-        money("107910.255539022840331571200000", priced.modifiedAdjustedGrossIncome());
-        money("111031.793960433916734034493440", year.getAdjustedGrossIncome());
-        money("109000", priced.irmaaBracket().getMaximumModifiedAdjustedGrossIncome());
-        money("2434.80", year.getAnnualMedicarePremium());
+        // With the second tier funded, T = 5800 + .22 * (96583.20 + T - 66500).
+        money("112504.101633815089783397416960", year.getAdjustedGrossIncome());
+        assertEquals(year.getAdjustedGrossIncome(), priced.modifiedAdjustedGrossIncome());
+        money("109000", priced.irmaaBracket().getMinimumModifiedAdjustedGrossIncome());
+        money("3583.20", year.getAnnualMedicarePremium());
+        money("387495.90", year.getEndingInvestableAssets());
         money("284.10", funded.getMonthlyPartBPremium());
         money("14.50", funded.getMonthlyPartDPremium());
     }

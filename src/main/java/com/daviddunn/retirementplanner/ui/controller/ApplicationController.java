@@ -1231,6 +1231,12 @@ public class ApplicationController {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support account type "
                     + account.getType() + " or its ownership.");
         });
+        try {
+            com.daviddunn.retirementplanner.domain.medicare.MedicarePremiumCalculator.requireSupportedFilingStatus(
+                    plan.getPlanningAssumptions().getTaxAssumptions().getFilingStatus());
+        } catch (UnsupportedOperationException unavailable) {
+            throw new BasicProjectionUnavailable(unavailable.getMessage());
+        }
     }
 
     /** A passive description of the explicit Recalculate boundary. It never freezes inputs or starts work. */

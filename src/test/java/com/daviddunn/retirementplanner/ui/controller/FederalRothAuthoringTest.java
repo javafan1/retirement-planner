@@ -78,9 +78,13 @@ class FederalRothAuthoringTest {
         money("38165.46", years.get(2).getRequiredMinimumDistribution());
         money("5399.8552", years.get(2).getFederalIncomeTax());
         money("47065.46", years.get(2).getFederalTaxableIncome());
+        // The 2038 tax trial crosses a cent. The extra debit carries through the 2042 transfer.
+        money("2383.075352077571981312", years.get(4).getTaxFundingWithdrawal());
+        money("5354.74544224930863775744", years.get(4).getFederalIncomeTax());
+        money("802784.23", years.get(7).getEndingInvestableAssets());
         money("28528.88", years.get(8).getRequiredMinimumDistribution());
         money("0", years.get(8).getEndingAccountSnapshots().getFirst().getEndingBalance());
-        money("464994.690147692988809216", years.get(8).getEndingAccountSnapshots().get(1).getEndingBalance());
+        money("464994.689396261850005504", years.get(8).getEndingAccountSnapshots().get(1).getEndingBalance());
         money("425000", years.get(15).getEndingAccountSnapshots().get(2).getEndingBalance());
         money("142748.29", years.getLast().getEndingInvestableAssets());
         money("375000", years.stream().map(y -> y.getRothConversion()).reduce(BigDecimal.ZERO, BigDecimal::add));

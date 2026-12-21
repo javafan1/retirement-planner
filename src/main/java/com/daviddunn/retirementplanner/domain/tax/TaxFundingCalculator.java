@@ -431,7 +431,7 @@ public final class TaxFundingCalculator {
         return calculate(household, projectionDate, portfolio, existingWithdrawals, withdrawalStrategy, filingStatus,
                 projectedGovernmentRules, rothConversion, taxableInterestIncome, socialSecurityColaRate, deathAssumptions,
                 openingTaxDeferredDistribution, socialSecurityResult, availableHouseholdCash, authoritativePensionIncome,
-                supplementalSources, taxContext, stateTaxAssumptions, null);
+                supplementalSources, taxContext, stateTaxAssumptions, null, null);
     }
 
     public TaxFundingResult calculate(
@@ -454,6 +454,33 @@ public final class TaxFundingCalculator {
             TaxHouseholdContext taxContext,
             StateTaxAssumptions stateTaxAssumptions,
             java.util.function.UnaryOperator<IncomeSourceAttribution> attributeWithdrawal) {
+        return calculate(household, projectionDate, portfolio, existingWithdrawals, withdrawalStrategy, filingStatus,
+                projectedGovernmentRules, rothConversion, taxableInterestIncome, socialSecurityColaRate, deathAssumptions,
+                openingTaxDeferredDistribution, socialSecurityResult, availableHouseholdCash, authoritativePensionIncome,
+                supplementalSources, taxContext, stateTaxAssumptions, attributeWithdrawal, null);
+    }
+
+    public TaxFundingResult calculate(
+            Household household,
+            LocalDate projectionDate,
+            ProjectedPortfolio portfolio,
+            WithdrawalBreakdown existingWithdrawals,
+            WithdrawalStrategy withdrawalStrategy,
+            FilingStatus filingStatus,
+            GovernmentRules projectedGovernmentRules,
+            BigDecimal rothConversion,
+            BigDecimal taxableInterestIncome,
+            BigDecimal socialSecurityColaRate,
+            DeathScenarioAssumptions deathAssumptions,
+            BigDecimal openingTaxDeferredDistribution,
+            HouseholdSocialSecurityResult socialSecurityResult,
+            BigDecimal availableHouseholdCash,
+            Optional<BigDecimal> authoritativePensionIncome,
+            List<IncomeSourceAttribution> supplementalSources,
+            TaxHouseholdContext taxContext,
+            StateTaxAssumptions stateTaxAssumptions,
+            java.util.function.UnaryOperator<IncomeSourceAttribution> attributeWithdrawal,
+            BigDecimal cashBeforeTaxFunding) {
         Objects.requireNonNull(taxContext, "Tax household context is required.");
         Objects.requireNonNull(stateTaxAssumptions);
         supplementalSources = List.copyOf(Objects.requireNonNull(supplementalSources));
@@ -657,13 +684,21 @@ public final class TaxFundingCalculator {
                     StateTaxUnavailableException.requireCalculated(finalStateTaxCalculation, projectionDate.getYear());
                 }
 
-                if (canonicalTrialReceipts) {
-                    var settledFunding = finalFederalTaxCalculation.getFederalIncomeTax().add(finalStateTaxCalculation == null ? BigDecimal.ZERO : finalStateTaxCalculation.incomeTax())
-                            .subtract(availableHouseholdCash).max(BigDecimal.ZERO);
-                    if (settledFunding.subtract(requiredWithdrawal).abs().compareTo(TOLERANCE) > 0) {
-                        additionalWithdrawal = settledFunding;
-                        continue;
-                    }
+                var settledFunding = finalFederalTaxCalculation.getFederalIncomeTax()
+                        .add(finalStateTaxCalculation == null ? BigDecimal.ZERO : finalStateTaxCalculation.incomeTax())
+                        .subtract(availableHouseholdCash).max(BigDecimal.ZERO);
+                if (canonicalTrialReceipts && settledFunding.subtract(requiredWithdrawal).abs().compareTo(TOLERANCE) > 0) {
+                    additionalWithdrawal = settledFunding;
+                    continue;
+                }
+                // Standalone tax estimates lack household totals. In an annual trial, both totals
+                // include the same pre-tax cash, including any surplus retained after paying taxes.
+                // Round only for the convergence check. Never round the debit or tax receipts.
+                if (cashBeforeTaxFunding != null && cashBeforeTaxFunding.add(requiredWithdrawal)
+                        .setScale(2, java.math.RoundingMode.HALF_UP).compareTo(cashBeforeTaxFunding.add(settledFunding)
+                                .setScale(2, java.math.RoundingMode.HALF_UP)) != 0) {
+                    additionalWithdrawal = requiredWithdrawal;
+                    continue;
                 }
                 var completedSources = new ArrayList<>(finalTaxIncome.getIncomeSources());
                 finalFederalTaxCalculation.niit().ifPresent(value -> completedSources.add(

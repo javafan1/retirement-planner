@@ -17,6 +17,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ProjectionFailureMessagesTest {
 
     @Test
+    void medicareValidationAndNonconvergenceReachTheDesktop() {
+        var invalid = assertThrows(UnsupportedOperationException.class,
+                () -> com.daviddunn.retirementplanner.domain.medicare.MedicarePremiumCalculator
+                        .requireSupportedFilingStatus(com.daviddunn.retirementplanner.domain.rules.FilingStatus.HEAD_OF_HOUSEHOLD));
+        assertEquals(invalid.getMessage(), ProjectionFailureMessages.medicareFailure(invalid).orElseThrow());
+        var cycle = new IllegalStateException("Medicare funding did not converge in 2026 (premium cycle).");
+        assertEquals(cycle.getMessage(), ProjectionFailureMessages.medicareFailure(
+                new CompletionException(cycle)).orElseThrow());
+        assertTrue(ProjectionFailureMessages.medicareFailure(
+                new UnsupportedOperationException("Other restriction")).isEmpty());
+    }
+
+    @Test
     void preservesSpecificOpeningRmdValidationClassification() {
 
         assertTrue(ProjectionFailureMessages.isOpeningRmdValidation(

@@ -88,6 +88,15 @@ public final class ProjectionFailureMessages {
         return findCause(exception, ArkansasProjectionUnavailableException.class);
     }
 
+    static Optional<String> medicareFailure(Throwable failure) {
+        return findCause(failure, UnsupportedOperationException.class)
+                .map(Throwable::getMessage)
+                .filter(message -> message.startsWith("Medicare IRMAA rules are unavailable for "))
+                .or(() -> findCause(failure, IllegalStateException.class)
+                        .map(Throwable::getMessage)
+                        .filter(message -> message.startsWith("Medicare funding did not converge in ")));
+    }
+
     static boolean isArkansasConditionalIncomeRefusal(Throwable failure) {
         return findCause(failure, UnsupportedExecutionException.class)
                 .flatMap(UnsupportedExecutionException::unsupportedState)

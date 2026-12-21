@@ -340,7 +340,7 @@ public final class RothConversionBracketFillCalculator {
                 filingStatus, projectedGovernmentRules, targetTaxableIncome, taxableInterestIncome, socialSecurityColaRate,
                 deathAssumptions, openingTaxDeferredDistribution, socialSecurityResult, availableHouseholdCash,
                 authoritativePensionIncome, supplementalSources, taxContext, conversionOwners, stateTaxAssumptions,
-                priceExecutableFunding, SurvivorIraConversionSources.NONE);
+                priceExecutableFunding, SurvivorIraConversionSources.NONE, null);
     }
 
     public BigDecimal calculateConversion(
@@ -353,7 +353,7 @@ public final class RothConversionBracketFillCalculator {
             List<IncomeSourceAttribution> supplementalSources, TaxHouseholdContext taxContext,
             java.util.Set<com.daviddunn.retirementplanner.domain.model.AccountOwnership> conversionOwners,
             StateTaxAssumptions stateTaxAssumptions, boolean priceExecutableFunding,
-            SurvivorIraConversionSources successors) {
+            SurvivorIraConversionSources successors, BigDecimal cashBeforeTaxFunding) {
         supplementalSources = List.copyOf(Objects.requireNonNull(supplementalSources));
         conversionOwners = java.util.Set.copyOf(Objects.requireNonNull(conversionOwners));
         Objects.requireNonNull(taxContext, "Tax household context is required.");
@@ -445,7 +445,8 @@ public final class RothConversionBracketFillCalculator {
                         openingTaxDeferredDistribution,
                         socialSecurityResult,
                         availableHouseholdCash,
-                        authoritativePensionIncome, supplementalSources, taxContext, stateTaxAssumptions);
+                        authoritativePensionIncome, supplementalSources, taxContext, stateTaxAssumptions,
+                        null, cashBeforeTaxFunding);
 
         FederalTaxCalculation
                 preConversionFederalTax =
@@ -518,7 +519,8 @@ public final class RothConversionBracketFillCalculator {
                             openingTaxDeferredDistribution,
                             socialSecurityResult,
                             availableHouseholdCash,
-                            authoritativePensionIncome, trialSources, taxContext, stateTaxAssumptions);
+                            authoritativePensionIncome, trialSources, taxContext, stateTaxAssumptions,
+                            null, cashBeforeTaxFunding);
 
             BigDecimal finalTaxableIncome =
                     taxFundingResult

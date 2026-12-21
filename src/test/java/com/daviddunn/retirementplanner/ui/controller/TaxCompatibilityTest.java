@@ -49,6 +49,7 @@ class TaxCompatibilityTest {
         assertEquals("ca8f1efa664ade989ad5c706ad54b340abcfb73c09348476f1d9e8244b8e0ce2",
                 BasicEstimatedGovernmentRules.captureBundled().sha256(),
                 "Use the B1 comparison's CRLF government rules and LF NIIT and RMD resources");
+        var medicare = new MedicareComparison();
         var fixtures = new CompatibilityFixtures(directory);
         var attempts = new HashSet<String>();
         var distinct = new HashSet<String>();
@@ -77,7 +78,10 @@ class TaxCompatibilityTest {
                     var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
                     var result = capabilities.observe(session, id, scenario, !id.equals(row.get("Scenario ID")));
                     assertEquals(hash, result.get("fingerprint"), id);
-                    if (!ApprovedAdmissions.verify(row, result, id)) verify(row, result, id);
+                    var prior = medicare.prior(id, row, result);
+                    if (!ApprovedAdmissions.verify(row, prior, id)) verify(row, prior, id);
+                    result.put("registerClassification", "EXECUTION_ERROR".equals(prior.get("outcome"))
+                            ? "INVALID_INPUT" : prior.get("registerClassification"));
                     var pair = request.prospective().orElseThrow();
                     assertEquals(row.get("State-tax treatment").replace("DETAILED", "FIFTY_STATES"),
                             pair.stateMode().name(), id);
@@ -96,12 +100,13 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1578, "EXPECTED_REFUSAL", 1465, "EXECUTION_ERROR", 8), totals);
+            assertEquals(Map.of("CALCULATED", 1578, "EXPECTED_REFUSAL", 1473), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
                 var request = TaxPolicyResolution.fresh(scenario.plan(), scenario.enabled());
                 var result = capabilities.observe(session, id, scenario, false);
+                medicare.prior(id, null, result);
                 assertTrue(distinct.add(result.get("fingerprint").toString()), id);
                 if (id.startsWith("I02-")) {
                     var legacy = TaxPolicyResolution.fresh(fixtures.create(id.replace("I02-", "L03-")).plan(), false);
@@ -114,6 +119,7 @@ class TaxCompatibilityTest {
             }
             capabilities.verify();
         }
+        medicare.reconstruct();
         // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
         assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
                 ApprovedAdmissions.originalDigest("compatibility", true), "Compare tax-compatibility.jsonl with the protected baseline");
@@ -138,12 +144,19 @@ class TaxCompatibilityTest {
         assertEquals("2a8729aedac1dd66a5c514c8776d463c1c5c6263818190f3d97fd49801ea97a4",
                 ApprovedAdmissions.certifiedDigest("capability"));
 
-        // Pin the exact expanded streams as well as the three prior reconstructions.
+        // Recover all three certified G1H-3 streams before checking the new live pins.
         assertEquals("62e07ab71e07e4742227e7c3f14de28b5639c9cc9e7950d5f10e065d5f0fe5fa",
-                digest(Files.readString(output)));
+                digest(Files.readString(MedicareComparison.reconstructed("compatibility"))));
         assertEquals("70ca55a57d0e2555b49fd9f94240d33f26e5862f777f99ebf8cf30751f590af8",
-                digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
+                digest(Files.readString(MedicareComparison.reconstructed("policy"))));
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
+                digest(Files.readString(MedicareComparison.reconstructed("capability"))));
+
+        assertEquals("02e3b9abd30f711a80e2cfd16373809d8350450f470bce2df52b0ce082c94a25",
+                digest(Files.readString(output)));
+        assertEquals("6e917b711e87b4d3288cdccd3c16d2734271cda260b3fe8c759e0af5700614d0",
+                digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
+        assertEquals("467803ca01c1fba59de10659af6398fa828b4e14352de5995c7bd25ad95435de",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 

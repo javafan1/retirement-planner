@@ -135,7 +135,7 @@ final class ApprovedAdmissions {
         FORWARD.forEach((id, value) -> assertNull(changes.put(id, value)));
         var seen = new HashSet<String>();
         var original = new StringBuilder();
-        for (String line : Files.readAllLines(Path.of("target", "tax-" + stream + ".jsonl"))) {
+        for (String line : Files.readAllLines(MedicareComparison.reconstructed(stream))) {
             var row = (ObjectNode) JSON.readTree(line);
             String id = row.required("id").asText();
             var old = changes.get(id);

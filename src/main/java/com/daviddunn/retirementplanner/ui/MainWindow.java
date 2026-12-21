@@ -1250,7 +1250,8 @@ public class MainWindow {
         statusLabel.setText("Basic estimated projection could not be completed.");
         projectionFailureWarning = new ProjectionFailureWarning(owner,
                 "Basic Estimated Projection Unavailable",
-                "Review the plan inputs. Previous accepted results are retained.",
+                ProjectionFailureMessages.medicareFailure(error)
+                        .orElse("Review the plan inputs. Previous accepted results are retained."),
                 () -> stage == owner && !drainingAnalysisResults && !planOperationActive && !swappingProjections
                         && controller.canPresentControlledArkansasFailure(run),
                 () -> firstFocusable(workspaceViews.get(selectedWorkspaceId)));
@@ -1276,9 +1277,10 @@ public class MainWindow {
         var plan = controller.getCurrentPlan();
         long revision = controller.getSourcePlanRevision();
         dismissProjectionFailureWarning();
-        projectionFailureWarning = new ProjectionFailureWarning(owner, conditionalIncome
+        projectionFailureWarning = new ProjectionFailureWarning(owner, ProjectionFailureMessages.medicareFailure(error)
+                .orElse(conditionalIncome
                 ? ProjectionFailureMessages.ARKANSAS_CONDITIONAL_INCOME
-                : ProjectionFailureMessages.ARKANSAS_UNEXPECTED_FAILURE,
+                : ProjectionFailureMessages.ARKANSAS_UNEXPECTED_FAILURE),
                 () -> stage == owner && !drainingAnalysisResults && !planOperationActive && !swappingProjections
                         && controller.getCurrentPlan() == plan && controller.getSourcePlanRevision() == revision
                         && (run == null || controller.canPresentControlledArkansasFailure(run)),
@@ -1792,6 +1794,13 @@ public class MainWindow {
     }
 
     private void handleProjectionFailure(Exception exception, boolean detectedPensionFailure) {
+        var medicare = ProjectionFailureMessages.medicareFailure(exception);
+        if (medicare.isPresent()) {
+            projectionFundingNotice.setText(medicare.get());
+            statusLabel.setText(medicare.get());
+            presentFederalRetirementRefusal("Medicare Projection Unavailable", medicare.get());
+            return;
+        }
         if (exception instanceof ApplicationController.BasicProjectionUnavailable) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());

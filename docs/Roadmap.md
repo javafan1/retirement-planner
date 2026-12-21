@@ -1,10 +1,14 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G1H-3 certified
+## Current checkpoint · G1H-4 certified
+
+**21 December 2026.** [Medicare settlement and filing-status validation](TAX-CONFIG-B2-G1H-4-MEDICARE-SETTLEMENT-AND-FILING-STATUS-VALIDATION.md) applies the approved same-year funded AGI correction and validates the three deferred statuses. The [capability matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) records 91 verified T01 rows among 104 non-analyzer rows for G1H-4. No additional tax configuration is admitted. The bounded run moved forward because the shared calculation changed. The approved cent check reconciles ordinary annual tax funding. The comparison recovers all three G1H-3 fingerprints and records 21 premium changes, nine additional cent-only cases and eight validations. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-4-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-4-certified`. G1I has not started.
+
+## Previous certified checkpoints
 
 **G1H-3 certified · 21 December 2026.** [Federal income, funding and reporting](TAX-CONFIG-B2-G1H-3-FEDERAL-INCOME-FUNDING-AND-REPORTING.md) restores T01 contract-only annuity entry and execution across absent, Basic and Advanced raw fields, and supported conditional benefits with younger successor access. Applied schedules, effective ownership and actual Roth sources follow the selected result. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-3-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-3-certified`.
 
-The [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) records 90 verified T01 rows among 104 non-analyzer rows. Two owner decisions remain unresolved before G1I. X06 concerns Medicare tier changes after funding. X05 concerns missing IRMAA coverage for three filing statuses. Existing settlement, admissions, history and protected expectations remain in force. G1I has not started.
+G1H-3 certified 90 verified T01 rows among 104 non-analyzer rows. Its X05 and X06 findings provide the starting evidence for G1H-4. Consolidated T01 certification remains with G1I.
 
 **G1H-2 certified · 20 December 2026.** [Federal combinations and scheduling](TAX-CONFIG-B2-G1H-2-FEDERAL-COMBINATIONS-AND-SCHEDULING.md) restores T01 ordinary V1 schedules, six-family succession, original Rollover IRA successor conversions and supported mixed portfolios across absent, Basic and Advanced raw fields. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-2-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-2-certified`. G1I retains consolidated regression and T01 certification.
 

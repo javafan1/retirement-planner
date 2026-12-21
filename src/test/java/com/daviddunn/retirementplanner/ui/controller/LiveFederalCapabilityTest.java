@@ -175,7 +175,7 @@ class LiveFederalCapabilityTest {
     }
 
     @Test
-    void qualifiedWorkerOwnsRefusalShortfallAndExecutionError() throws Exception {
+    void qualifiedWorkerOwnsRefusalShortfallAndFilingValidation() throws Exception {
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var controller = session.controller;
             var probe = observe(controller);
@@ -192,8 +192,9 @@ class LiveFederalCapabilityTest {
             assertEquals(2035, failure.calendarYear());
             assertNull(controller.getAcceptedProjectionSnapshot());
             controller.newPlan(fixtures.create("L03-MI-couplefileMARRIED_FILING_SEPARATELY").plan());
-            var error = assertThrows(IllegalArgumentException.class, controller::getCurrentProjection);
-            assertTrue(error.getMessage().startsWith("No IRMAA bracket"));
+            var error = assertThrows(UnsupportedOperationException.class, controller::getCurrentProjection);
+            assertEquals("Medicare IRMAA rules are unavailable for Married Filing Separately. "
+                    + "Projections support Single and Married Filing Jointly only.", error.getMessage());
             assertNull(controller.getAcceptedProjectionSnapshot());
             assertTrue(controller.getCurrentFundingFailure().isEmpty());
             assertEquals(3, probe.selections);

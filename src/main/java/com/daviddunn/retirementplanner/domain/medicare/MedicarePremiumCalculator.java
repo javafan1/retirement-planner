@@ -10,6 +10,15 @@ import java.util.Objects;
 
 public final class MedicarePremiumCalculator {
 
+    public static void requireSupportedFilingStatus(FilingStatus status) {
+        Objects.requireNonNull(status, "Filing status is required.");
+        if (status != FilingStatus.SINGLE && status != FilingStatus.MARRIED_FILING_JOINTLY) {
+            throw new UnsupportedOperationException(
+                    "Medicare IRMAA rules are unavailable for " + status
+                            + ". Projections support Single and Married Filing Jointly only.");
+        }
+    }
+
     private static final BigDecimal
             MONTHS_PER_YEAR =
             BigDecimal.valueOf(12);
@@ -28,9 +37,7 @@ public final class MedicarePremiumCalculator {
                 federalTaxCalculation,
                 "Federal tax calculation is required.");
 
-        Objects.requireNonNull(
-                filingStatus,
-                "Filing status is required.");
+        requireSupportedFilingStatus(filingStatus);
 
         Objects.requireNonNull(
                 governmentRules,
@@ -44,6 +51,14 @@ public final class MedicarePremiumCalculator {
         BigDecimal modifiedAdjustedGrossIncome =
                 federalTaxCalculation
                         .getAdjustedGrossIncome();
+
+        if (coveredIndividuals == 0) {
+            // Retain the income range for reporting if available. No rate or funding is needed.
+            var range = governmentRules.getIrmaaRules().findBracket(filingStatus, modifiedAdjustedGrossIncome);
+            var zero = BigDecimal.ZERO.setScale(2);
+            return new MedicarePremiumCalculation(modifiedAdjustedGrossIncome, range.orElse(null),
+                    0, zero, zero, zero, zero, zero);
+        }
 
         IrmaaBracket bracket =
                 governmentRules

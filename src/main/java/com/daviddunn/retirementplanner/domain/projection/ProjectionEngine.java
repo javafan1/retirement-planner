@@ -1530,6 +1530,10 @@ public class ProjectionEngine {
         boolean boundedNiit = pricing.funding().usesBoundedNiit();
         validateProjectionInputs(plan, evaluationContext, pricing.funding().stateLocalTaxPolicy(), modelsNiit,
                 frozenSepSimple, frozenEmployer, boundedNiit, independentFederalProducts);
+        if (pricing.settlement() instanceof AnnualStateTaxPolicy.Disabled
+                || pricing.settlement() instanceof AnnualStateTaxPolicy.Estimated) {
+            MedicarePremiumCalculator.requireSupportedFilingStatus(getFilingStatus(plan.getPlanningAssumptions()));
+        }
         java.util.Objects.requireNonNull(economicPath, "Economic path is required.");
         java.util.Objects.requireNonNull(
                 evaluationContext,
@@ -1683,7 +1687,7 @@ public class ProjectionEngine {
                             annualReturn,
                             evaluationContext.inflationPath().isPresent() ? generalExpenseMultiplier : null,
                             evaluationContext.expensePath().orElse(null), conditionalBenefits, pricing,
-                            spousalIra, membership, openingPayment, rothSuccession, null, 0);
+                            spousalIra, membership, openingPayment, rothSuccession, null, new MedicareSettlement());
             } catch (RuntimeException exception) {
                 if (arkansasValidation != null && exception instanceof com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException) {
                     throw arkansasNiitUnavailable(calendarYear, exception);
@@ -1811,7 +1815,7 @@ public class ProjectionEngine {
             OpeningEmployerPayment openingPayment,
             RothEmployerSuccession rothSuccession,
             MedicarePremiumCalculation authoritativeMedicarePremium,
-            int medicareRecalculations) {
+            MedicareSettlement medicareSettlement) {
 
         var financialMode = pricing.receiptMode();
         BigDecimal beginningAssets =
@@ -2021,6 +2025,7 @@ public class ProjectionEngine {
         BigDecimal spendingWithdrawal =
                 withdrawalResult.getAdditionalWithdrawalRequired();
 
+        BigDecimal cashBeforeTaxFunding = guaranteedIncome.add(projectedRmdCash).add(spendingWithdrawal);
         BigDecimal availableHouseholdCashForTaxes =
                 guaranteedIncome
                         .add(projectedRmdCash)
@@ -2158,7 +2163,8 @@ public class ProjectionEngine {
                                         availableHouseholdCashForTaxes,
                                         authoritativePensionIncome, preConversionSources, taxContext, conversionOwners,
                                         assumptions.getStateTaxAssumptions(),
-                                        stateLocalTaxesDisabled() || survivorIraPeriod || rothSuccession != null, successorSources);
+                                        stateLocalTaxesDisabled() || survivorIraPeriod || rothSuccession != null,
+                                        successorSources, cashBeforeTaxFunding);
                 }
             }
         }
@@ -2237,7 +2243,7 @@ public class ProjectionEngine {
                     portfolioAfterConversion, totalWithdrawalBreakdown, withdrawalStrategy, rothConversion,
                     rmdDistributedBeforeProjection, socialSecurityResult, availableHouseholdCashForTaxes,
                     authoritativePensionIncome, supplementalIncomeSources, taxContext,
-                    survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null));
+                    survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null, cashBeforeTaxFunding));
             taxFundingResult = settlement.ordinary();
             basicFunding = settlement.estimated();
         }
@@ -2260,29 +2266,15 @@ public class ProjectionEngine {
                         deathView);
 
 
-        boolean successorOrdinaryPaid = survivorIraPeriod && spousalIra.ordinaryEnabled
-                && (openingPayment != null || taxFundingResult.getIncomeSources().stream().anyMatch(source -> source.successorOrdinary().isPresent()
-                        || source.successorRmd().map(row -> switch (row.treatment()) {
-                            case MODELED_SPOUSAL_DEATH_YEAR_IRA_V1, MODELED_SPOUSAL_DEATH_YEAR_401K_V1,
-                                    MODELED_SPOUSAL_DEATH_YEAR_403B_V1, MODELED_SPOUSAL_DEATH_YEAR_457B_V1 -> true;
-                            default -> false;
-                        }).orElse(false)));
-        MedicarePremiumCalculation medicarePremiumCalculation =
-                authoritativeMedicarePremium == null || successorOrdinaryPaid
-                        ? medicarePremiumCalculator.calculate(
-                                federalTaxCalculation,
-                                projectionFilingStatus,
-                                projectedGovernmentRules,
-                                coveredIndividuals)
-                        : authoritativeMedicarePremium;
+        // Price on the funded federal result, including the actual conversion and tax draw.
+        // Even a stable premium must carry this pass's income and bracket into annual evidence.
+        MedicarePremiumCalculation medicarePremiumCalculation = medicarePremiumCalculator.calculate(
+                federalTaxCalculation, projectionFilingStatus, projectedGovernmentRules, coveredIndividuals);
 
         BigDecimal fundedPremium = authoritativeMedicarePremium == null ? BigDecimal.ZERO
                 : authoritativeMedicarePremium.totalAnnualMedicarePremium();
-        if (medicarePremiumCalculation.totalAnnualMedicarePremium().compareTo(fundedPremium) != 0) {
-            if (medicareRecalculations >= projectedGovernmentRules.getIrmaaRules().getBrackets().size()) {
-                throw new SpousalIraRmdUnavailable(calendarYear, SpousalIraRmdUnavailable.Reason.MEDICARE_FUNDING_NONCONVERGENCE,
-                        "The successor withdrawal and Medicare premium did not settle in the same IRMAA tier.");
-            }
+        if (medicareSettlement.retry(calendarYear, fundedPremium, medicarePremiumCalculation.totalAnnualMedicarePremium(),
+                projectedGovernmentRules.getIrmaaRules(), projectionFilingStatus, survivorIraPeriod)) {
             checkProtectedProjectionCancellation(spousalIra, versionedRoth || rothSuccession != null);
             return calculateProjectionYear(
                     plan,
@@ -2306,7 +2298,7 @@ public class ProjectionEngine {
                     openingPayment,
                     rothSuccession,
                     medicarePremiumCalculation,
-                    medicareRecalculations + 1);
+                    medicareSettlement);
         }
 
         HouseholdCashSettlement cashSettlement;

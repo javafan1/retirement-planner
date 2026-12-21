@@ -293,7 +293,10 @@ public class ArkansasProjectionIntegrationTest {
         var premium = y.getMedicarePremiumCalculation();
         assertTrue(premium.modifiedAdjustedGrossIncome().compareTo(b("109000")) > 0);
         assertTrue(premium.irmaaBracket().getMinimumModifiedAdjustedGrossIncome().compareTo(b("109000")) >= 0);
-        assertTrue(y.getAdjustedGrossIncome().compareTo(premium.modifiedAdjustedGrossIncome()) > 0);
+        money("133977.75", premium.modifiedAdjustedGrossIncome());
+        money("25394.55", y.getTaxFundingWithdrawal());
+        money("3583.20", premium.totalAnnualMedicarePremium());
+        money(y.getAdjustedGrossIncome().toPlainString(), premium.modifiedAdjustedGrossIncome());
         money(premium.totalAnnualMedicarePremium().toPlainString(), y.getHouseholdCashSettlement().medicarePremiums());
         cashBalances(y);
     }

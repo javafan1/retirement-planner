@@ -39,7 +39,8 @@ sealed interface AnnualStateTaxPolicy {
             WithdrawalStrategy withdrawalStrategy, BigDecimal conversion, BigDecimal openingRmd,
             HouseholdSocialSecurityResult socialSecurity, BigDecimal availableHouseholdCash,
             Optional<BigDecimal> pension, List<IncomeSourceAttribution> supplementalSources,
-            TaxHouseholdContext taxContext, UnaryOperator<IncomeSourceAttribution> attributeWithdrawal) {
+            TaxHouseholdContext taxContext, UnaryOperator<IncomeSourceAttribution> attributeWithdrawal,
+            BigDecimal cashBeforeTaxFunding) {
         public Inputs {
             supplementalSources = List.copyOf(supplementalSources);
         }
@@ -72,7 +73,7 @@ sealed interface AnnualStateTaxPolicy {
                 in.withdrawalStrategy(), in.filing(), in.annualRules(), in.conversion(), ZERO,
                 planning.getSocialSecurityColaRate(), planning.getDeathScenarioAssumptions(), in.openingRmd(),
                 in.socialSecurity(), in.availableHouseholdCash(), in.pension(), in.supplementalSources(),
-                in.taxContext(), planning.getStateTaxAssumptions(), in.attributeWithdrawal()), null);
+                in.taxContext(), planning.getStateTaxAssumptions(), in.attributeWithdrawal(), in.cashBeforeTaxFunding()), null);
     }
 
     record Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules)

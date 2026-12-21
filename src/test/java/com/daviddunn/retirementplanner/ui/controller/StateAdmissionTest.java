@@ -253,9 +253,7 @@ class StateAdmissionTest {
         equal(income, estimate.includedPensionAnnuity());
         equal(agi, estimate.estimatedTaxableIncome());
         equal(agi, y.getAdjustedGrossIncome());
-        // Ordinary Medicare retains the MAGI of the initial price before funding the premium.
-        var medicareIncome = pretax && !pensions ? n("33217.91").subtract(retained) : income;
-        equal(medicareIncome, y.getModifiedAdjustedGrossIncome());
+        equal(agi, y.getModifiedAdjustedGrossIncome());
         equal(federal(agi), y.getFederalIncomeTax());
         equal(state(agi), y.getStateIncomeTax());
         equal(funding, y.getTaxFundingWithdrawal());

@@ -160,7 +160,7 @@ public class ArkansasRegularTaxOnlyTest {
         money("20.10", year.getStateIncomeTax());
         money("0", year.getFederalIncomeTax());
         money("21894.90", year.getAdjustedGrossIncome());
-        money("19440", year.getModifiedAdjustedGrossIncome());
+        money("21894.90", year.getModifiedAdjustedGrossIncome());
         assertEquals(1, year.getIncomeSources().stream().filter(s -> s.conditionalBenefit().isPresent()).count());
         cashConserves(year);
     }

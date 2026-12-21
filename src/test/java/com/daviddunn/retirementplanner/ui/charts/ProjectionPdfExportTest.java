@@ -30,17 +30,24 @@ class ProjectionPdfExportTest {
     @BeforeAll static void startFx() throws Exception { ProjectionChartViewTest.startFx(); }
 
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"Contract", "Premium", "Access", "Sources"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Contract", "Premium", "Access", "Sources", "Medicare"})
     void federalIncomeReportsFollowSavedRoles(String example, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
         var controller = pdfTestController(folder, true);
-        var plan = com.daviddunn.retirementplanner.ui.controller.FederalIncomeHistoryTest.example(folder, example);
+        var plan = example.equals("Medicare")
+                ? com.daviddunn.retirementplanner.ui.controller.MedicareSettlementHistoryTest.crossing(folder, "I01")
+                : com.daviddunn.retirementplanner.ui.controller.FederalIncomeHistoryTest.example(folder, example);
         controller.newPlan(plan);
         runIndependentNiit(controller);
         var baseline = controller.getAcceptedProjectionSnapshot();
         controller.saveAs(folder.resolve("original.json"));
         controller.saveCurrentAsBaseline("Before edit");
-        if (example.equals("Sources")) {
+        if (example.equals("Medicare")) {
+            var household = plan.getHousehold();
+            household.removeExpense(household.getExpenses().getFirst());
+            household.addExpense(new com.daviddunn.retirementplanner.domain.financial.Expense(
+                    "Living", new BigDecimal("30000")));
+        } else if (example.equals("Sources")) {
             var request = plan.getRothConversionRequest();
             plan.setRothConversionRequest(new RothConversionRequest(true, 2035, request.getAnnualAmount(), null,
                     request.getStrategy(), request.getFrequency(), null,
@@ -92,6 +99,14 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains("NIIT: Not Modeled"));
                 assertFalse(pdf.contains("Federal calculation mode"));
                 switch (example) {
+                    case "Medicare" -> {
+                        boolean crossing = expected == baseline;
+                        var first = projection.getFirstYear();
+                        assertF1Money(crossing ? "3583.20" : "2434.80", first.getAnnualMedicarePremium());
+                        assertEquals(first.getAdjustedGrossIncome(), first.getModifiedAdjustedGrossIncome());
+                        assertTrue(pdf.contains(crossing ? "387K" : "466K"));
+                        assertFalse(pdf.contains(crossing ? "466K" : "387K"));
+                    }
                     case "Contract" -> {
                         assertFalse(banner.isVisible());
                         assertTrue(pdf.contains("closing recoverable investment"));

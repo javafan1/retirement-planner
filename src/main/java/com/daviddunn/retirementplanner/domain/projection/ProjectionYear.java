@@ -1235,6 +1235,10 @@ public class ProjectionYear {
 
     public String getIrmaaBracketDisplay() {
 
+        if (medicarePremiumCalculation.coveredMedicareParticipants() == 0) {
+            return "Not applicable (no covered participants)";
+        }
+
         return medicarePremiumCalculation
                 .irmaaBracket()
                 .getDisplayRange();
