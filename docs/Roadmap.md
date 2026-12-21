@@ -1,10 +1,12 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G1H-4 certified
+## Current checkpoint · G1I certified
 
-**21 December 2026.** [Medicare settlement and filing-status validation](TAX-CONFIG-B2-G1H-4-MEDICARE-SETTLEMENT-AND-FILING-STATUS-VALIDATION.md) applies the approved same-year funded AGI correction and validates the three deferred statuses. The [capability matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) records 91 verified T01 rows among 104 non-analyzer rows for G1H-4. No additional tax configuration is admitted. The bounded run moved forward because the shared calculation changed. The approved cent check reconciles ordinary annual tax funding. The comparison recovers all three G1H-3 fingerprints and records 21 premium changes, nine additional cent-only cases and eight validations. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-4-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-4-certified`. G1I has not started.
+**21 December 2026.** [Consolidated T01 certification](TAX-CONFIG-B2-G1I-CONSOLIDATED-T01-CERTIFICATION.md) covers deterministic state OFF / NIIT OFF across absent, Basic and Advanced raw fields. The [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) retains 91 verified, six partial, three unsupported, one previously supported but restricted and three new-function rows. Analyzer dependencies remain separate. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1I-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The bounded regression ran 7,444 tests with 7,409 passed, 35 approved skips and zero failures or errors. The certification tag is `aledrix-tax-config-b2-g1i-certified`. G2 requires separate approval. The Federal Foundation Completion Gate stays open through T02.
 
 ## Previous certified checkpoints
+
+**G1H-4 certified · 21 December 2026.** [Medicare settlement and filing-status validation](TAX-CONFIG-B2-G1H-4-MEDICARE-SETTLEMENT-AND-FILING-STATUS-VALIDATION.md) applies the approved same-year funded AGI correction and ordinary tax-funding cent check. The comparison recovers all three G1H-3 fingerprints and records 21 premium changes, nine additional cent-only cases and eight validations. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-4-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-4-certified`.
 
 **G1H-3 certified · 21 December 2026.** [Federal income, funding and reporting](TAX-CONFIG-B2-G1H-3-FEDERAL-INCOME-FUNDING-AND-REPORTING.md) restores T01 contract-only annuity entry and execution across absent, Basic and Advanced raw fields, and supported conditional benefits with younger successor access. Applied schedules, effective ownership and actual Roth sources follow the selected result. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1H-3-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The certification tag is `aledrix-tax-config-b2-g1h-3-certified`.
 
@@ -41,7 +43,7 @@ The 13 proposed permanent NIIT admission transitions, 38 state transitions and f
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1H-3 requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1I requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 
