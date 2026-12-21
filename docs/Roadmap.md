@@ -1,8 +1,12 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G1I certified
+## Current checkpoint · G2A certified
 
-**21 December 2026.** [Consolidated T01 certification](TAX-CONFIG-B2-G1I-CONSOLIDATED-T01-CERTIFICATION.md) covers deterministic state OFF / NIIT OFF across absent, Basic and Advanced raw fields. The [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) retains 91 verified, six partial, three unsupported, one previously supported but restricted and three new-function rows. Analyzer dependencies remain separate. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1I-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The bounded regression ran 7,444 tests with 7,409 passed, 35 approved skips and zero failures or errors. The certification tag is `aledrix-tax-config-b2-g1i-certified`. G2 requires separate approval. The Federal Foundation Completion Gate stays open through T02.
+**21 December 2026.** [Ordinary T02](TAX-CONFIG-B2-G2A-ORDINARY-FEDERAL-NIIT-MODE-INDEPENDENCE.md) restores 103 groups, bringing equivalence across raw modes to 226/366. All 116 focused tests and both permanent and supplemental comparisons passed. [Native Windows acceptance](TAX-CONFIG-B2-G2A-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. The certification tag is `aledrix-tax-config-b2-g2a-certified`. The 52 strict-family and 84 bounded gaps, four authority conflicts and 13 proposed admissions remain open. Consolidated bounded verification is deferred to G2D.
+
+## Certified checkpoint · G1I
+
+**21 December 2026.** [Consolidated T01 certification](TAX-CONFIG-B2-G1I-CONSOLIDATED-T01-CERTIFICATION.md) covers deterministic state OFF / NIIT OFF across absent, Basic and Advanced raw fields. The [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) retains 91 verified, six partial, three unsupported, one previously supported but restricted and three new-function rows. Analyzer dependencies remain separate. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1I-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The bounded regression ran 7,444 tests with 7,409 passed, 35 approved skips and zero failures or errors. The certification tag is `aledrix-tax-config-b2-g1i-certified`. G2A was subsequently authorized. The Federal Foundation Completion Gate stays open through T02.
 
 ## Previous certified checkpoints
 
@@ -16,7 +20,7 @@ G1H-3 certified 90 verified T01 rows among 104 non-analyzer rows. Its X05 and X0
 
 **G1G audit complete · Owner approved the restoration sequence.** The [federal capability audit](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-AUDIT.md) and [matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) cover 104 federal capability and lifecycle rows including all 20 account types, plus four analyzer dependencies. The 468 G1F T01 comparisons did not exercise the optional survivor IRA source. The G1G audit reproduced an Apply refusal despite successful T01 and T02 execution and replay. At audit time, six-family and scheduled rollover cases required raw Basic. Both standalone inherited types retain metadata without a demonstrated opening payout policy.
 
-The [approved sequence](TAX-CONFIG-B2-G1G-PROPOSED-RESTORATION-ROADMAP.md) puts **G1H remaining T01 restoration → G1I consolidated T01 certification → G2 strict and bounded T02 → Federal Foundation Completion Gate** before estimator T03/T04 and detailed T05/T06 expansion. Of 366 historical T02 comparisons, 123 match across all raw modes, 103 require Advanced, 136 refuse and four differ in NIIT coverage. G1H-1 addresses the separate bounded rollover setup mismatch without widening NIIT coverage. The sequence brings applicable FED-COMPAT and NIIT-RESTORE work forward.
+The [approved sequence](TAX-CONFIG-B2-G1G-PROPOSED-RESTORATION-ROADMAP.md) puts **G1H remaining T01 restoration → G1I consolidated T01 certification → G2 strict and bounded T02 → Federal Foundation Completion Gate** before estimator T03/T04 and detailed T05/T06 expansion. At G1I, 123 of 366 historical T02 comparisons matched across all raw modes, 103 required Advanced, 136 refused and four differed in NIIT coverage. G1H-1 addresses the separate bounded rollover setup mismatch without widening NIIT coverage. The sequence brings applicable FED-COMPAT and NIIT-RESTORE work forward.
 
 **G1H-1 certified on 20 December 2026.** The [implementation report](TAX-CONFIG-B2-G1H-1-FEDERAL-AUTHORING-AND-ELIGIBILITY-INTEGRATION.md) and [native Windows checks](TAX-CONFIG-B2-G1H-1-NATIVE-WINDOWS-ACCEPTANCE.md) cover both federal Roth editors, successor sourcing, consent, direct employer rollover setup, fresh independent calculation and standalone inherited IRA guidance. The matrix updates the named G1G controls. The owner confirmed all native Windows acceptance tests passed. Opening beneficiary payout policy stays with INHERITED-IRA.
 
@@ -43,7 +47,7 @@ The 13 proposed permanent NIIT admission transitions, 38 state transitions and f
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G1I requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G2A requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 

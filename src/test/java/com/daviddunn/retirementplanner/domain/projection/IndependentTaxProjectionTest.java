@@ -32,6 +32,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 public class IndependentTaxProjectionTest {
     @ParameterizedTest
+    @ValueSource(strings = {"I02", "I02bas", "I02null"})
+    void ordinaryStrictNiitUsesExplicitPolicy(String route, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, route + "-MI-positiveClean");
+        if (route.endsWith("null")) {
+            plan.copyFinancialCalculationModeFrom(CompatibilityFixtures.planForResults(scratch, "U01-MI-single"));
+        }
+        var before = CompleteProjectionSnapshot.freeze(plan);
+        RothConversionConfiguration.validateTransition(plan, plan.getRothConversionRequest());
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, BasicEstimatedGovernmentRules.captureBundled().rules(),
+                        FrozenNiitRules.captureBundled()));
+        assertTrue(outcome.federalOnly().modelsNiit());
+        var year = outcome.completedYears().getFirst();
+        var receipts = year.getIncomeSources().stream().flatMap(source -> source.niit().stream()).toList();
+        assertEquals(1, receipts.size());
+        assertNull(receipts.getFirst().boundedExclusions());
+        money("218.88", receipts.getFirst().tax());
+        money("14109.60", year.getAnnualMedicarePremium());
+        money("294240", year.getRothConversion());
+        assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+
+        plan.getAccountPortfolio().addAccount(new BrokerageAccount("Unknown basis", AccountOwnership.PRIMARY, amount("10000")));
+        assertThrows(NiitUnsupportedInputException.class, () -> IndependentTaxProjection.execute(plan, FEDERAL_NIIT));
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I01", "I01null", "I01adv"})
     void originalRothRequiresFollowingJanuaryForQualifiedSurvivorSpending(String route, @TempDir Path scratch)
             throws Exception {

@@ -2,7 +2,7 @@
 
 **G1G audit complete · Owner approved the restoration sequence on 20 December 2026.** [Audit](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-AUDIT.md) · [Matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv)
 
-**21 December 2026 · G1I certified.** G1H-1 through G1H-4 are certified. The [consolidated T01 review](TAX-CONFIG-B2-G1I-CONSOLIDATED-T01-CERTIFICATION.md) reconciles 91 verified rows and 13 limits. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1I-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The approved sequence below is preserved. G2 requires separate authorization.
+**21 December 2026 · G1I certified.** G1H-1 through G1H-4 are certified. The [consolidated T01 review](TAX-CONFIG-B2-G1I-CONSOLIDATED-T01-CERTIFICATION.md) reconciles 91 verified rows and 13 limits. The owner confirmed that all [native Windows checks](TAX-CONFIG-B2-G1I-NATIVE-WINDOWS-ACCEPTANCE.md) passed. The approved sequence below is preserved. G2A was subsequently authorized.
 
 Preserve the existing architecture, projection authorities and all six independent tax configurations. Complete all previously supported federal functionality under T01 and T02 before broader state integration. Restore both state methods and the Social Security and Monte Carlo analyzers before PRE-BASIS. Preserve current investment growth behavior until the investment taxation phases.
 
@@ -31,6 +31,8 @@ This sequence brings applicable FED-COMPAT and NIIT-RESTORE work forward. It doe
 * Use focused JUnit for each authorized increment. Consolidate the approved bounded regression and native evidence at certification, recording selectors, fingerprints, skips, failures and inherited exceptions. Account for both excluded StateTaxPerformanceAuditTest failures and the eight approved IRMAA validation transitions. Never regenerate a financial expectation to clear a gate.
 
 ## 3. G2 — T02 strict and bounded restoration
+
+**21 December 2026 · [G2A certified](TAX-CONFIG-B2-G2A-ORDINARY-FEDERAL-NIIT-MODE-INDEPENDENCE.md).** All 103 ordinary groups now match alongside the prior 123 (226/366). All 116 focused tests and both permanent and supplemental comparisons passed. [Native acceptance](TAX-CONFIG-B2-G2A-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. G2B and G2C remain separate decisions. G2D retains consolidated bounded verification and the federal gate stays open.
 
 **G2a · Medium.** Extend proven ordinary pricing to the 103 Advanced-dependent comparisons. Use explicit ON through every bracket trial, Medicare pass and tax-funding iteration. Retain the 123 matching cases, strict refusals, actual zero receipts, and confirmed positive examples. Carry H1/H3 editor changes through the ON qualification path. No synthetic mode, extra product, altered preference or retry after failed pricing.
 

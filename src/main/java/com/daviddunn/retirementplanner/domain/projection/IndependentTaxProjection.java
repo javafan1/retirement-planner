@@ -67,7 +67,7 @@ public final class IndependentTaxProjection {
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
                 modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
-        requireCapability(plan, options);
+        requireCapability(plan, options, engine);
         return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
 
@@ -83,12 +83,12 @@ public final class IndependentTaxProjection {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
-        requireCapability(plan, options);
+        requireCapability(plan, options, engine);
         var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
         return new Result(options, residence, outcome);
     }
 
-    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
+    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
         // Explicit OFF/OFF uses the federal worker's full retirement decision and source checks.
         // A second inventory allowlist here used to send supported combinations back to raw Basic.
         if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
@@ -114,7 +114,17 @@ public final class IndependentTaxProjection {
         // The federal worker validates the actual election, chronology and source authority.
         if (options.stateMode() == StateIncomeTaxMode.OFF && plan.getIndependentTaxPolicy() != null
                 && options.equals(plan.getIndependentTaxPolicy().options())
-                && FederalRetirementIntegration.ordinaryIraSources(plan)) return;
+                && options.niitMode() == NiitCalculationMode.ON) {
+            if (FederalRetirementIntegration.ordinaryIraSources(plan)) return;
+            // V4 ordinary pricing binds NIIT explicitly. Keep specialist products and
+            // exposed succession on their existing authorities, even for zero balances.
+            if (!ProjectionEngine.hasSepSimpleIra(plan)
+                    && accounts.stream().noneMatch(a -> a.getType().requiresExpandedEmployerFederalProfile())
+                    && engine.federalOnlyRetirementDecision(plan).status()
+                            == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
+                return;
+            }
+        }
 
         if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             throw new UnsupportedOperationException("Independent execution requires the existing explicit Advanced retirement profile.");

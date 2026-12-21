@@ -116,7 +116,7 @@ public record FederalRetirementCapability(
         requireSources(plan, profile, decision);
         if (policy != null && IndependentTaxProjection.forwardScope(plan).isEmpty()) {
             // V4 has a narrower product envelope than the V10 forward worker.
-            IndependentTaxProjection.requireCapability(plan, policy.options());
+            IndependentTaxProjection.requireCapability(plan, policy.options(), engine);
         }
         if (profile == Profile.BOUNDED_NIIT) {
             NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);

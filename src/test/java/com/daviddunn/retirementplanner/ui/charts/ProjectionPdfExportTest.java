@@ -871,12 +871,19 @@ class ProjectionPdfExportTest {
         });
     }
 
-    @org.junit.jupiter.api.Test
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"ADVANCED", "BASIC", "absent"})
     void independentNiitSurvivesProductionHistoryAndBothPdfActions(
-            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+            String mode, @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
         var controller = pdfTestController(folder, true);
         var plan = com.daviddunn.retirementplanner.domain.projection.NonqualifiedAnnuityFinancialTest.fixture(true);
-        plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
+        if (mode.equals("absent")) {
+            plan.copyFinancialCalculationModeFrom(
+                    com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, "U01-MI-single"));
+            assertNull(plan.getFinancialCalculationMode());
+        } else {
+            plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.valueOf(mode));
+        }
         var policy = new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
                 new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
                         com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF,
@@ -957,6 +964,7 @@ class ProjectionPdfExportTest {
         runIndependentNiit(controller);
         var recalculated = controller.getAcceptedProjectionSnapshot();
         assertFederalNiitPositive(recalculated);
+        assertEquals(plan.getFinancialCalculationMode(), recalculated.restoreInputs().getFinancialCalculationMode());
         assertEquals(positive.inputsDocument(), recalculated.inputsDocument());
         assertEquals(positive.annual(), recalculated.annual());
     }
