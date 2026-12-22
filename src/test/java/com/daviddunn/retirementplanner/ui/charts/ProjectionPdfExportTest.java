@@ -153,6 +153,9 @@ class ProjectionPdfExportTest {
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(strings = {
             "I01null-MI-single", "I02bas-MI-single", "I05null-MI-single", "I06bas-MI-single",
+            "I02null-MI-product-SEP_IRA-PRIMARY", "I02-MI-productGrow-ROTH_403B-PRIMARY",
+            "I02null-MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
+            "I02bas-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
             "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
             "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01null-MI-product-ROTH_403B-SPOUSE", "I01adv-MI-productGrow-ROTH_GOVERNMENTAL_457B-PRIMARY",
@@ -193,6 +196,10 @@ class ProjectionPdfExportTest {
         controller.newPlan();
         controller.open(file);
         awaitProjectionRestoration(controller);
+        if (id.startsWith("I02") && id.contains("LateReserveComboOwner")) {
+            assertTamperedIndependentInputsRefused(accepted);
+            assertReplayWithoutInstalledRules(file, false);
+        }
         ProjectionChartViewTest.fx(() -> {
             var results = new ResultsSummaryView(controller);
             results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
@@ -203,7 +210,7 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(accepted.id().toString()));
                 assertTrue(pdf.contains(id.startsWith("I02") || id.startsWith("I06") ? "NIIT: CALCULATED" : "NIIT: Not Modeled"));
             }
-            if (id.startsWith("I01")) {
+            if (id.startsWith("I01") || id.startsWith("I02")) {
                 assertTrue(pdf.contains("State income tax: OFF"));
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
@@ -1979,6 +1986,7 @@ class ProjectionPdfExportTest {
         try (var isolated = new java.net.URLClassLoader(urls, ClassLoader.getPlatformClassLoader()) {
             @Override public java.net.URL getResource(String name) {
                 return name.equals("rules/niit-2013-v1.json") || name.equals("rules/government-rules-2026.json")
+                        || name.equals("rules/rmd-single-life-v1.txt")
                         ? null : super.getResource(name);
             }
         }) {
@@ -2027,6 +2035,14 @@ class ProjectionPdfExportTest {
                 var year = snapshot.restoreProjection().getYearAt(1);
                 assertF1Money("24655.58", year.getEndingRetainedNonQualifiedAssets());
                 assertTrue(year.getIncomeSources().stream().noneMatch(source -> source.niit().isPresent()));
+            } else if (snapshot.version() == 10) {
+                assertNull(FrozenReplayProbe.class.getResource("/rules/rmd-single-life-v1.txt"));
+                assertTrue(snapshot.provenance().contains("/STRICT_SUCCESSOR/"));
+                var next = snapshot.restoreProjection().getYearAt(4);
+                assertF1Money("34870.85", next.beneficiary401kRmds().getFirst().requiredAmount());
+                assertF1Money("404501.83", next.spousal401kRollovers().getFirst().eligibleTransferredBalance());
+                assertF1Money("44856.59", next.getRequiredMinimumDistribution());
+                assertF1Money("0", next.getIncomeSources().stream().flatMap(s -> s.niit().stream()).findFirst().orElseThrow().tax());
             } else {
                 assertFederalNiitPositive(snapshot);
             }

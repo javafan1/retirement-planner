@@ -92,7 +92,7 @@ final class MedicareComparison {
         assertEquals(financial.size() + validations.size(), previous.size());
         for (String stream : List.of("compatibility", "capability", "policy")) {
             var before = new StringBuilder();
-            for (String line : Files.readAllLines(Path.of("target", "tax-" + stream + ".jsonl"))) {
+            for (String line : Files.readAllLines(ApprovedAdmissions.g2a(stream))) {
                 var row = JSON.readTree(line);
                 String id = row.required("id").asText();
                 var old = previous.get(id);

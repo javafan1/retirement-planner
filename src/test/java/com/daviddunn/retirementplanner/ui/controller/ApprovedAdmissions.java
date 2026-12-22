@@ -19,6 +19,17 @@ final class ApprovedAdmissions {
     static final Map<String, Transition> FEDERAL = read(true);
     static final String ACCESS = "I02-MI-couplePrimaryDiesYoung";
     static final Map<String, Transition> FORWARD = readForward();
+    private static final String SEP = "I02-MI-product-SEP_IRA-PRIMARY";
+    private static final Transition G2B = new Transition("G2B",
+            "8f7b0cff39e5f7c9c35e6653fad3157bdeb4a897ac685b1714d7357374ae1123",
+            "SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.",
+            "IllegalArgumentException", "controlled execution/publication", "TEMPORARY_RESTORATION_BLOCKER",
+            "independent", "V4", "16", Map.of(
+                    "inputDigest", "61b220a2bba8f9b519e7333206ae05d520cdeccf6be68bdde60d25d10b3254ca",
+                    "stamp", "INDEPENDENT_STATE_OFF_NIIT_ON_V1/FEDERAL-ONLY-STATE-LOCAL-OFF-V1/NO_FEDERAL_SUCCESSION_REQUIRED",
+                    "evidence", "61d1a567ac0574b6ccebce5f662892ac7e973b0a439009fe67f4827c0d10013b",
+                    "ledgerDigest", "fbafa0a141b2c7a55ab7a440de1bdd958347ef98782fd9ea79aa8cc34f7e1a47",
+                    "replay", "c2285d3f838978313cae56436b81ca13a41fbbde47a44db0b086c7a17f449bb5"));
 
     private static Map<String, Transition> readForward() {
         var result = new LinkedHashMap<String, Transition>();
@@ -92,7 +103,7 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id)));
+        var change = SEP.equals(id) ? G2B : FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id)));
         if (change == null) return false;
         assertEquals(row.get("Scenario ID"), id);
         assertEquals(row.get("Frozen probe SHA256"), change.fingerprint(), id);
@@ -133,9 +144,23 @@ final class ApprovedAdmissions {
 
     private static String reverse(String stream, Map<String, Transition> changes) throws IOException {
         FORWARD.forEach((id, value) -> assertNull(changes.put(id, value)));
+        return digest(reverse(stream, changes, MedicareComparison.reconstructed(stream)));
+    }
+
+    static Path g2a(String stream) {
+        return Path.of("target", "g2a-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructG2a(String stream) throws IOException {
+        var prior = reverse(stream, Map.of(SEP, G2B), Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(g2a(stream), prior);
+        return digest(prior);
+    }
+
+    private static String reverse(String stream, Map<String, Transition> changes, Path input) throws IOException {
         var seen = new HashSet<String>();
         var original = new StringBuilder();
-        for (String line : Files.readAllLines(MedicareComparison.reconstructed(stream))) {
+        for (String line : Files.readAllLines(input)) {
             var row = (ObjectNode) JSON.readTree(line);
             String id = row.required("id").asText();
             var old = changes.get(id);
@@ -157,7 +182,11 @@ final class ApprovedAdmissions {
                         .putNull("authority").putNull("annualSchema");
                 case "capability" -> {
                     row.remove("observedNiit");
-                    if (!REGISTER.containsKey(id)) {
+                    if (SEP.equals(id)) {
+                        var federal = (ObjectNode) row.required("federal");
+                        assertEquals("SEP_SIMPLE", federal.required("profile").asText());
+                        federal.put("profile", "ORDINARY");
+                    } else if (!REGISTER.containsKey(id)) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
                         String reason = switch (old.group()) {
@@ -183,7 +212,8 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
+                    row.put("comparison", SEP.equals(id) ? "POST_SELECTION_REFUSAL"
+                            : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
                             : REGISTER.containsKey(id) ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");
@@ -193,6 +223,6 @@ final class ApprovedAdmissions {
             original.append(JSON.writeValueAsString(row)).append('\n');
         }
         assertEquals(changes.keySet(), seen);
-        return digest(original.toString());
+        return original.toString();
     }
 }

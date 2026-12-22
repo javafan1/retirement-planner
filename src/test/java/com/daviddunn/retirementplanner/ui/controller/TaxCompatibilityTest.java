@@ -100,7 +100,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1578, "EXPECTED_REFUSAL", 1473), totals);
+            assertEquals(Map.of("CALCULATED", 1579, "EXPECTED_REFUSAL", 1472), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -119,6 +119,13 @@ class TaxCompatibilityTest {
             }
             capabilities.verify();
         }
+        // Reverse only the approved strict SEP admission before applying the earlier reversal chain.
+        assertEquals("02e3b9abd30f711a80e2cfd16373809d8350450f470bce2df52b0ce082c94a25",
+                ApprovedAdmissions.reconstructG2a("compatibility"));
+        assertEquals("6e917b711e87b4d3288cdccd3c16d2734271cda260b3fe8c759e0af5700614d0",
+                ApprovedAdmissions.reconstructG2a("policy"));
+        assertEquals("467803ca01c1fba59de10659af6398fa828b4e14352de5995c7bd25ad95435de",
+                ApprovedAdmissions.reconstructG2a("capability"));
         medicare.reconstruct();
         // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
         assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
@@ -152,11 +159,11 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        assertEquals("02e3b9abd30f711a80e2cfd16373809d8350450f470bce2df52b0ce082c94a25",
+        assertEquals("df6637eefad122a636c4b5507045b9bb50ccda3f638cc6676c1cc5bc5da9fa46",
                 digest(Files.readString(output)));
-        assertEquals("6e917b711e87b4d3288cdccd3c16d2734271cda260b3fe8c759e0af5700614d0",
+        assertEquals("fc89052edf99047b78d78a7daa1ce41299ebc9d2f9f1cfd59a7bf74e9fcebcc1",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("467803ca01c1fba59de10659af6398fa828b4e14352de5995c7bd25ad95435de",
+        assertEquals("5c41edaf2d148f64b02e405f623123c88166eece0fb445df43d0d73d29c47232",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 

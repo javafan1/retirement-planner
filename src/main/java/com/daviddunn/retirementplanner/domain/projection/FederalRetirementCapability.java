@@ -9,6 +9,7 @@ import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.rules.GovernmentRules;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
@@ -68,14 +69,18 @@ public record FederalRetirementCapability(
 
     private static Profile select(RetirementPlan plan, ProjectionEngine engine,
             Supplier<FederalRetirementDecision> retirement) {
-        if (plan.getIndependentTaxPolicy() != null) {
-            return IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED
-                    ? Profile.BOUNDED_NIIT : Profile.ORDINARY;
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy != null) {
+            if (policy.options().stateMode() != StateIncomeTaxMode.OFF
+                    || policy.options().niitMode() != NiitCalculationMode.ON) return Profile.ORDINARY;
+            if (IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED) {
+                return Profile.BOUNDED_NIIT;
+            }
+            if (!IndependentTaxProjection.hasSpecialistProducts(plan)) return Profile.ORDINARY;
+        } else {
+            if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) return Profile.ORDINARY;
+            if (engine.requiresBoundedFederalNiit(plan)) return Profile.BOUNDED_NIIT;
         }
-        if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
-            return Profile.ORDINARY;
-        }
-        if (engine.requiresBoundedFederalNiit(plan)) return Profile.BOUNDED_NIIT;
         if (engine.requiresFrozenAdvancedRothEmployer(plan)) return Profile.DESIGNATED_ROTH;
         if (ProjectionEngine.hasSepSimpleIra(plan)) return Profile.SEP_SIMPLE;
         if (plan.getAccountPortfolio().getAccounts().stream()

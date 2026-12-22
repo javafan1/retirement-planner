@@ -1,6 +1,10 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G2A certified
+## Current checkpoint · G2B certified
+
+**21 December 2026.** The owner approved [strict specialist federal NIIT restoration](TAX-CONFIG-B2-G2B-STRICT-SPECIALIST-FEDERAL-NIIT-RESTORATION.md) and the `I02-MI-product-SEP_IRA-PRIMARY` transition on condition that all previous successes remain supported. All 52 historical groups match alongside the prior 226, bringing T02 to **278/366**. The single permanent transition is included in the 52. [Native Windows acceptance](TAX-CONFIG-B2-G2B-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. All 203 focused tests and both permanent and supplemental comparisons passed. Every previously successful scenario in the inventories remained supported. Certification tag `aledrix-tax-config-b2-g2b-certified`. The 84 bounded gaps, four conflicts and Federal Foundation Completion Gate stay open. G2D retains consolidated bounded verification.
+
+## Certified checkpoint · G2A
 
 **21 December 2026.** [Ordinary T02](TAX-CONFIG-B2-G2A-ORDINARY-FEDERAL-NIIT-MODE-INDEPENDENCE.md) restores 103 groups, bringing equivalence across raw modes to 226/366. All 116 focused tests and both permanent and supplemental comparisons passed. [Native Windows acceptance](TAX-CONFIG-B2-G2A-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. The certification tag is `aledrix-tax-config-b2-g2a-certified`. The 52 strict-family and 84 bounded gaps, four authority conflicts and 13 proposed admissions remain open. Consolidated bounded verification is deferred to G2D.
 
@@ -26,7 +30,7 @@ The [approved sequence](TAX-CONFIG-B2-G1G-PROPOSED-RESTORATION-ROADMAP.md) puts 
 
 Preserve the existing architecture, projection authorities and all six independent tax configurations. Complete all previously supported federal functionality under T01 and T02 before broader state integration. Restore both state methods and the Social Security and Monte Carlo analyzers before PRE-BASIS. Preserve current investment growth behavior until the investment taxation phases.
 
-The 13 proposed permanent NIIT admission transitions, 38 state transitions and four separate NIIT coverage conflicts still require owner approval.
+After the approved G2B SEP transition, the remaining 12 bounded NIIT proposals, 38 state transitions and four separate NIIT coverage conflicts still require owner approval.
 
 ### Certified history and existing dependencies
 
@@ -47,7 +51,7 @@ The 13 proposed permanent NIIT admission transitions, 38 state transitions and f
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G2A requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G2B requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 

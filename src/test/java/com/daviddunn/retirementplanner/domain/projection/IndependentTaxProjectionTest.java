@@ -213,6 +213,29 @@ public class IndependentTaxProjectionTest {
             new TaxCalculationOptions(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
 
     @ParameterizedTest
+    @EnumSource(value = AccountType.class, names = {"ROTH_401K", "ROTH_403B", "ROTH_GOVERNMENTAL_457B"})
+    void strictDesignatedRolloverKeepsOriginalAuthority(AccountType type, @TempDir Path scratch) throws Exception {
+        for (boolean primaryDies : List.of(true, false)) {
+            var plan = FederalOnlyExecutionTest.designatedRothSuccessor(type, primaryDies, !primaryDies, 1960, primaryDies);
+            var raw = CompatibilityFixtures.planForResults(scratch, primaryDies ? "U01-MI-single" : "I02bas-MI-single");
+            plan.copyFinancialCalculationModeFrom(raw);
+            plan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1, FEDERAL_NIIT));
+            assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
+            var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                    BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
+            assertEquals(IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, frozen.scope());
+            var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+            FederalOnlyExecutionTest.assertDesignatedRothSuccessorOracle(completed.projection(), primaryDies);
+            var transfer = completed.rothSuccession().transfers().getFirst();
+            assertEquals(type, transfer.source().type());
+            assertEquals(primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE, transfer.source().owner());
+            assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, transfer.destination().owner());
+            assertEquals(LocalDate.of(2041, 1, 1), transfer.effectiveDate());
+            money(primaryDies ? "350000" : "367500", transfer.amount());
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"couplePrimaryDiesYoung", "coupleSpouseDiesRmdPost",
             "couplePrimaryDiesRmdBen", "coupleSpouseDiesRmdBen",
             "successSpouseDiesRmdPostReserveBen-SEP_IRA-SPOUSE",
@@ -268,19 +291,58 @@ public class IndependentTaxProjectionTest {
             assertEquals(original, CompleteProjectionSnapshot.freeze(plan));
             if (reference == null) reference = annual;
             else assertEquals(reference, annual);
-            assertEquals(AccountType.valueOf(product), annual.accounts().getFirst().type());
-            for (var year : annual.years().subList(2, 4)) {
-                var debits = year.sources().stream().filter(s -> s.account() != null).toList();
-                assertEquals(List.of("CASH_FLOW", "TAX_FUNDING"), debits.stream().map(s -> s.purpose().name()).toList());
-                assertEquals(0, new BigDecimal("30000").compareTo(debits.getFirst().gross()));
-                assertEquals(new BigDecimal("1613.6357854412800000"), debits.getLast().gross());
-                for (var debit : debits) {
-                    assertEquals(0, debit.account().account());
-                    assertEquals(AccountOwnership.SPOUSE, debit.owner());
-                    assertNotNull(debit.successorOrdinaryTreatment());
-                }
+            assertSuccessorDebits(product, annual);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"SEP_IRA", "SIMPLE_IRA", "ROLLOVER_IRA", "TRADITIONAL_401K",
+            "TRADITIONAL_403B", "TRADITIONAL_GOVERNMENTAL_457B"})
+    void strictSuccessorUsesFrozenAccessForSpendingAndTax(String product, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch,
+                "I02bas-MI-successPrimaryDiesYoungReserveOwner-" + product + "-PRIMARY");
+        plan.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(new BigDecimal("60000"));
+        var original = CompleteProjectionSnapshot.freeze(plan);
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(original,
+                BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
+        assertEquals(IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, frozen.scope());
+        var outcome = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+        assertSuccessorDebits(product, RetainedProjectionSnapshot.captureFederalOnly(outcome));
+        for (var year : outcome.completedYears()) {
+            var niit = year.getIncomeSources().stream().flatMap(source -> source.niit().stream()).toList();
+            assertEquals(1, niit.size());
+            assertNull(niit.getFirst().boundedExclusions());
+            assertEquals(0, niit.getFirst().tax().signum());
+        }
+        assertEquals(original, CompleteProjectionSnapshot.freeze(plan));
+    }
+
+    private static void assertSuccessorDebits(String product, RetainedProjectionSnapshot annual) {
+        assertEquals(AccountType.valueOf(product), annual.accounts().getFirst().type());
+        for (var year : annual.years().subList(2, 4)) {
+            var debits = year.sources().stream().filter(s -> s.account() != null).toList();
+            assertEquals(List.of("CASH_FLOW", "TAX_FUNDING"), debits.stream().map(s -> s.purpose().name()).toList());
+            assertEquals(0, new BigDecimal("30000").compareTo(debits.getFirst().gross()));
+            assertEquals(new BigDecimal("1613.6357854412800000"), debits.getLast().gross());
+            for (var debit : debits) {
+                assertEquals(0, debit.account().account());
+                assertEquals(AccountOwnership.SPOUSE, debit.owner());
+                assertNotNull(debit.successorOrdinaryTreatment());
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I02", "I02bas", "I02null"})
+    void strictSpecialistRejectsUnqualifiedPension(String route, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, route + "-MI-singlePension");
+        plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.SEP_IRA, "SEP",
+                AccountOwnership.PRIMARY, new BigDecimal("10000")));
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
+        assertNull(frozen.scope());
+        var refusal = assertThrows(NiitUnsupportedInputException.class, frozen::execute);
+        assertTrue(refusal.getMessage().contains("Generic pension"));
     }
 
     @ParameterizedTest

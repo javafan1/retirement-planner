@@ -193,12 +193,14 @@ class T01FederalDispatchTest {
             case ROLLOVER_IRA -> ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY;
             default -> mixed ? ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY : ProjectionEngine.FEDERAL_ONLY_POLICY;
         };
-        assertEquals("INDEPENDENT_STATE_OFF_NIIT_OFF_V1/" + policy + "/FEDERAL_COMPOSITION_SUPPORTED", snapshot.provenance());
+        var prefix = snapshot.independentFederalNiit() ? "INDEPENDENT_STATE_OFF_NIIT_ON_V2/STRICT_SUCCESSOR/"
+                : "INDEPENDENT_STATE_OFF_NIIT_OFF_V1/";
+        assertEquals(prefix + policy + "/FEDERAL_COMPOSITION_SUPPORTED", snapshot.provenance());
         CompatibilityLedger.verifySuccession(snapshot);
         assertTrue(snapshot.usesFrozenFederalOwnershipForReporting());
         var inputs = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
         var plan = inputs.plan();
-        var capability = FederalRetirementCapability.inspect(plan, inputs.governmentRules().rules(), false);
+        var capability = FederalRetirementCapability.inspect(plan, inputs.governmentRules().rules(), snapshot.independentFederalNiit());
         assertNull(capability.restriction());
         var decision = capability.retirement();
         var assumptions = plan.getPlanningAssumptions();
@@ -674,14 +676,59 @@ class T01FederalDispatchTest {
         }
     }
 
-    @Test
-    void strictNiitSepStillRequiresSeparateAdmission() throws Exception {
-        var id = "I02-MI-product-SEP_IRA-PRIMARY";
+    @ParameterizedTest
+    @ValueSource(strings = {"I02null-MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
+            "I02-MI-successPrimaryDiesRmdPostReserveOwner-ROLLOVER_IRA-PRIMARY",
+            "I02bas-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
+            "I02-MI-successPrimaryDiesRmdLateReserveComboBen-TRADITIONAL_403B-PRIMARY",
+            "I02null-MI-successSpouseDiesRmdLateReserveComboOwner-TRADITIONAL_GOVERNMENTAL_457B-SPOUSE"})
+    void strictSuccessorRetainsPayersMinimaAndHistory(String id) throws Exception {
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
-            var result = session.observe(id, new CompatibilityFixtures(directory).create(id));
-            assertEquals("EXPECTED_REFUSAL", result.get("outcome"));
-            assertTrue(result.get("msg").toString().startsWith("SEP, SIMPLE and the expanded employer accounts"));
-            assertNull(session.controller.getAcceptedProjectionSnapshot());
+            var scenario = new CompatibilityFixtures(directory).create(id);
+            var result = session.observe(id, scenario);
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            assertEquals(10, snapshot.version());
+            assertTrue(snapshot.independentFederalNiit());
+            var inputs = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
+            assertEquals(IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, inputs.scope());
+            assertNotNull(inputs.beneficiaryRules());
+            assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                    inputs.planDocument(), inputs.governmentRules(), inputs.niitRules(), null, inputs.scope(), null));
+            assertSuccession(snapshot);
+            StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I02", "I02bas", "I02null"})
+    void strictNiitSepMatchesTheApprovedFederalOracle(String route) throws Exception {
+        var id = route + "-MI-product-SEP_IRA-PRIMARY";
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var fixtures = new CompatibilityFixtures(directory);
+            var scenario = fixtures.create(id);
+            if (route.endsWith("null")) {
+                scenario.plan().copyFinancialCalculationModeFrom(fixtures.create("U01-MI-single").plan());
+            }
+            var result = session.observe(id, scenario);
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            assertEquals(4, result.get("authority"));
+            assertEquals(16, result.get("schema"));
+            assertEquals("fbafa0a141b2c7a55ab7a440de1bdd958347ef98782fd9ea79aa8cc34f7e1a47", result.get("ledgerDigest"));
+            assertEquals("c2285d3f838978313cae56436b81ca13a41fbbde47a44db0b086c7a17f449bb5", result.get("replay"));
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            assertEquals(scenario.plan().getFinancialCalculationMode(), snapshot.restoreInputs().getFinancialCalculationMode());
+            for (var year : snapshot.restoreProjection().getYears()) {
+                assertTrue(year.stateLocalTaxesDisabled());
+                var receipts = year.getIncomeSources().stream().flatMap(source -> source.niit().stream()).toList();
+                assertEquals(1, receipts.size());
+                assertNull(receipts.getFirst().boundedExclusions());
+                assertEquals(0, receipts.getFirst().tax().signum());
+                assertEquals(0, new BigDecimal("1945.654461794961326080").compareTo(year.getFederalIncomeTax()));
+                assertEquals(0, new BigDecimal("1945.6538482913443840").compareTo(year.getTaxFundingWithdrawal()));
+                assertEquals(0, new BigDecimal("2434.80").compareTo(year.getAnnualMedicarePremium()));
+            }
+            if (route.equals("I02")) StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
         }
     }
 

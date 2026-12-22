@@ -26,6 +26,14 @@ public final class IndependentTaxProjection {
     /** Only these fresh federal requests need evidence beyond the strict V4 contract. */
     public enum FederalScope { STRICT_SUCCESSOR, BOUNDED }
 
+    static boolean hasSpecialistProducts(RetirementPlan plan) {
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> {
+            var type = account.getType();
+            return type.isSepOrSimpleIra() || type == AccountType.ROLLOVER_IRA
+                    || type.isPretaxEmployerPlan() || type.isRothEmployerPlan();
+        });
+    }
+
     public static java.util.Optional<FederalScope> forwardScope(RetirementPlan plan) {
         var policy = plan.getIndependentTaxPolicy();
         if (policy == null || policy.options().stateMode() != StateIncomeTaxMode.OFF
@@ -42,8 +50,11 @@ public final class IndependentTaxProjection {
                                         && account.getType() != AccountType.TRADITIONAL_IRA))) {
             return java.util.Optional.of(FederalScope.BOUNDED);
         }
-        if (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
-                && FederalRetirementIntegration.supportsStrictIraSuccession(plan)) {
+        // Specialist succession freezes Single Life even for Owner elections. A post-RBD
+        // employer rollover can require a beneficiary minimum before the transfer.
+        if ((hasSpecialistProducts(plan) && FederalRetirementDecision.exposedDeath(plan).isPresent())
+                || (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
+                    && FederalRetirementIntegration.supportsStrictIraSuccession(plan))) {
             return java.util.Optional.of(FederalScope.STRICT_SUCCESSOR);
         }
         return java.util.Optional.empty();
@@ -68,6 +79,7 @@ public final class IndependentTaxProjection {
                 modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
         requireCapability(plan, options, engine);
+        if (federalOnly && modeled) return engine.projectIndependentStrict(plan, null);
         return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
 
@@ -84,7 +96,11 @@ public final class IndependentTaxProjection {
         }
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
         requireCapability(plan, options, engine);
-        var outcome = federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
+        // Options-only callers have no independent plan authority for a specialist profile.
+        var policy = plan.getIndependentTaxPolicy();
+        var outcome = !federalOnly ? engine.projectLiveNormalWithoutSpousalTreatment(plan)
+                : policy != null && options.equals(policy.options()) ? engine.projectIndependentStrict(plan, null)
+                : engine.projectFederalOnly(plan);
         return new Result(options, residence, outcome);
     }
 
@@ -116,12 +132,10 @@ public final class IndependentTaxProjection {
                 && options.equals(plan.getIndependentTaxPolicy().options())
                 && options.niitMode() == NiitCalculationMode.ON) {
             if (FederalRetirementIntegration.ordinaryIraSources(plan)) return;
-            // V4 ordinary pricing binds NIIT explicitly. Keep specialist products and
-            // exposed succession on their existing authorities, even for zero balances.
-            if (!ProjectionEngine.hasSepSimpleIra(plan)
-                    && accounts.stream().noneMatch(a -> a.getType().requiresExpandedEmployerFederalProfile())
-                    && engine.federalOnlyRetirementDecision(plan).status()
-                            == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
+            // V4 binds explicit pricing. The selected worker still checks the product
+            // inventory and source evidence. Specialist succession requires V10.
+            if (engine.federalOnlyRetirementDecision(plan).status()
+                    == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
                 return;
             }
         }

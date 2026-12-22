@@ -28,16 +28,9 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
             return refused(opening, Status.FEDERAL_COMPOSITION_UNSUPPORTED, unsupported.reason(),
                     "An inherited opening account requires separate federal distribution treatment.");
         }
-        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
-                Optional.empty());
         int end = SpousalIraRmdPolicy.finalRequestYear(plan);
         var inventory = plan.getAccountPortfolio().getAccounts();
-        var exposedDeath = plan.getHousehold().hasSpouse() ? inventory.stream()
-                .filter(account -> account.getType().requiresIndividualOwnership()
-                        && SpousalInheritanceAdmission.hasFinancialExposure(account))
-                .map(account -> deaths.deathDate(account.getOwnership()))
-                .flatMap(Optional::stream).filter(date -> date.getYear() <= end)
-                .mapToInt(date -> date.getYear()).min() : OptionalInt.empty();
+        var exposedDeath = exposedDeath(plan);
         if (exposedDeath.isEmpty()) {
             return new FederalRetirementDecision(Status.NO_FEDERAL_SUCCESSION_REQUIRED, opening, null, false, null, "");
         }
@@ -80,6 +73,19 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
         }
         return new FederalRetirementDecision(Status.FEDERAL_COMPOSITION_SUPPORTED, year, selection.treatment(),
                 deathYear, null, "");
+    }
+
+    static OptionalInt exposedDeath(RetirementPlan plan) {
+        if (!plan.getHousehold().hasSpouse()) return OptionalInt.empty();
+        var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
+        int end = SpousalIraRmdPolicy.finalRequestYear(plan);
+        return plan.getAccountPortfolio().getAccounts().stream()
+                .filter(account -> account.getType().requiresIndividualOwnership()
+                        && SpousalInheritanceAdmission.hasFinancialExposure(account))
+                .map(account -> deaths.deathDate(account.getOwnership()))
+                .flatMap(Optional::stream).filter(date -> date.getYear() <= end)
+                .mapToInt(date -> date.getYear()).min();
     }
 
     private static FederalRetirementDecision refused(int year, Status status, Reason reason, String detail) {

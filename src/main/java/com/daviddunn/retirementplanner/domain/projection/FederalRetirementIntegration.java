@@ -122,7 +122,7 @@ public final class FederalRetirementIntegration {
         if (decision.status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
             decision.requireSupported();
         }
-        com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+        NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
         if (!supportsTaxSources(plan)) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
                     "Advanced designated Roth employer execution requires conversions and conditional benefits to be off.");
@@ -154,7 +154,7 @@ public final class FederalRetirementIntegration {
 
     static void requireFrozenAdvancedIraAccounts(RetirementPlan plan, FederalRetirementDecision decision,
             boolean sepSimple, boolean employer, boolean succession) {
-        com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission.requireFederalSupported(plan);
+        NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), java.util.Optional.empty());
         boolean originalIraSuccession = false;

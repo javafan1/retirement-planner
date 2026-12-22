@@ -870,10 +870,26 @@ public class ProjectionEngine {
         var funding = new TaxFundingCalculator();
         var engine = switch (scope) {
             case BOUNDED -> boundedFederalWorker(plan, rules, niitRules, funding);
-            case STRICT_SUCCESSOR -> forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules), rules, true);
+            case STRICT_SUCCESSOR -> forFrozenIndependentTaxPolicy(funding.withFrozenNiitRules(niitRules), rules,
+                    needsOwnerAccessibleSuccessorPolicy(plan));
         };
+        if (scope == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR) {
+            return engine.projectIndependentStrict(plan, java.util.Objects.requireNonNull(beneficiaryRules));
+        }
         return engine.projectFederalOnly(plan, java.util.Objects.requireNonNull(beneficiaryRules), false,
                 FrozenEmployerProfile.NONE);
+    }
+
+    ProjectionExecutionResult projectIndependentStrict(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
+        var profile = FederalRetirementCapability.select(plan, this);
+        return switch (profile) {
+            case BOUNDED_NIIT -> throw new NiitUnsupportedInputException("Bounded NIIT requires frozen federal inputs.");
+            case DESIGNATED_ROTH -> projectFederalOnly(plan, beneficiaryRules, false, FrozenEmployerProfile.DESIGNATED_ROTH);
+            case PRETAX_EMPLOYER -> projectFederalOnly(plan, beneficiaryRules, false, FrozenEmployerProfile.PRETAX);
+            case SEP_SIMPLE -> projectFederalOnly(plan, beneficiaryRules, true, FrozenEmployerProfile.NONE);
+            case IRA, ORDINARY -> projectFederalOnly(plan, beneficiaryRules, false, FrozenEmployerProfile.NONE);
+        };
     }
 
     /** Shared deterministic federal settlement with state and local taxation disabled. */
@@ -917,7 +933,7 @@ public class ProjectionEngine {
             if (boundedNiit) {
                 decision.requireSupported();
                 FederalRetirementIntegration.requireFederalSuccessionSources(plan, decision);
-            } else if (beneficiaryRules == null || independent != null) {
+            } else if (beneficiaryRules == null || independent != null && !IndependentTaxProjection.hasSpecialistProducts(plan)) {
                 FederalRetirementIntegration.requireFederalOnlySuccession(plan, decision,
                         beneficiaryRules != null && ownerAccessibleSuccessors);
             } else if (!sepSimple && !employer && !designatedRoth) {

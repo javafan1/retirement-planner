@@ -81,9 +81,13 @@ class FederalRothDesktopTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"I01null,true", "I02adv,false"})
-    void destinationConsentIsAtomicAndSurvivorSpecific(String route, boolean summary) throws Exception {
+    @CsvSource({"I01null,true,TRADITIONAL_IRA", "I02adv,false,TRADITIONAL_IRA",
+            "I02bas,true,SEP_IRA", "I02null,false,ROLLOVER_IRA"})
+    void destinationConsentIsAtomicAndSurvivorSpecific(String route, boolean summary, AccountType product) throws Exception {
         var plan = new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan();
+        if (product != AccountType.TRADITIONAL_IRA) {
+            com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 1, product);
+        }
         FederalRothAuthoringTest.extend(plan, true);
         var accounts = plan.getAccountPortfolio();
         accounts.getAccounts().stream().filter(RothIRA.class::isInstance).toList().forEach(accounts::removeAccount);
@@ -113,6 +117,11 @@ class FederalRothDesktopTest {
             });
             awaitPublication(controller);
             var snapshot = controller.getAcceptedProjectionSnapshot();
+            if (product != AccountType.TRADITIONAL_IRA) {
+                assertTrue(snapshot.provenance().contains("/STRICT_SUCCESSOR/"));
+                assertEquals(product, snapshot.annual().accounts().get(1).type());
+                assertTrue(snapshot.rothSchedulingDisclosure().contains("survivor-owned"));
+            }
             assertTrue(snapshot.restoreProjection().getYears().stream().flatMap(y -> y.getIncomeSources().stream())
                     .anyMatch(s -> s.successorConversion().isPresent()));
             StateAdmissionTest.verifyHistory(directory, controller, snapshot);
