@@ -800,6 +800,13 @@ public class ProjectionEngine {
                 account.getType() == AccountType.BROKERAGE && account.getCurrentBalance().signum() > 0);
     }
 
+    static boolean hasExcludedOpeningSource(RetirementPlan plan) {
+        return hasPositiveBrokerage(plan)
+                || plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn().signum() != 0
+                    && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission
+                            .hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
+    }
+
     /** Routes newly composable portfolios while keeping the already admitted frozen profiles on their own paths. */
     public boolean requiresBoundedFederalNiit(RetirementPlan plan) {
         if (plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED
@@ -807,11 +814,7 @@ public class ProjectionEngine {
             return false;
         }
         var accounts = plan.getAccountPortfolio().getAccounts();
-        boolean hasExcludedOpeningSource = hasPositiveBrokerage(plan)
-                || plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn().signum() != 0
-                    && com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission
-                            .hasOpeningNonqualifiedCash(plan.getAccountPortfolio());
-        if (hasExcludedOpeningSource) return true;
+        if (hasExcludedOpeningSource(plan)) return true;
 
         var decision = federalOnlyRetirementDecision(plan);
         boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
@@ -827,12 +830,15 @@ public class ProjectionEngine {
         if ((succession || expandedPretax) && accounts.stream().map(account -> account.getType())
                 .filter(AccountType::isPretaxEmployerPlan).distinct().count() > 1) return true;
         if (brokerage && (succession || expandedPretax || hasSepSimpleIra(plan))) return true;
-        if (!succession) return false;
+        return succession && hasExposedRothIraAtDeath(plan, decision.year());
+    }
+
+    static boolean hasExposedRothIraAtDeath(RetirementPlan plan, int year) {
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
-        return accounts.stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> account.getType() == AccountType.ROTH_IRA
                 && SpousalInheritanceAdmission.hasFinancialExposure(account)
-                && !deaths.isAlive(account.getOwnership(), decision.year()));
+                && !deaths.isAlive(account.getOwnership(), year));
     }
 
     public static ProjectionExecutionResult projectFrozenAdvancedBoundedNiit(RetirementPlan plan, GovernmentRules rules,
@@ -882,7 +888,7 @@ public class ProjectionEngine {
 
     ProjectionExecutionResult projectIndependentStrict(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules) {
-        var profile = FederalRetirementCapability.select(plan, this);
+        var profile = FederalRetirementCapability.strictIndependentProfile(plan, this);
         return switch (profile) {
             case BOUNDED_NIIT -> throw new NiitUnsupportedInputException("Bounded NIIT requires frozen federal inputs.");
             case DESIGNATED_ROTH -> projectFederalOnly(plan, beneficiaryRules, false, FrozenEmployerProfile.DESIGNATED_ROTH);

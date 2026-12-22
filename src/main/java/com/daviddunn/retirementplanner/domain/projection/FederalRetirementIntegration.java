@@ -82,7 +82,7 @@ public final class FederalRetirementIntegration {
                 });
     }
 
-    private static boolean supportedSchedule(RetirementPlan plan) {
+    static boolean supportedSchedule(RetirementPlan plan) {
         var request = plan.getRothConversionRequest();
         return request == null || !request.isEnabled() || RothConversionRequest.usesVersionedExecution(request);
     }

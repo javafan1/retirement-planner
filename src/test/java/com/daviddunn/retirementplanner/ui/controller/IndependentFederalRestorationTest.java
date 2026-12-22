@@ -122,10 +122,11 @@ class IndependentFederalRestorationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I02-FL-positive", "I02bas-FL-positive", "I02-FL-positiveBelow"})
-    void recognizedAnnuityAndBrokerage(String id) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({"I02-FL-positive,true", "I02bas-FL-positive,true",
+            "I02-FL-positiveBelow,true", "I02-FL-positive,false", "I02bas-FL-positiveBelow,false"})
+    void recognizedAnnuityAndBrokerage(String id, boolean employer) throws Exception {
         var scenario = new CompatibilityFixtures(scratch).create(id);
-        scenario.plan().getAccountPortfolio().addAccount(AccountFactory.create(
+        if (employer) scenario.plan().getAccountPortfolio().addAccount(AccountFactory.create(
                 AccountType.TRADITIONAL_401K, "Employer", PRIMARY, new BigDecimal("10000")));
         try (var session = new TaxCompatibilityTest.Session(scratch, false)) {
             var result = session.observe(id, scenario);
@@ -142,6 +143,7 @@ class IndependentFederalRestorationTest {
             }
             money("294240", year.getRothConversion());
             money("300000", niit.magi());
+            money("10639.20", year.getAnnualMedicarePremium());
             money("218.88", niit.tax());
             money("49686.88", year.getFederalIncomeTax());
             var brokerage = year.getIncomeSources().stream().filter(r -> r.account()
@@ -152,7 +154,26 @@ class IndependentFederalRestorationTest {
                 money(source.purpose() == IncomeSourceAttribution.Purpose.CASH_FLOW ? "16239.20" : "49686.88",
                         source.grossAmount());
             }
-            history(id, session.controller, snapshot);
+            if (employer) history(id, session.controller, snapshot);
+            else StateAdmissionTest.verifyHistory(scratch, session.controller, snapshot);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I02null-MI-singleCashGrow", "I02bas-MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner",
+            "I02null-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
+            "I02-MI-coupleSpouseDiesRmdConvertSchedBen", "L03-MI-coupleSpouseDiesRmdConvertSchedBen"})
+    void retainedScopeSurvivesBothHistoryRoles(String id) throws Exception {
+        try (var session = new TaxCompatibilityTest.Session(scratch, false)) {
+            var result = session.observe(id, new CompatibilityFixtures(scratch).create(id));
+            boolean legacy = id.startsWith("L03");
+            boolean strict = !legacy && id.endsWith("ConvertSchedBen");
+            assertEquals(legacy ? 9 : strict ? 4 : 10, result.get("authority"), id);
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            for (var year : snapshot.restoreProjection().getYears()) {
+                assertEquals(strict, receipt(year).boundedExclusions() == null);
+            }
+            StateAdmissionTest.verifyHistory(scratch, session.controller, snapshot);
         }
     }
 

@@ -156,6 +156,8 @@ class ProjectionPdfExportTest {
             "I02null-MI-product-SEP_IRA-PRIMARY", "I02-MI-productGrow-ROTH_403B-PRIMARY",
             "I02null-MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
             "I02bas-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
+            "I02-FL-positive", "I02null-MI-singleCashGrow", "I02bas-MI-coupleSpouseDiesRmdConvertSchedBen",
+            "I02null-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
             "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
             "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
             "I01null-MI-product-ROTH_403B-SPOUSE", "I01adv-MI-productGrow-ROTH_GOVERNMENTAL_457B-PRIMARY",
@@ -196,7 +198,7 @@ class ProjectionPdfExportTest {
         controller.newPlan();
         controller.open(file);
         awaitProjectionRestoration(controller);
-        if (id.startsWith("I02") && id.contains("LateReserveComboOwner")) {
+        if (id.startsWith("I02") && (id.contains("LateReserveComboOwner") || id.contains("-ROTH_IRA-"))) {
             assertTamperedIndependentInputsRefused(accepted);
             assertReplayWithoutInstalledRules(file, false);
         }
@@ -214,6 +216,17 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains("State income tax: OFF"));
                 assertFalse(pdf.contains("Federal calculation mode"));
                 assertFederalDetailsAndLedger(controller);
+                if (id.startsWith("I02")) {
+                    boolean bounded = accepted.provenance().contains("/BOUNDED/");
+                    assertEquals(bounded, pdf.contains("Limited-scope NIIT"), id);
+                    if (id.endsWith("positive")) {
+                        assertTrue(pdf.contains("218.88") && pdf.contains("Brokerage income and gains"));
+                    } else if (id.endsWith("CashGrow")) {
+                        assertTrue(pdf.contains("taxable cash growth"));
+                    } else if (id.contains("-ROTH_IRA-")) {
+                        assertTrue(pdf.contains("No activity in the excluded categories"));
+                    }
+                }
                 // Details show the household total. The PDF lists successor receipts separately.
                 if (id.contains("-ROTH_IRA-")) {
                     assertTrue(pdf.contains(id.contains("Young") ? "2028-01-01" : "2038-01-01"));
@@ -2035,6 +2048,14 @@ class ProjectionPdfExportTest {
                 var year = snapshot.restoreProjection().getYearAt(1);
                 assertF1Money("24655.58", year.getEndingRetainedNonQualifiedAssets());
                 assertTrue(year.getIncomeSources().stream().noneMatch(source -> source.niit().isPresent()));
+            } else if (snapshot.version() == 10 && snapshot.provenance().contains("/BOUNDED/")) {
+                assertNull(FrozenReplayProbe.class.getResource("/rules/rmd-single-life-v1.txt"));
+                assertTrue(snapshot.inheritancePlanningDisclosure().contains("became owned by SPOUSE on 2028-01-01"));
+                var last = snapshot.restoreProjection().getYears().getLast();
+                assertF1Money("580000", last.getEndingInvestableAssets());
+                var niit = last.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+                assertEquals(new com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions(
+                        false, false, false), niit.boundedExclusions());
             } else if (snapshot.version() == 10) {
                 assertNull(FrozenReplayProbe.class.getResource("/rules/rmd-single-life-v1.txt"));
                 assertTrue(snapshot.provenance().contains("/STRICT_SUCCESSOR/"));

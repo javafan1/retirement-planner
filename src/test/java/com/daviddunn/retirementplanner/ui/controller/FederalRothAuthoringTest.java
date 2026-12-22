@@ -129,7 +129,8 @@ class FederalRothAuthoringTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01adv-MI-couplePrimaryDiesRmdReserveConvertSched", "I02null-FL-coupleSpouseDiesRmdReserveConvertSched"})
+    @ValueSource(strings = {"I01adv-MI-couplePrimaryDiesRmdReserveConvertSched", "I02null-FL-coupleSpouseDiesRmdReserveConvertSched",
+            "I02bas-MI-couplePrimaryDiesRmdReserveBrokerConvertSched"})
     void survivorWithoutAnyOriginalIraCanReceiveConversion(String id) throws Exception {
         var scenario = new CompatibilityFixtures(directory).create(id);
         var plan = scenario.plan();
@@ -157,7 +158,8 @@ class FederalRothAuthoringTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01adv-MI-couplePrimaryDiesRmdConvertSchedBen", "I02null-FL-coupleSpouseDiesRmdConvertSchedBen"})
+    @ValueSource(strings = {"I01adv-MI-couplePrimaryDiesRmdConvertSchedBen", "I02null-FL-coupleSpouseDiesRmdConvertSchedBen",
+            "I02-MI-coupleSpouseDiesFullNoBenefitNoPenSchedBen"})
     void beneficiaryCanRepairOrDisableButCannotOptIn(String id) throws Exception {
         var scenario = new CompatibilityFixtures(directory).create(id);
         var plan = scenario.plan();

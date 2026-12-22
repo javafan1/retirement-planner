@@ -58,21 +58,26 @@ public class IndependentTaxProjectionTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I01", "I01null", "I01adv"})
+    @ValueSource(strings = {"I01", "I01null", "I01adv", "I02", "I02null", "I02bas"})
     void originalRothRequiresFollowingJanuaryForQualifiedSurvivorSpending(String route, @TempDir Path scratch)
             throws Exception {
         var plan = CompatibilityFixtures.planForResults(scratch,
                 route + "-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY");
-        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var rules = BasicEstimatedGovernmentRules.captureBundled();
+        boolean modeled = route.startsWith("I02");
+        var niit = modeled ? FrozenNiitRules.captureBundled() : null;
         var reserve = plan.getAccountPortfolio().getAccounts().getLast();
         // Separate boundary exercise. Fund only the year before death, then both years.
         reserve.setCurrentBalance(amount("30000"));
         var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class,
-                IndependentTaxProjection.executeFrozen(plan, rules, null));
+                new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                        CompleteProjectionSnapshot.freeze(plan), rules, niit).execute());
         assertEquals(2027, failure.fundingFailure().calendarYear());
         reserve.setCurrentBalance(amount("60000"));
-        var run = assertInstanceOf(ProjectionExecutionResult.Completed.class,
-                IndependentTaxProjection.executeFrozen(plan, rules, null));
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                CompleteProjectionSnapshot.freeze(plan), rules, niit);
+        assertEquals(modeled ? IndependentTaxProjection.FederalScope.BOUNDED : null, inputs.scope());
+        var run = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
         var annual = RetainedProjectionSnapshot.captureFederalOnly(run);
         for (var year : annual.years().subList(2, 4)) {
             var debit = year.sources().getFirst();

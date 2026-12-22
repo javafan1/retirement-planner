@@ -1,8 +1,12 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G2B certified
+## Current checkpoint · G2C certified
 
-**21 December 2026.** The owner approved [strict specialist federal NIIT restoration](TAX-CONFIG-B2-G2B-STRICT-SPECIALIST-FEDERAL-NIIT-RESTORATION.md) and the `I02-MI-product-SEP_IRA-PRIMARY` transition on condition that all previous successes remain supported. All 52 historical groups match alongside the prior 226, bringing T02 to **278/366**. The single permanent transition is included in the 52. [Native Windows acceptance](TAX-CONFIG-B2-G2B-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. All 203 focused tests and both permanent and supplemental comparisons passed. Every previously successful scenario in the inventories remained supported. Certification tag `aledrix-tax-config-b2-g2b-certified`. The 84 bounded gaps, four conflicts and Federal Foundation Completion Gate stay open. G2D retains consolidated bounded verification.
+**21 December 2026 · [G2C certified](TAX-CONFIG-B2-G2C-BOUNDED-NIIT-RESTORATION-AND-AUTHORITY-RECONCILIATION.md), [4/4 native Windows checks passed](TAX-CONFIG-B2-G2C-NATIVE-WINDOWS-ACCEPTANCE.md).** G2C reconciled 366/366 historical T02 groups. The 84 restored scenarios include all 12 approved admission transitions. Four authority conflicts were resolved while preserving distinct strict V4 and legacy V9 evidence. All 269 focused tests passed. Zero previously supported scenarios were lost. Coverage spans absent, Basic and Advanced legacy fields. Certification tag `aledrix-tax-config-b2-g2c-certified`. G2D retains consolidated bounded regression and the Federal Foundation Completion Gate remains open.
+
+## Certified checkpoint · G2B
+
+**21 December 2026.** The owner approved [strict specialist federal NIIT restoration](TAX-CONFIG-B2-G2B-STRICT-SPECIALIST-FEDERAL-NIIT-RESTORATION.md) and the `I02-MI-product-SEP_IRA-PRIMARY` transition on condition that all previous successes remain supported. All 52 historical groups match alongside the prior 226, bringing T02 to **278/366**. The single permanent transition is included in the 52. [Native Windows acceptance](TAX-CONFIG-B2-G2B-NATIVE-WINDOWS-ACCEPTANCE.md) passed with owner confirmation. All 203 focused tests and both permanent and supplemental comparisons passed. Every previously successful scenario in the inventories remained supported. Certification tag `aledrix-tax-config-b2-g2b-certified`. G2B left 84 bounded gaps and four scope differences for G2C.
 
 ## Certified checkpoint · G2A
 
@@ -30,7 +34,7 @@ The [approved sequence](TAX-CONFIG-B2-G1G-PROPOSED-RESTORATION-ROADMAP.md) puts 
 
 Preserve the existing architecture, projection authorities and all six independent tax configurations. Complete all previously supported federal functionality under T01 and T02 before broader state integration. Restore both state methods and the Social Security and Monte Carlo analyzers before PRE-BASIS. Preserve current investment growth behavior until the investment taxation phases.
 
-After the approved G2B SEP transition, the remaining 12 bounded NIIT proposals, 38 state transitions and four separate NIIT coverage conflicts still require owner approval.
+The owner authorized restoration of the remaining 12 bounded [T02 proposals](../TAX-CONFIG-B2-G-PROPOSED-ADMISSION-TRANSITIONS.csv) and reconciliation of four separate scope differences in G2C, subject to preserving prior successes, source policy and genuine safeguards. The 38 state transitions still require separate approval.
 
 ### Certified history and existing dependencies
 
@@ -69,11 +73,14 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |
 | 9 | MC-RESTORE | Restore the Monte Carlo analyzer and complete integrated analyzer certification before financial enhancements. |
 | 10 | PRE-BASIS | Consolidate certification of existing functionality across all six tax configurations, both state methods and both analyzers. |
-| 11 | BASIS | Track aggregate Brokerage cost basis and tax proportional realized gains or losses on withdrawals. Include applicable spousal basis adjustments. |
-| 12 | INVEST-INCOME | Make Brokerage growth allocation configurable across interest, dividends and capital appreciation. Evaluate qualified and nonqualified dividends, realized long-term gains, unrealized appreciation, reinvestment and basis adjustments. |
-| 13 | NIIT-COMPLETE | Integrate expanded investment income into NIIT. |
-| 14 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
-| 15 | STATE-EXPANSION | Add further detailed state calculators. |
+| 11 | BASIS | Track aggregate Brokerage cost basis, including applicable spousal basis adjustments. Tax proportional realized gains and losses on withdrawals and integrate them into NIIT. |
+| 12 | INVEST-INCOME | Classify annual investment income and growth, including interest, qualified and nonqualified dividends, realized long-term gains and unrealized appreciation. Model taxation, reinvestment and basis adjustments. Complete NIIT coverage for supported investment income categories. |
+| 13 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
+| 14 | STATE-EXPANSION | Add further detailed state calculators. |
+
+Use one investment income classification across federal tax, state tax, MAGI and NIIT. Complete both analyzer restorations before PRE-BASIS and BASIS. These milestones authorize planning only.
+
+**Proposed enhancements.** FUND-DEPLETION, SS-EARNINGS-TEST and IRMAA-LOOKBACK await detailed policy and sequencing approval. None has an assigned implementation phase.
 
 Investment taxation must integrate with federal and state taxes, MAGI, IRMAA, Social Security taxation, Roth conversion bracket fill, tax funding, estate valuation and both analyzers. Detailed financial policies, allocation defaults, realization assumptions and UI designs require separate owner approval before implementation.
 

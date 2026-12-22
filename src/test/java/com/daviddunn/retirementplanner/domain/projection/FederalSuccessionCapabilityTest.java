@@ -67,16 +67,79 @@ class FederalSuccessionCapabilityTest {
         var plan = CompatibilityFixtures.planForResults(scratch, "I02-MI-singleBroker");
         var extra = AccountFactory.create(type, "Additional account", AccountOwnership.PRIMARY, BigDecimal.ZERO);
         plan.getAccountPortfolio().addAccount(extra);
+        var broker = plan.getAccountPortfolio().getAccounts().stream()
+                .filter(account -> account.getType() == AccountType.BROKERAGE).findFirst().orElseThrow();
+        var balance = broker.getCurrentBalance();
+        broker.setCurrentBalance(BigDecimal.ZERO);
         var strict = forward(plan);
         assertEquals(4, strict.snapshotVersion());
         assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectFrozenIndependentFederal(plan,
                 strict.governmentRules().rules(), strict.niitRules(),
                 com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable.captureBundled()));
+        broker.deposit(balance);
+        assertThrows(NiitUnsupportedInputException.class,
+                () -> NonqualifiedAnnuityAdmission.requireSupported(plan, false, true));
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, forward(plan).scope());
         extra.deposit(new BigDecimal("10000"));
         var mixed = forward(plan);
         assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, mixed.scope());
         var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, mixed.execute());
         assertTrue(BoundedNiitProjectionTest.niit(completed.completedYears().getFirst()).boundedExclusions().brokerage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I02", "I02bas", "I02null"})
+    void openingExposureDeterminesScopeBeforePricing(String route) throws Exception {
+        var retained = CompatibilityFixtures.planForResults(scratch, route + "-MI-singleSurplusGrow");
+        var strict = forward(retained);
+        assertEquals(4, strict.snapshotVersion());
+        assertTrue(assertThrows(NiitUnsupportedInputException.class, strict::execute)
+                .getMessage().contains("retained-asset growth"));
+        var both = forward(CompatibilityFixtures.planForResults(scratch, route + "-MI-singleSurplusGrowBroker"));
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, both.scope());
+        var years = assertInstanceOf(ProjectionExecutionResult.Completed.class, both.execute()).completedYears();
+        for (var year : years) {
+            var flags = BoundedNiitProjectionTest.niit(year).boundedExclusions();
+            assertTrue(flags.brokerage());
+            assertFalse(flags.cashGrowth());
+            assertEquals(year.getCalendarYear() == 2027, flags.retainedSurplusGrowth());
+        }
+        var cash = CompatibilityFixtures.planForResults(scratch, route + "-MI-singleCashGrow");
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, forward(cash).scope());
+        cash.getAccountPortfolio().getAccounts().getFirst().setCurrentBalance(BigDecimal.ZERO);
+        assertEquals(4, forward(cash).snapshotVersion());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PrimaryDies", "SpouseDies", "PrimaryDiesBen", "SpouseDiesBen"})
+    void mixedIraScheduleKeepsStrictReceiptsUntilThereIsExcludedExposure(String death) throws Exception {
+        var id = "-MI-couple" + death.replace("Dies", "DiesRmdConvertSched");
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02null" + id);
+        var strict = forward(plan);
+        assertEquals(4, strict.snapshotVersion());
+        var legacy = CompatibilityFixtures.planForResults(scratch, "L03" + id);
+        var historical = CompleteProjectionSnapshot.freezeAdvancedBoundedNiit(CompleteProjectionSnapshot.freeze(legacy));
+        var prior = assertInstanceOf(ProjectionExecutionResult.Completed.class, historical.execute()).completedYears();
+        var years = assertInstanceOf(ProjectionExecutionResult.Completed.class, strict.execute()).completedYears();
+        assertEquals(4, years.size());
+        for (int i = 0; i < years.size(); i++) {
+            var receipt = BoundedNiitProjectionTest.niit(years.get(i));
+            var old = BoundedNiitProjectionTest.niit(prior.get(i));
+            assertNull(receipt.boundedExclusions());
+            assertEquals(new com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions(
+                    false, false, false), old.boundedExclusions());
+            assertEquals(old.magi(), receipt.magi());
+            assertEquals(old.tax(), receipt.tax());
+            assertEquals(prior.get(i).getRothConversion(), years.get(i).getRothConversion());
+        }
+        var broker = AccountFactory.create(AccountType.BROKERAGE, "Broker", AccountOwnership.JOINT, BigDecimal.ZERO);
+        plan.getAccountPortfolio().addAccount(broker);
+        assertEquals(4, forward(plan).snapshotVersion());
+        broker.deposit(BigDecimal.ONE);
+        var bounded = forward(plan);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, bounded.scope());
+        var first = assertInstanceOf(ProjectionExecutionResult.Completed.class, bounded.execute()).completedYears().getFirst();
+        assertTrue(BoundedNiitProjectionTest.niit(first).boundedExclusions().brokerage());
     }
 
     @Test

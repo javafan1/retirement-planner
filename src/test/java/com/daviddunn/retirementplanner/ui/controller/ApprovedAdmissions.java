@@ -19,6 +19,7 @@ final class ApprovedAdmissions {
     static final Map<String, Transition> FEDERAL = read(true);
     static final String ACCESS = "I02-MI-couplePrimaryDiesYoung";
     static final Map<String, Transition> FORWARD = readForward();
+    static final Map<String, Transition> BOUNDED = boundedAdmissions();
     private static final String SEP = "I02-MI-product-SEP_IRA-PRIMARY";
     private static final Transition G2B = new Transition("G2B",
             "8f7b0cff39e5f7c9c35e6653fad3157bdeb4a897ac685b1714d7357374ae1123",
@@ -30,6 +31,30 @@ final class ApprovedAdmissions {
                     "evidence", "61d1a567ac0574b6ccebce5f662892ac7e973b0a439009fe67f4827c0d10013b",
                     "ledgerDigest", "fbafa0a141b2c7a55ab7a440de1bdd958347ef98782fd9ea79aa8cc34f7e1a47",
                     "replay", "c2285d3f838978313cae56436b81ca13a41fbbde47a44db0b086c7a17f449bb5"));
+
+    // Reuse the historical V9 oracles. The independent envelope and stamp have their own stream pins.
+    private static Map<String, Transition> boundedAdmissions() {
+        var result = new LinkedHashMap<String, Transition>();
+        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-G-PROPOSED-ADMISSION-TRANSITIONS.csv"))) {
+            // This inventory contains quoted empty fields. Split before unescaping doubled quotes.
+            lines.skip(1).map(line -> Arrays.stream(line.substring(1, line.length() - 1).split("\",\"", -1))
+                            .map(field -> field.replace("\"\"", "\"")).toList())
+                    .filter(r -> r.get(6).equals("T02") && r.get(10).equals("V9")).forEach(r -> {
+                assertEquals(44, r.size());
+                assertEquals("BOUNDED_NIIT", r.get(9));
+                assertEquals("EXPECTED_REFUSAL", r.get(25));
+                var classification = r.get(26).equals("SpousalIraRmdUnavailable")
+                        ? "ARCHITECTURAL_ADMISSION_COUPLING" : "NIIT_SOURCE_LIMITATION";
+                assertNull(result.put(r.get(18), new Transition("G2C", r.get(19), r.get(27), r.get(26),
+                        r.get(24), classification, "independent", "V10", r.get(11),
+                        Map.of("evidence", r.get(15), "ledgerDigest", r.get(16), "replay", r.get(17)))));
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        assertEquals(12, result.size());
+        return Map.copyOf(result);
+    }
 
     private static Map<String, Transition> readForward() {
         var result = new LinkedHashMap<String, Transition>();
@@ -103,7 +128,8 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = SEP.equals(id) ? G2B : FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id)));
+        var change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
+                FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
         if (change == null) return false;
         assertEquals(row.get("Scenario ID"), id);
         assertEquals(row.get("Frozen probe SHA256"), change.fingerprint(), id);
@@ -151,8 +177,12 @@ final class ApprovedAdmissions {
         return Path.of("target", "g2a-tax-" + stream + ".jsonl");
     }
 
-    static String reconstructG2a(String stream) throws IOException {
-        var prior = reverse(stream, Map.of(SEP, G2B), Path.of("target", "tax-" + stream + ".jsonl"));
+    static String reconstructG2a(String stream, String g2bDigest) throws IOException {
+        var g2b = Path.of("target", "g2b-tax-" + stream + ".jsonl");
+        var previous = reverse(stream, BOUNDED, Path.of("target", "tax-" + stream + ".jsonl"));
+        assertEquals(g2bDigest, digest(previous), stream);
+        Files.writeString(g2b, previous);
+        var prior = reverse(stream, Map.of(SEP, G2B), g2b);
         Files.writeString(g2a(stream), prior);
         return digest(prior);
     }
@@ -182,7 +212,19 @@ final class ApprovedAdmissions {
                         .putNull("authority").putNull("annualSchema");
                 case "capability" -> {
                     row.remove("observedNiit");
-                    if (SEP.equals(id)) {
+                    boolean growth = id.equals("I02-MI-singleCashGrow");
+                    if (BOUNDED.containsKey(id)) {
+                        var federal = (ObjectNode) row.required("federal");
+                        assertEquals("BOUNDED_NIIT", federal.required("profile").asText());
+                        federal.put("profile", "ORDINARY");
+                        row.put("niit", "STRICT");
+                        if (!growth) {
+                            boolean succession = old.exception().equals("SpousalIraRmdUnavailable");
+                            federal.put("restriction", succession ? "MODE_INTEGRATION_UNAVAILABLE"
+                                    : "TAX_SOURCE_ATTRIBUTION_UNSUPPORTED").put("detail", old.diagnostic());
+                            row.put("boundary", succession ? "RETIREMENT" : "SOURCE").put("detail", old.diagnostic());
+                        }
+                    } else if (SEP.equals(id)) {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
@@ -212,7 +254,7 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", SEP.equals(id) ? "POST_SELECTION_REFUSAL"
+                    row.put("comparison", SEP.equals(id) || growth ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
                             : REGISTER.containsKey(id) ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")

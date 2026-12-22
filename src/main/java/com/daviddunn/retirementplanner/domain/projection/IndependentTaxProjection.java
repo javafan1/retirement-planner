@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
@@ -13,6 +14,7 @@ import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
@@ -40,24 +42,38 @@ public final class IndependentTaxProjection {
                 || policy.options().niitMode() != NiitCalculationMode.ON) {
             return java.util.Optional.empty();
         }
-        // Comprehensive retirement and Brokerage portfolios cannot be priced by strict V4.
-        // Select before execution. A failed strict calculation is never retried as bounded.
-        if (ProjectionEngine.hasPositiveBrokerage(plan)
-                && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                        SpousalInheritanceAdmission.hasFinancialExposure(account)
-                                && (account.getType().isRothEmployerPlan()
-                                    || account.getType().isSubjectToOwnerRmd()
-                                        && account.getType() != AccountType.TRADITIONAL_IRA))) {
+        var death = FederalRetirementDecision.exposedDeath(plan);
+        boolean specialist = hasSpecialistProducts(plan);
+        // Strict IRA succession covers a mixed Roth schedule when the deceased has an
+        // exposed Traditional IRA. A survivor's IRA cannot establish that authority.
+        boolean originalRoth = death.isPresent() && !specialist
+                && ProjectionEngine.hasExposedRothIraAtDeath(plan, death.getAsInt())
+                && !FederalRetirementIntegration.ordinaryIraSources(plan);
+        // Mixed specialist inputs already use the bounded profile's source guards.
+        // For ordinary inputs preserve the established diagnostics for ineligible income and schedules.
+        if ((ProjectionEngine.hasExcludedOpeningSource(plan) || originalRoth)
+                && (specialist || supportsBoundedSources(plan, death.isPresent()))) {
             return java.util.Optional.of(FederalScope.BOUNDED);
         }
         // Specialist succession freezes Single Life even for Owner elections. A post-RBD
         // employer rollover can require a beneficiary minimum before the transfer.
-        if ((hasSpecialistProducts(plan) && FederalRetirementDecision.exposedDeath(plan).isPresent())
+        if ((specialist && death.isPresent())
                 || (ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
                     && FederalRetirementIntegration.supportsStrictIraSuccession(plan))) {
             return java.util.Optional.of(FederalScope.STRICT_SUCCESSOR);
         }
         return java.util.Optional.empty();
+    }
+
+    private static boolean supportsBoundedSources(RetirementPlan plan, boolean succession) {
+        if (succession && !FederalRetirementIntegration.supportedSchedule(plan)) return false;
+        try {
+            NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+            return true;
+        } catch (NiitUnsupportedInputException unsupported) {
+            // Preserve the existing refusal. No execution or fallback pricing occurs here.
+            return false;
+        }
     }
 
     record Result(TaxCalculationOptions options, StateTaxJurisdiction residence, ProjectionExecutionResult outcome) { }

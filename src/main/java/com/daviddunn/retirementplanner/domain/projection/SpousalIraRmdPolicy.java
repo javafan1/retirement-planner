@@ -17,7 +17,6 @@ import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdMembership;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.rules.RmdRules;
 import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
-import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 
 import java.time.LocalDate;
@@ -139,7 +138,6 @@ final class SpousalIraRmdPolicy {
         // A Roth-only succession can coexist with the survivor's own Traditional IRA.
         // Keep deceased Traditional positions on their existing admission path.
         if (independent != null && (independent.options().stateMode() != StateIncomeTaxMode.OFF
-                || independent.options().niitMode() != NiitCalculationMode.OFF
                 || requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
                         != SpousalInheritanceAdmission.Prerequisite.NO_MATCHING_DECEASED_SOURCE)) return false;
         return FederalRetirementIntegration.supportsTaxSources(plan)

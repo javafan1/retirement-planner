@@ -76,11 +76,27 @@ public record FederalRetirementCapability(
             if (IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED) {
                 return Profile.BOUNDED_NIIT;
             }
-            if (!IndependentTaxProjection.hasSpecialistProducts(plan)) return Profile.ORDINARY;
+            return strictIndependentProfile(plan, engine, retirement);
         } else {
             if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) return Profile.ORDINARY;
             if (engine.requiresBoundedFederalNiit(plan)) return Profile.BOUNDED_NIIT;
         }
+        return productProfile(plan, engine, retirement);
+    }
+
+    // A V4 request has no bounded authority. Preserve its strict product and source checks on replay.
+    static Profile strictIndependentProfile(RetirementPlan plan, ProjectionEngine engine) {
+        return strictIndependentProfile(plan, engine, () -> engine.federalOnlyRetirementDecision(plan));
+    }
+
+    private static Profile strictIndependentProfile(RetirementPlan plan, ProjectionEngine engine,
+            Supplier<FederalRetirementDecision> retirement) {
+        return IndependentTaxProjection.hasSpecialistProducts(plan)
+                ? productProfile(plan, engine, retirement) : Profile.ORDINARY;
+    }
+
+    private static Profile productProfile(RetirementPlan plan, ProjectionEngine engine,
+            Supplier<FederalRetirementDecision> retirement) {
         if (engine.requiresFrozenAdvancedRothEmployer(plan)) return Profile.DESIGNATED_ROTH;
         if (ProjectionEngine.hasSepSimpleIra(plan)) return Profile.SEP_SIMPLE;
         if (plan.getAccountPortfolio().getAccounts().stream()

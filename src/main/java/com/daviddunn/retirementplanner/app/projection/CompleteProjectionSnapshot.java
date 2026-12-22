@@ -1185,9 +1185,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     private String recordedInheritancePlanningDisclosure() {
         if (version == FROZEN_INDEPENDENT_FEDERAL_VERSION) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
-            return election != null && provenance.contains("/FEDERAL_COMPOSITION_SUPPORTED")
+            var frozen = election != null && provenance.contains("/FEDERAL_COMPOSITION_SUPPORTED")
                     ? election.treatment().label() + ". Original accounts, survivor authority and federal rules are frozen."
                     : "Original accounts and federal rules are frozen.";
+            return annual.rothSuccession() != null && !annual.rothSuccession().ownAccounts().isEmpty()
+                    ? frozen + " " + rothSuccessionDisclosure() : frozen;
         }
         if (version == FROZEN_ADVANCED_BOUNDED_NIIT_VERSION) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
@@ -1246,6 +1248,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             return ((independentTaxPolicy() ? "" : SpousalInheritancePlanningEvidence.disclosure(inputsDocument, annual))
                     + fundingDisclosure).strip();
         }
+        return rothSuccessionDisclosure() + fundingDisclosure;
+    }
+
+    private String rothSuccessionDisclosure() {
         var evidence = annual.rothSuccession();
         var description = new StringBuilder(evidence.policy()).append(". Traditional execution: ")
                 .append(evidence.traditionalPolicy()).append(". Exact investment growth. ");
@@ -1267,7 +1273,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
         return description.append("Following-January succession assumes qualified Roth withdrawals. ")
                 .append("Deceased Roth principal is unavailable for death-year funding.")
-                .append(fundingDisclosure).toString();
+                .toString();
     }
 
     private String designatedRothEmployerPlanningDisclosure() {
