@@ -555,11 +555,10 @@ public class ProjectionEngine {
         var request = plan.getRothConversionRequest();
         if (!RothConversionRequest.usesVersionedExecution(request)) return;
         var policy = plan.getIndependentTaxPolicy();
-        if (policy == null || policy.options().stateMode() != StateIncomeTaxMode.OFF
-                || policy.options().niitMode() != NiitCalculationMode.OFF
-                || !noProjectedDeath(plan) && !isEmptySpousalRetirementSuccession(plan)) {
+        if (policy != null && policy.options().stateMode() != StateIncomeTaxMode.OFF
+                || !noProjectedDeath(plan) && !isEmptySpousalRetirementSuccession(plan, true)) {
             throw new RothConversionRequest.SchedulingUnavailable(
-                    "Ordinary federal version-1 scheduling requires state tax and NIIT OFF and no retirement succession.");
+                    "Ordinary federal version-1 scheduling requires state tax OFF and no retirement succession.");
         }
         if (request.getSourcePolicy() != null) {
             throw new SurvivorIraConversionSources.Unavailable(
@@ -654,10 +653,13 @@ public class ProjectionEngine {
 
     /** The existing ordinary Roth 401(k) profile continues through its established route. */
     public boolean requiresFrozenAdvancedRothEmployer(RetirementPlan plan) {
-        return hasOriginalRothEmployer(plan)
-                && (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                        account.getType().isRothEmployerPlan() && account.getType().requiresExpandedEmployerFederalProfile())
-                    || federalOnlyRetirementDecision(plan).status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED);
+        return hasOriginalRothEmployer(plan) && (hasExpandedRothEmployer(plan)
+                || federalOnlyRetirementDecision(plan).status() != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED);
+    }
+
+    private static boolean hasExpandedRothEmployer(RetirementPlan plan) {
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                account.getType().isRothEmployerPlan() && account.getType().requiresExpandedEmployerFederalProfile());
     }
 
     private static boolean hasOriginal403b(RetirementPlan plan) {
@@ -813,13 +815,26 @@ public class ProjectionEngine {
                 || plan.getIndependentTaxPolicy() != null) {
             return false;
         }
-        var accounts = plan.getAccountPortfolio().getAccounts();
         if (hasExcludedOpeningSource(plan)) return true;
 
         var decision = federalOnlyRetirementDecision(plan);
-        boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+        var death = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED
+                ? java.util.OptionalInt.of(decision.year()) : java.util.OptionalInt.empty();
+        return requiresMixedFederalNiit(plan, death, requiresFrozenAdvancedRothEmployer(plan));
+    }
+
+    static boolean requiresMixedFederalNiit(RetirementPlan plan, java.util.OptionalInt death) {
+        boolean designated = hasOriginalRothEmployer(plan) && (death.isPresent() || hasExpandedRothEmployer(plan));
+        return requiresMixedFederalNiit(plan, death, designated);
+    }
+
+    // Composition determines which worker can represent the original accounts. Only
+    // actual annual activity determines the exclusion flags on its NIIT receipt.
+    private static boolean requiresMixedFederalNiit(RetirementPlan plan, java.util.OptionalInt death,
+            boolean designated) {
+        var accounts = plan.getAccountPortfolio().getAccounts();
         boolean brokerage = accounts.stream().anyMatch(account -> account.getType() == AccountType.BROKERAGE);
-        if (requiresFrozenAdvancedRothEmployer(plan)) {
+        if (designated) {
             return brokerage || accounts.stream().anyMatch(account -> account.getType().isSubjectToOwnerRmd())
                     || accounts.stream().map(account -> account.getType()).filter(AccountType::isRothEmployerPlan)
                             .distinct().count() > 1;
@@ -827,10 +842,10 @@ public class ProjectionEngine {
         if (hasSepSimpleIra(plan) && hasPretaxEmployerPlan(plan)) return true;
         boolean expandedPretax = accounts.stream()
                 .anyMatch(account -> account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B);
-        if ((succession || expandedPretax) && accounts.stream().map(account -> account.getType())
+        if ((death.isPresent() || expandedPretax) && accounts.stream().map(account -> account.getType())
                 .filter(AccountType::isPretaxEmployerPlan).distinct().count() > 1) return true;
-        if (brokerage && (succession || expandedPretax || hasSepSimpleIra(plan))) return true;
-        return succession && hasExposedRothIraAtDeath(plan, decision.year());
+        if (brokerage && (death.isPresent() || expandedPretax || hasSepSimpleIra(plan))) return true;
+        return death.isPresent() && hasExposedRothIraAtDeath(plan, death.getAsInt());
     }
 
     static boolean hasExposedRothIraAtDeath(RetirementPlan plan, int year) {
@@ -978,6 +993,12 @@ public class ProjectionEngine {
                 : survivorConversion ? FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY
                 : mixedIras ? FEDERAL_ONLY_MIXED_IRAS_POLICY : FEDERAL_ONLY_POLICY;
         var pricing = engine.pricingFor(plan);
+        // Ordinary legacy results bind their original mode (including implicit annuity pricing).
+        // Independent schedules already require matching explicit pricing above.
+        if (versioned && retirement == null && independent == null && pricing.funding().explicitNiitMode().isPresent()
+                && pricing.funding().modelsNiit() != FinancialCalculationPolicy.modelsNiit(plan)) {
+            throw new IllegalArgumentException("Ordinary federal scheduling requires matching legacy NIIT pricing.");
+        }
         boolean independentFederalProducts = independentOff
                 && pricing.funding().explicitNiitMode().orElse(null) == NiitCalculationMode.OFF;
         var outcome = engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
@@ -1044,6 +1065,10 @@ public class ProjectionEngine {
     }
 
     private static boolean isEmptySpousalRetirementSuccession(RetirementPlan plan) {
+        return isEmptySpousalRetirementSuccession(plan, false);
+    }
+
+    private static boolean isEmptySpousalRetirementSuccession(RetirementPlan plan, boolean exposureOnly) {
         var assumptions = plan.getPlanningAssumptions();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(), assumptions.getDeathScenarioAssumptions(),
                 Optional.empty());
@@ -1053,6 +1078,9 @@ public class ProjectionEngine {
                 || firstDeath.get().getValue() > SpousalIraRmdPolicy.finalRequestYear(plan)) return false;
 
         return plan.getAccountPortfolio().getAccounts().stream().noneMatch(account -> {
+            // Federal admission follows the decision's exposure test. Keep historical
+            // Florida inventory checks unchanged, including their empty positions.
+            if (exposureOnly && !SpousalInheritanceAdmission.hasFinancialExposure(account)) return false;
             var type = account.getType();
             return type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA
                     || type.requiresIndividualOwnership() && deaths.deathDate(account.getOwnership()).isPresent();

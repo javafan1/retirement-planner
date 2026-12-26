@@ -5,6 +5,7 @@ import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.rmd.AccountRmd;
+import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdCalculation;
 import com.daviddunn.retirementplanner.domain.rmd.OwnerRmdResult;
 import com.daviddunn.retirementplanner.domain.rmd.RmdAccountCategory;
@@ -17,7 +18,6 @@ import javafx.geometry.Pos;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
-import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import javafx.scene.control.Dialog;
 import javafx.scene.control.Label;
 import javafx.scene.control.ScrollPane;
@@ -49,6 +49,7 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
     private final Map<Account, CalculatedLabels> calculatedLabels =
             new LinkedHashMap<>();
     private final Map<Account, CheckBox> precedingYearConfirmations = new LinkedHashMap<>();
+    private final Map<Account, OpeningRmdAccountData> removals = new LinkedHashMap<>();
     private final Label statusLabel = new Label();
 
     public OpeningRmdDialog(
@@ -68,19 +69,40 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
         int distributionYear = workflowService.getDistributionYear(plan);
 
         setTitle("Opening RMD Information — " + distributionYear);
-        setHeaderText("Enter the prior December 31 balance and any RMD "
-                + "already distributed before the projection began.");
+        setHeaderText(rows.isEmpty() ? "Review records from a different opening year."
+                : "Enter the actual prior December 31 balance and any opening-year RMD paid before the start date. Enter 0 if none.");
 
         VBox content = new VBox(12);
         content.setPadding(new Insets(15));
 
         if (workflowService.hasStaleData(plan)) {
-            Label staleLabel = new Label(
-                    "Existing opening RMD information is for a different "
-                            + "projection year. Review and save replacement "
-                            + "historical values before running the projection.");
+            Label staleLabel = new Label("Save replaces the records for required entries below. "
+                    + "For accounts below RMD age, only checked records are removed. "
+                    + "Cancel to keep all records or use Save As first to keep a separate plan.");
             staleLabel.setWrapText(true);
             content.getChildren().add(staleLabel);
+            for (Account account : OpeningRmdWorkflowService.staleAccounts(plan)) {
+                var facts = account.getOpeningRmdAccountData();
+                String description = account.getOwnership() + " — " + account.getName()
+                        + " (" + facts.getDistributionYear() + "): Dec. 31, "
+                        + (facts.getDistributionYear() - 1) + " balance " + facts.getPriorDecember31Balance().toPlainString()
+                        + ", paid " + facts.getRmdAlreadyDistributedBeforeProjection().toPlainString()
+                        + (Boolean.TRUE.equals(facts.getPrecedingYearsSatisfied()) ? ", earlier years confirmed" : "");
+                if (rows.stream().anyMatch(row -> row.account() == account)) {
+                    var label = new Label("Replace " + description);
+                    label.setWrapText(true);
+                    content.getChildren().add(label);
+                } else {
+                    var remove = new CheckBox("Remove outdated record for " + description);
+                    remove.setWrapText(true);
+                    remove.setOnAction(event -> {
+                        if (remove.isSelected()) removals.put(account, facts);
+                        else removals.remove(account);
+                        refreshCalculation();
+                    });
+                    content.getChildren().add(remove);
+                }
+            }
         }
 
         AccountOwnership currentOwner = null;
@@ -203,11 +225,12 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
         InputHelp.install(distributedField, "RMD dollars already distributed from this account in the opening year before the projection start. Reduces the remaining RMD; do not include planned future withdrawals. Enter 0 if none.");
         InputHelp.linkGridLabels(grid);
         pane.getChildren().addAll(accountHeading, grid);
-        if (ProjectionEngine.requiresSpousalOpeningHistory(plan, account)) {
+        var facts = account.getOpeningRmdAccountData();
+        boolean confirmed = facts != null && facts.getDistributionYear() == distributionYear
+                && Boolean.TRUE.equals(facts.getPrecedingYearsSatisfied());
+        if (confirmed || workflowService.canConfirmEarlierYears(plan, account)) {
             var confirmation = new CheckBox("Earlier calendar-year RMD obligations for this account are resolved");
-            var facts = account.getOpeningRmdAccountData();
-            confirmation.setSelected(facts != null && facts.getDistributionYear() == distributionYear
-                    && Boolean.TRUE.equals(facts.getPrecedingYearsSatisfied()));
+            confirmation.setSelected(confirmed);
             precedingYearConfirmations.put(account, confirmation);
             pane.getChildren().add(confirmation);
         }
@@ -218,17 +241,16 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
 
         try {
             OpeningRmdCalculation calculation = workflowService.preview(
-                    plan, readInputs());
+                    plan, readInputs(), removals);
 
             for (OpeningRmdWorkflowService.OpeningRmdAccountRow row : rows) {
                 updateCalculatedLabels(row, calculation);
             }
 
             statusLabel.setText("");
-        } catch (RuntimeException ex) {
+        } catch (IllegalArgumentException | IllegalStateException ex) {
             clearCalculatedLabels();
-            statusLabel.setText("Enter non-negative monetary amounts for "
-                    + "each applicable account to calculate its RMD.");
+            statusLabel.setText(ex.getMessage());
         }
     }
 
@@ -322,7 +344,7 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
             String label) {
 
         if (text == null || text.trim().isEmpty()) {
-            throw new IllegalArgumentException(label + " is required.");
+            throw new IllegalArgumentException(label + " is required. Enter a non-negative amount.");
         }
 
         BigDecimal value;
@@ -344,8 +366,10 @@ public final class OpeningRmdDialog extends Dialog<Boolean> {
             ActionEvent event) {
 
         try {
-            workflowService.save(plan, readInputs());
-            refreshCalculation();
+            if (rows.isEmpty() && removals.isEmpty()) {
+                throw new IllegalArgumentException("Select an outdated record to remove or choose Cancel.");
+            }
+            workflowService.save(plan, readInputs(), removals);
         } catch (IllegalArgumentException | IllegalStateException ex) {
             event.consume();
             statusLabel.setText(ex.getMessage());

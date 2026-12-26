@@ -75,7 +75,7 @@ public record FederalRetirementDecision(Status status, int year, Treatment elect
                 deathYear, null, "");
     }
 
-    static OptionalInt exposedDeath(RetirementPlan plan) {
+    public static OptionalInt exposedDeath(RetirementPlan plan) {
         if (!plan.getHousehold().hasSpouse()) return OptionalInt.empty();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());

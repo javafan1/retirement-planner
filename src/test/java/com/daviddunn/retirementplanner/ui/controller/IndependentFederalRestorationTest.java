@@ -160,6 +160,21 @@ class IndependentFederalRestorationTest {
     }
 
     @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"I02null-FL-strictSavings,4", "I02bas-FL-sixFamily,10"})
+    void repairedFederalAuthoritiesSurviveBothHistoryRoles(String id, int version) throws Exception {
+        try (var session = new TaxCompatibilityTest.Session(scratch, true)) {
+            var plan = new CompatibilityFixtures(scratch).create(id).plan();
+            var result = session.observe(id, new CompatibilityFixtures.Scenario(plan, true));
+            assertEquals(version, result.get("authority"));
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            for (var year : snapshot.restoreProjection().getYears()) {
+                assertEquals(version == 4, receipt(year).boundedExclusions() == null);
+            }
+            StateAdmissionTest.verifyHistory(scratch, session.controller, snapshot);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"I02null-MI-singleCashGrow", "I02bas-MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner",
             "I02null-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
             "I02-MI-coupleSpouseDiesRmdConvertSchedBen", "L03-MI-coupleSpouseDiesRmdConvertSchedBen"})

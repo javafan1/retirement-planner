@@ -65,8 +65,10 @@ public final class PendingRothSchedulingView extends GridPane {
         this.federalOnly = java.util.Objects.requireNonNull(federalOnly);
     }
 
+    public boolean federalOnly() { return federalOnly.getAsBoolean(); }
+
     public void refreshAdmission(RetirementPlan plan) {
-        var eligibility = RothConversionConfiguration.scheduling(plan, federalOnly.getAsBoolean());
+        var eligibility = RothConversionConfiguration.scheduling(plan, federalOnly());
         versioned.setDisable(!eligibility.supported());
         survivorRoute.set(eligibility.survivorIra());
         pending.setText(eligibility.guidance());

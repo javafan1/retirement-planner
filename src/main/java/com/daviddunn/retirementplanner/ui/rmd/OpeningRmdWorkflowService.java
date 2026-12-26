@@ -4,6 +4,7 @@ import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.Person;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.projection.EffectiveHouseholdDeathView;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdCalculation;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdCalculator;
@@ -17,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * UI-facing workflow support for opening-year RMD data.
@@ -68,14 +70,28 @@ public final class OpeningRmdWorkflowService {
     public boolean hasStaleData(
             RetirementPlan plan) {
 
-        int distributionYear = getDistributionYear(plan);
+        return !staleAccounts(plan).isEmpty();
+    }
 
-        return getApplicableAccounts(plan).stream()
-                .map(OpeningRmdAccountRow::account)
-                .map(Account::getOpeningRmdAccountData)
-                .filter(Objects::nonNull)
-                .anyMatch(data ->
-                        data.getDistributionYear() != distributionYear);
+    // A change of year can move a source out of the ordinary entry grid.
+    public static List<Account> staleAccounts(RetirementPlan plan) {
+        int year = plan.getPlanningAssumptions().getProjectionStartDate().getYear();
+        return plan.getAccountPortfolio().getAccounts().stream()
+                .filter(account -> account.getType().isSubjectToOwnerRmd())
+                .filter(account -> account.getOpeningRmdAccountData() != null
+                        && account.getOpeningRmdAccountData().getDistributionYear() != year)
+                .toList();
+    }
+
+    public boolean canConfirmEarlierYears(RetirementPlan plan, Account account) {
+        var owner = plan.getHousehold().peopleByOwner().get(account.getOwnership());
+        int previousYear = getDistributionYear(plan) - 1;
+        return owner != null && owner.getBirthDate() != null
+                && previousYear >= owner.getBirthDate().getYear()
+                && eligibilityCalculator.isRmdRequired(owner.getBirthDate(), previousYear, governmentRules)
+                && EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
+                        plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty())
+                        .deathDate(account.getOwnership()).isPresent();
     }
 
     public List<OpeningRmdAccountRow> getApplicableAccounts(
@@ -93,9 +109,20 @@ public final class OpeningRmdWorkflowService {
     public OpeningRmdCalculation preview(
             RetirementPlan plan,
             Map<Account, OpeningRmdInput> inputs) {
+        return preview(plan, inputs, Map.of());
+    }
 
-        Map<Account, OpeningRmdAccountData> proposedData =
-                createOpeningData(plan, inputs);
+    public OpeningRmdCalculation preview(
+            RetirementPlan plan,
+            Map<Account, OpeningRmdInput> inputs,
+            Map<Account, OpeningRmdAccountData> removals) {
+
+        return validate(plan, createOpeningData(plan, inputs, removals));
+    }
+
+    private OpeningRmdCalculation validate(
+            RetirementPlan plan,
+            Map<Account, OpeningRmdAccountData> proposedData) {
 
         Map<Account, OpeningRmdAccountData> existingData =
                 captureExistingData(proposedData.keySet());
@@ -114,15 +141,22 @@ public final class OpeningRmdWorkflowService {
     public void save(
             RetirementPlan plan,
             Map<Account, OpeningRmdInput> inputs) {
+        save(plan, inputs, Map.of());
+    }
+
+    public void save(
+            RetirementPlan plan,
+            Map<Account, OpeningRmdInput> inputs,
+            Map<Account, OpeningRmdAccountData> removals) {
 
         Map<Account, OpeningRmdAccountData> proposedData =
-                createOpeningData(plan, inputs);
+                createOpeningData(plan, inputs, removals);
 
         /*
          * Validate the complete proposed state before changing
          * the plan so Cancel and failed Save leave it unchanged.
          */
-        preview(plan, inputs);
+        validate(plan, proposedData);
         applyData(proposedData);
     }
 
@@ -151,7 +185,8 @@ public final class OpeningRmdWorkflowService {
 
     private Map<Account, OpeningRmdAccountData> createOpeningData(
             RetirementPlan plan,
-            Map<Account, OpeningRmdInput> inputs) {
+            Map<Account, OpeningRmdInput> inputs,
+            Map<Account, OpeningRmdAccountData> removals) {
 
         Objects.requireNonNull(inputs, "Opening RMD inputs are required.");
 
@@ -173,6 +208,15 @@ public final class OpeningRmdWorkflowService {
                     input.rmdAlreadyDistributedBeforeProjection(), input.precedingYearsSatisfied()));
         }
 
+        var stale = staleAccounts(plan);
+        removals.forEach((account, reviewed) -> {
+            if (!stale.contains(account) || data.containsKey(account)
+                    || reviewed != account.getOpeningRmdAccountData()) {
+                throw new IllegalArgumentException(
+                        "Only reviewed, outdated records outside the required entries can be removed.");
+            }
+            data.put(account, null);
+        });
         return data;
     }
 

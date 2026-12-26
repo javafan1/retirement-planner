@@ -924,9 +924,7 @@ public class FederalOnlyExecutionTest {
         return plan;
     }
 
-    @ParameterizedTest
-    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
-    void advancedFederalIraConversionUsesOnlyTheSurvivorsOriginalAuthority(boolean primaryDies, boolean beneficiary) {
+    public static RetirementPlan originalSurvivorConversion(boolean primaryDies, boolean beneficiary) {
         var plan = survivorConversionPlan(primaryDies, beneficiary, 1970, "100000");
         var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
         var portfolio = plan.getAccountPortfolio();
@@ -934,6 +932,14 @@ public class FederalOnlyExecutionTest {
                 && account.getOwnership() != survivor).toList().forEach(portfolio::removeAccount);
         configureSurvivorSchedule(plan, 2040, RothRmdSchedulingPolicy.PERMANENTLY_STOP_AT_FIRST_RMD,
                 RothConversionStrategy.FIXED_AMOUNT, false);
+        return plan;
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,true", "true,false", "false,true", "false,false"})
+    void advancedFederalIraConversionUsesOnlyTheSurvivorsOriginalAuthority(boolean primaryDies, boolean beneficiary) {
+        var plan = originalSurvivorConversion(primaryDies, beneficiary);
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
         plan.setFinancialCalculationMode(com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
         var inputs = com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freezeAdvancedIra(
                 com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.freeze(plan));

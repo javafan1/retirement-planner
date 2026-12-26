@@ -59,6 +59,10 @@ public final class CompatibilityFixtures {
         String profile = parts[2];
         var plan = build(profile, parts.length == 5 ? AccountType.valueOf(parts[3]) : null,
                 parts.length == 5 ? AccountOwnership.valueOf(parts[4]) : PRIMARY);
+        if (route.endsWith("null") && (profile.equals("strictSavings") || profile.equals("sixFamily"))) {
+            // Both historical builders supply Basic. The independent absent-field control omits it.
+            plan.copyFinancialCalculationModeFrom(build("single", null, PRIMARY));
+        }
         if (profile.startsWith("all18") || profile.startsWith("positive") || profile.equals("annuity")) {
             plan = stabilize(plan);
         }
@@ -167,6 +171,13 @@ public final class CompatibilityFixtures {
     }
 
     private static RetirementPlan build(String profile, AccountType t, AccountOwnership owner) {
+        if (profile.equals("sixFamily")) return FederalOnlyExecutionTest.sixFamilyPostRbdPlan(true, false);
+        if (profile.equals("strictSavings")) {
+            var plan = FederalOnlyExecutionTest.originalSurvivorConversion(true, false);
+            plan.getAccountPortfolio().addAccount(AccountFactory.create(SAVINGS,
+                    "Synthetic joint reserve", JOINT, amount("10000")));
+            return plan;
+        }
         if (profile.equals("annuity")) return NonqualifiedAnnuityFinancialTest.fixture(true);
         if (profile.equals("missingElection")) {
             var p = MixedFederalRestorationTest.reportedMichigan(false);

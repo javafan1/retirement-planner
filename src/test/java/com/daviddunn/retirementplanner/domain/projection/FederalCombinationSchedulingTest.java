@@ -50,6 +50,7 @@ class FederalCombinationSchedulingTest {
                     receipts.stream().flatMap(r -> r.calculationMode().stream()).toList());
             return financialFacts(row, receipts.stream().filter(r -> r.calculationMode().isEmpty()).toList());
         }).toList();
+        if (ordinary) compareOrdinaryFederal(legacy, facts);
         RetainedProjectionSnapshot first = null;
         ProjectionExecutionResult.Completed result = null;
         for (var mode : new FinancialCalculationMode[]{null, FinancialCalculationMode.BASIC, FinancialCalculationMode.ADVANCED}) {
@@ -78,6 +79,73 @@ class FederalCombinationSchedulingTest {
             assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
         }
         return result.completedYears();
+    }
+
+    // Use the protected Florida numerical oracle for the new federal routes.
+    // These fixtures have no recognized investment income. Reconcile the separate NIIT receipt.
+    private static void compareOrdinaryFederal(RetirementPlan source, List<? extends List<?>> facts) {
+        for (var mode : new FinancialCalculationMode[]{null, FinancialCalculationMode.BASIC, FinancialCalculationMode.ADVANCED}) {
+            for (boolean independent : List.of(false, true)) {
+                var plan = new RetirementPlan(source.getHousehold(), source.getAccountPortfolio(),
+                        source.getPlanningAssumptions(), source.getRothConversionRequest());
+                if (mode != null) plan.setFinancialCalculationMode(mode);
+                if (independent) plan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
+                        new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON)));
+                var setup = RothConversionConfiguration.scheduling(plan, true);
+                assertTrue(setup.supported(), setup::guidance);
+                assertFalse(setup.survivorIra());
+                var before = CompleteProjectionSnapshot.freeze(plan);
+                var outcome = independent
+                        ? IndependentTaxProjection.executeFrozen(plan, BasicEstimatedGovernmentRules.captureBundled().rules(),
+                                FrozenNiitRules.captureBundled())
+                        : new ProjectionEngine().projectFederalOnly(plan);
+                var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, outcome);
+                boolean modeled = independent || mode == FinancialCalculationMode.ADVANCED;
+                assertEquals(modeled, completed.federalOnly().modelsNiit());
+                var observed = completed.completedYears().stream().map(row -> {
+                    var receipts = row.getIncomeSources();
+                    assertEquals(modeled ? 1 : 0, receipts.stream().filter(s -> s.niit().isPresent()).count());
+                    if (modeled) {
+                        var receipt = BoundedNiitProjectionTest.niit(row);
+                        assertEquals(row.getAdjustedGrossIncome(), receipt.magi());
+                        assertNull(receipt.boundedExclusions());
+                        money("0", receipt.tax());
+                    }
+                    return financialFacts(row, receipts.stream().filter(s ->
+                            s.calculationMode().isEmpty() && s.niit().isEmpty()).toList());
+                }).toList();
+                assertEquals(facts.size(), observed.size());
+                for (int i = 0; i < observed.size(); i++) {
+                    assertEquals(numericFacts(facts.get(i)), numericFacts(observed.get(i)));
+                }
+                assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+            }
+        }
+    }
+
+    // Adding calculated zero NIIT can change the scale of zero cash entries from 0 to 0.00.
+    private static List<?> numericFacts(List<?> facts) {
+        return facts.stream().map(value -> {
+            if (value instanceof BigDecimal amount && amount.signum() == 0) return BigDecimal.ZERO;
+            if (value instanceof HouseholdCashSettlement cash) {
+                return numericFacts(List.of(cash.guaranteedIncome(), cash.projectedPeriodRmdCash(),
+                        cash.spendingWithdrawal(), cash.taxFundingWithdrawal(), cash.ordinaryExpenses(),
+                        cash.medicarePremiums(), cash.incomeTaxes(), cash.retainedHouseholdSurplus(),
+                        cash.retainedFromExcessRmd(), cash.retainedFromGuaranteedIncome(),
+                        cash.retainedFromTaxFundingSurplus()));
+            }
+            return value;
+        }).toList();
+    }
+
+    @Test void explicitPricingCannotOverrideLegacyFederalScheduling(@TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "L03-FL-singleConvert");
+        plan.setRothConversionRequest(schedule(2026, 2026, "5000", FIXED_AMOUNT, CONTINUE_THROUGH_END_YEAR, false));
+        var wrong = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(NiitCalculationMode.OFF));
+        assertThrows(IllegalArgumentException.class, () -> wrong.projectFederalOnly(plan));
+        plan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
+                new TaxCalculationOptions(StateIncomeTaxMode.OFF, NiitCalculationMode.ON)));
+        assertThrows(IllegalArgumentException.class, () -> wrong.projectFederalOnly(plan));
     }
 
     @ParameterizedTest
@@ -267,12 +335,53 @@ class FederalCombinationSchedulingTest {
                 && r.account().orElseThrow().type() == type));
     }
 
-    @Test void noDeceasedRetirementAccountsUsesOrdinaryCutoff(@TempDir Path scratch) throws Exception {
-        var plan = CompatibilityFixtures.planForResults(scratch, "L01-FL-coupleSpouseDiesNoExposure");
-        plan.getAccountPortfolio().addAccount(new RothIRA("Roth", AccountOwnership.PRIMARY, BigDecimal.ZERO));
+    @ParameterizedTest
+    @CsvSource({"SpouseDies,PRIMARY", "PrimaryDies,SPOUSE"})
+    void noDeceasedRetirementAccountsUsesOrdinaryCutoff(String direction, AccountOwnership owner,
+            @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "L01-FL-couple" + direction + "NoExposure");
+        plan.getAccountPortfolio().addAccount(new RothIRA("Roth", owner, BigDecimal.ZERO));
         plan.setRothConversionRequest(schedule(2027, 2028, "5000", FIXED_AMOUNT, SKIP_POSITIVE_RMD_YEARS, false));
         var years = compare(plan, true);
         assertEquals(List.of(0, 5000, 5000, 0), years.stream().map(y -> y.getRothConversion().intValueExact()).toList());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = DeathScenario.class, names = {"PRIMARY_DIES", "SPOUSE_DIES"})
+    void deathOutsideTheWindowUsesLivingOwnersOnly(DeathScenario direction, @TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "L01-FL-coupleConvert");
+        var a = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(a.getEconomicAssumptions(), a.getTaxAssumptions(),
+                a.getWithdrawalAssumptions(), new DeathScenarioAssumptions(direction, 2028), 2,
+                a.getProjectionStartDate(), a.getStateTaxAssumptions()));
+        plan.setRothConversionRequest(schedule(2026, 2027, "25000", FIXED_AMOUNT, CONTINUE_THROUGH_END_YEAR, false));
+        for (var year : compare(plan, true)) {
+            money("25000", year.getPrimaryRothConversion());
+            money("0", year.getSpouseRothConversion());
+        }
+    }
+
+    @Test void emptyDeceasedPositionCannotSupplyOrBlockOrdinaryCapacity(@TempDir Path scratch) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "L03-FL-coupleSpouseDiesNoExposure");
+        var accounts = plan.getAccountPortfolio();
+        accounts.addAccount(new TraditionalIRA("Empty spouse IRA", AccountOwnership.SPOUSE, BigDecimal.ZERO));
+        var request = schedule(2027, 2027, "600000", FIXED_AMOUNT, CONTINUE_THROUGH_END_YEAR, false);
+        plan.setRothConversionRequest(request);
+        assertTrue(RothConversionConfiguration.scheduling(plan, true).supported());
+        assertFalse(RothConversionConfiguration.scheduling(plan, true).survivorIra());
+        var engine = new ProjectionEngine();
+        var missing = engine.projectFederalOnly(plan).completedYears().get(1);
+        money("0", missing.getRothConversion());
+        money("600000", missing.getRothConversionShortfall());
+        accounts.addAccount(new RothIRA("Primary Roth", AccountOwnership.PRIMARY, BigDecimal.ZERO));
+        accounts.addAccount(new CheckingAccount("Reserve", AccountOwnership.PRIMARY, new BigDecimal("300000")));
+        var row = engine.projectFederalOnly(plan).completedYears().get(1);
+        money("500000", row.getPrimaryRothConversion());
+        money("0", row.getSpouseRothConversion());
+        money("100000", row.getRothConversionShortfall());
+        var empty = accounts.getAccounts().get(1);
+        empty.setOpeningRmdAccountData(new OpeningRmdAccountData(2026, BigDecimal.TEN, BigDecimal.ZERO));
+        assertTrue(FederalRetirementDecision.exposedDeath(plan).isPresent());
     }
 
     @Test void originalRolloverStillRequiresJanuaryAgeAndAReceivingRoth() {

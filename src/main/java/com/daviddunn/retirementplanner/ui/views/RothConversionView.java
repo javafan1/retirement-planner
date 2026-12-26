@@ -611,7 +611,7 @@ public class RothConversionView extends VBox {
         }
         if (updated != null && updated.isEnabled()
                 && !new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService()
-                .ownersRequiringDestination(currentPlan, updated).isEmpty()) {
+                .ownersRequiringDestination(currentPlan, updated, pendingSchedule.federalOnly()).isEmpty()) {
             statusLabel.setText("Apply the Roth conversion settings first to confirm and create the modeled Roth IRA destination; Save did not create an account.");
             return false;
         }

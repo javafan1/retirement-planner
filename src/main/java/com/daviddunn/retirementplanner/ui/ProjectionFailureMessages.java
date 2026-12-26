@@ -3,6 +3,11 @@ package com.daviddunn.retirementplanner.ui;
 import com.daviddunn.retirementplanner.domain.analysis.AnalysisCancelledException;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission.UnsupportedExecutionException;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
+import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
+import com.daviddunn.retirementplanner.domain.roth.SurvivorIraConversionSources;
+import com.daviddunn.retirementplanner.ui.rmd.OpeningRmdWorkflowService;
 import com.daviddunn.retirementplanner.domain.tax.state.StateTaxUnavailableException;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasProjectionUnavailableException;
 
@@ -48,7 +53,59 @@ public final class ProjectionFailureMessages {
         Objects.requireNonNull(exception, "Exception is required.");
 
         String message = exception.getMessage();
-        return message != null && message.startsWith(OPENING_RMD_PREFIX);
+        return message != null && (message.startsWith(OPENING_RMD_PREFIX)
+                || message.endsWith("already distributed amount cannot exceed its annual RMD requirement."));
+    }
+
+    static Optional<String> federalEditFailure(RetirementPlan plan, Throwable failure) {
+        var start = plan.getPlanningAssumptions().getProjectionStartDate();
+        var schedule = findCause(failure, RothConversionRequest.SchedulingUnavailable.class);
+        var source = findCause(failure, SurvivorIraConversionSources.Unavailable.class);
+        String reason;
+        if (schedule.isPresent() || source.isPresent()) {
+            reason = schedule.isPresent() ? schedule.get().getMessage() : source.get().getMessage();
+            var request = plan.getRothConversionRequest();
+            if (schedule.isPresent() && request != null && request.getSourcePolicy() != null) {
+                reason += " The saved survivor IRA source also requires eligible Spouse-as-Owner succession.";
+            }
+            reason += " Review the planning horizon and Roth Conversions. Restore the supported inputs"
+                    + " or explicitly disable conversions and apply if that reflects your intent.";
+        } else if (failure instanceof SpousalIraRmdUnavailable refusal) {
+            reason = refusal.getMessage();
+            switch (refusal.reason()) {
+                case INVALID_OWNERSHIP_CHRONOLOGY -> {
+                    var death = plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear();
+                    if (death == null || !java.time.LocalDate.of(death, 1, 1).isBefore(start)) return Optional.empty();
+                    reason += " The modeled death on January 1, " + death + " precedes " + start
+                            + ". Start on or before the death or correct the death year."
+                            + " Opening balances cannot establish prior succession.";
+                }
+                case INCOMPATIBLE_ACCOUNT_HISTORY, UNRESOLVED_MANDATORY_DISTRIBUTION -> {
+                    if (start.equals(java.time.LocalDate.of(refusal.year(), 1, 1))) {
+                        reason += " At an opening on the date of death, the prior December 31 balance must"
+                                + " match the opening position and no opening-year payment can precede the start.";
+                    }
+                    reason += " Confirm earlier RMD obligations only if resolved.";
+                }
+                default -> { return Optional.empty(); }
+            }
+        } else if (failure instanceof Exception ex && isOpeningRmdValidation(ex)) {
+            reason = ex.getMessage();
+        } else {
+            return Optional.empty();
+        }
+        var stale = OpeningRmdWorkflowService.staleAccounts(plan);
+        if (!stale.isEmpty()) {
+            var first = stale.getFirst();
+            reason += "\n\n" + first.getName() + " has opening RMD information for "
+                    + first.getOpeningRmdAccountData().getDistributionYear() + ". In Assumptions → Review Opening RMD Information,"
+                    + " review the affected accounts. For " + start.getYear() + ", use actual December 31, "
+                    + (start.getYear() - 1) + " balances and only amounts paid in " + start.getYear()
+                    + " before " + start + ". Remove an outdated record only if it no longer applies.";
+        } else if (schedule.isEmpty() && source.isEmpty()) {
+            reason += " Review Assumptions → Opening RMD Information.";
+        }
+        return Optional.of(reason);
     }
 
     public static String unexpectedProjectionFailureMessage() {

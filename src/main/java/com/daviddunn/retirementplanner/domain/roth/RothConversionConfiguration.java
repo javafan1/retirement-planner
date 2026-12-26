@@ -2,6 +2,7 @@ package com.daviddunn.retirementplanner.domain.roth;
 
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementDecision;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionReadiness;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
@@ -58,10 +59,17 @@ public final class RothConversionConfiguration {
 
     public record Scheduling(boolean supported, boolean survivorIra, String guidance) { }
 
+    static boolean ordinaryLegacyFederal(RetirementPlan plan, boolean federalOnly) {
+        return federalOnly && plan.getIndependentTaxPolicy() == null
+                && FederalRetirementDecision.exposedDeath(plan).isEmpty();
+    }
+
     /** Check a versioned, original-source draft so an invalid saved request can still be repaired. */
     public static Scheduling scheduling(RetirementPlan plan, boolean legacyFederalOnly) {
         if (plan == null) return new Scheduling(false, false, "Open a plan to configure scheduling.");
-        if (plan.getIndependentTaxPolicy() == null) {
+        // Keep historical state and legacy succession setup separate. Ordinary federal
+        // requests use the same original-source draft under both policy representations.
+        if (plan.getIndependentTaxPolicy() == null && !ordinaryLegacyFederal(plan, legacyFederalOnly)) {
             boolean supported = legacyFederalOnly ? ProjectionEngine.supportsFederalOnlySurvivorScheduling(plan)
                     : ProjectionEngine.supportsVersionedRothScheduling(plan);
             var election = plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
@@ -69,7 +77,7 @@ public final class RothConversionConfiguration {
                     && election.treatment() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                     : ProjectionEngine.supportsSurvivorIraConversionSources(plan);
             return new Scheduling(supported, survivor, supported ? "" : legacyFederalOnly
-                    ? "Apply a supported federal-only spousal death to enable versioned scheduling."
+                    ? "Review the federal retirement succession and conversion source requirements."
                     : "Versioned scheduling requires a supported Florida Basic normal projection.");
         }
         if (!ProjectionReadiness.isReady(plan)) {
@@ -91,14 +99,15 @@ public final class RothConversionConfiguration {
                 draft == null ? null : draft.getStopRule(), draft == null ? RothConversionStrategy.FIXED_AMOUNT : draft.getStrategy(),
                 frequency, draft == null ? null : draft.getCustomTargetTaxableIncome(), schedule);
         try {
-            return independentScheduling(plan, proposed);
+            return federalScheduling(plan, proposed);
         } catch (IllegalArgumentException | UnsupportedOperationException refusal) {
             return new Scheduling(false, false, refusal.getMessage());
         }
     }
 
-    private static Scheduling independentScheduling(RetirementPlan plan, RothConversionRequest proposed) {
-        if (plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) {
+    private static Scheduling federalScheduling(RetirementPlan plan, RothConversionRequest proposed) {
+        if (plan.getIndependentTaxPolicy() != null
+                && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) {
             return new Scheduling(false, false, "Versioned scheduling is unavailable for this state tax method.");
         }
         var setup = FederalRetirementCapability.requireSetup(plan, proposed);
@@ -109,7 +118,7 @@ public final class RothConversionConfiguration {
         if (proposed == null || !proposed.isEnabled()) return;
         if (plan.getIndependentTaxPolicy() != null) {
             try {
-                var eligibility = independentScheduling(plan, proposed);
+                var eligibility = federalScheduling(plan, proposed);
                 if (proposed.getScheduling() != null && !eligibility.supported()) {
                     throw new RothConversionRequest.SchedulingUnavailable(eligibility.guidance());
                 }

@@ -3,8 +3,10 @@ package com.daviddunn.retirementplanner.ui.controller;
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.financial.RothIRA;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository;
 import com.daviddunn.retirementplanner.ui.MainWindow;
 import com.daviddunn.retirementplanner.ui.dialogs.AccountDialog;
+import com.daviddunn.retirementplanner.ui.views.AssumptionsView;
 import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
 import com.daviddunn.retirementplanner.ui.views.RothConversionView;
 import com.daviddunn.retirementplanner.ui.wizard.NewPlanWizardTestSupport;
@@ -22,6 +24,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.daviddunn.retirementplanner.ui.wizard.NewPlanWizardTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -55,11 +58,13 @@ class FederalRothDesktopTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"I01adv,true", "I01null,false"})
+    @CsvSource({"I01adv,true", "I01null,false", "I02null,true", "I02bas,false",
+            "L03,true", "L03,false", "L01,true", "L01,false"})
     void ordinaryScheduleCanBeEditedWithoutSuccessorSources(String route, boolean summary) throws Exception {
         var plan = FederalCombinationHistoryTest.bothAlive(
                 new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan());
-        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+        boolean independent = plan.getIndependentTaxPolicy() != null;
+        try (var session = new TaxCompatibilityTest.Session(directory, independent)) {
             var controller = session.controller;
             controller.newPlan(plan);
             fx(() -> {
@@ -72,11 +77,96 @@ class FederalRothDesktopTest {
                 end.setText("2036");
                 apply(window, summary);
                 assertEquals(2036, plan.getRothConversionRequest().getScheduling().conversionEndYear());
-                assertTrue(controller.isArkansasProjectionRunning());
+                assertEquals(independent, controller.isArkansasProjectionRunning());
             });
             awaitPublication(controller);
             assertEquals(List.of(0, 25000, 25000, 0), controller.getAcceptedProjectionSnapshot()
                     .restoreProjection().getYears().stream().map(y -> y.getRothConversion().intValueExact()).toList());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"I02null,true", "I02bas,false", "I02adv,true", "I01null,false", "I01bas,true", "I01adv,false"})
+    void sixFamilyPublicationShowsTheAcceptedFederalPolicy(String route, boolean preference) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(route + "-FL-sixFamily").plan();
+        var input = directory.resolve("six.json");
+        new JsonRetirementPlanRepository().save(plan, input);
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.open(input);
+            controller.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+            assertNull(controller.getAcceptedProjectionSnapshot());
+            assertTrue(controller.getProjectionSnapshotNotice().contains("not recorded"));
+            var window = new AtomicReference<MainWindow>();
+            fx(() -> {
+                window.set(new MainWindow(controller));
+                ResultsSummaryView summary = field(window.get(), "resultsSummaryView");
+                assertFalse(summary.lookup("#summary-spousal-inheritance-planning").isVisible());
+                ((Button) summary.lookup("#recalculate-projection")).fire();
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            assertTrue(controller.currentProjectionDeterministicallyApplicable());
+            assertTrue(accepted.federalSuccessionApplied());
+            var years = controller.peekCurrentProjection().getYears();
+            assertEquals(60000, years.getFirst().getRequiredMinimumDistribution().intValueExact());
+            assertEquals(0, new BigDecimal("77501.65").compareTo(years.getLast().getRequiredMinimumDistribution()));
+            assertEquals(0, new BigDecimal("1892070.04").compareTo(years.getLast().getEndingInvestableAssets()));
+            String disclosure = "State income tax: OFF | NIIT: " + (route.startsWith("I02") ? "CALCULATED" : "Not Modeled");
+            fx(() -> {
+                Label status = field(window.get(), "statusLabel");
+                assertEquals("Independent tax projection updated. " + disclosure, status.getText());
+                AssumptionsView assumptions = field(window.get(), "assumptionsView");
+                Label help = field(assumptions, "inheritanceNotice");
+                assertFalse(help.getText().contains("Florida Basic"));
+                assertTrue(help.getText().contains("federal"));
+                ComboBox<?> treatment = field(assumptions.planningModeView(), "treatment");
+                treatment.getSelectionModel().select(preference ? 0 : 1);
+                assertTrue(assumptions.applyChanges());
+                assertEquals(!preference, controller.stateLocalIncomeTaxesEnabled());
+                assertTrue(status.getText().contains("independent tax policy is unchanged"), status.getText());
+                assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+                assertTrue(controller.currentProjectionDeterministicallyApplicable());
+            });
+            controller.save();
+            controller.newPlan();
+            controller.open(input);
+            controller.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertEquals("Original projection restored from saved results. " + disclosure,
+                    controller.getProjectionSnapshotNotice());
+            controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().deposit(BigDecimal.ONE);
+            controller.markModified();
+            assertTrue(controller.getProjectionSnapshotNotice().contains("Outdated"));
+            assertFalse(controller.getProjectionSnapshotNotice().contains("CALCULATED"));
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"true,false", "false,true"})
+    void strictSavingsScheduleEditsKeepTheOriginalOwner(boolean summary, boolean preference) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I02null-FL-strictSavings").plan();
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                Object view = field(window, summary ? "resultsSummaryView" : "rothConversionView");
+                TextField amount = field(view, summary ? "rothAmountField" : "conversionAmountField");
+                amount.setText("15000");
+                apply(window, summary);
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            var result = controller.getAcceptedProjectionSnapshot();
+            assertEquals(4, result.version());
+            assertNull(result.restoreInputs().getFinancialCalculationMode());
+            for (var year : result.annual().years()) {
+                assertEquals(15000, year.spouseRoth().intValueExact());
+                assertEquals(0, year.primaryRoth().signum());
+            }
         }
     }
 

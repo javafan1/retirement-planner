@@ -31,6 +31,7 @@ public final class PlanningModeView extends VBox {
     private final Label retained = text("Your state of residence is retained, but state and local income taxes are not calculated.");
     private final Label summary = text("");
     private final Label heading = text("");
+    private final Label introduction = text("");
     private final Label preferenceLabel = text("");
     private final Label legacyHelp = text("");
     private final VBox modeCard;
@@ -113,8 +114,7 @@ public final class PlanningModeView extends VBox {
             if ((old.doubleValue() >= 940) != (next.doubleValue() >= 940)) layout.run();
         });
         layout.run();
-        var content = new VBox(14, text("Configure the financial calculation mode and state income tax treatment for this plan."),
-                columns, estimatorNotice, estimator);
+        var content = new VBox(14, introduction, columns, estimatorNotice, estimator);
         content.setPadding(new Insets(4, 12, 6, 4));
         var scroll = new ScrollPane(content);
         scroll.setFitToWidth(true);
@@ -177,6 +177,9 @@ public final class PlanningModeView extends VBox {
         savedPreference = enabled;
         updating = true;
         boolean independent = plan.getIndependentTaxPolicy() != null;
+        introduction.setText(independent
+                ? "Review this plan's independent tax policy and state of residence."
+                : "Configure the financial calculation mode and state income tax treatment for this plan.");
         show(modeCard, !independent);
         modeCard.setDisable(independent);
         modes.selectToggle(independent ? null :

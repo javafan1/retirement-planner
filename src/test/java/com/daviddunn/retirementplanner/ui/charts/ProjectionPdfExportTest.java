@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.ui.charts;
 
 import com.daviddunn.retirementplanner.app.export.*;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.projection.*;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
@@ -157,6 +158,7 @@ class ProjectionPdfExportTest {
             "I02null-MI-successSpouseDiesRmdPostReserveBen-SIMPLE_IRA-SPOUSE",
             "I02bas-MI-successPrimaryDiesRmdLateReserveComboOwner-TRADITIONAL_401K-PRIMARY",
             "I02-FL-positive", "I02null-MI-singleCashGrow", "I02bas-MI-coupleSpouseDiesRmdConvertSchedBen",
+            "I02null-FL-strictSavings", "I02bas-FL-sixFamily",
             "I02null-MI-successPrimaryDiesYoungReserveOwner-ROTH_IRA-PRIMARY",
             "I01null-MI-productRmd-SEP_IRA-PRIMARY", "I01-MI-productConvert-SIMPLE_IRA-PRIMARY",
             "I01adv-MI-productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
@@ -198,7 +200,8 @@ class ProjectionPdfExportTest {
         controller.newPlan();
         controller.open(file);
         awaitProjectionRestoration(controller);
-        if (id.startsWith("I02") && (id.contains("LateReserveComboOwner") || id.contains("-ROTH_IRA-"))) {
+        if (id.startsWith("I02") && (id.contains("LateReserveComboOwner") || id.contains("-ROTH_IRA-")
+                || id.endsWith("sixFamily"))) {
             assertTamperedIndependentInputsRefused(accepted);
             assertReplayWithoutInstalledRules(file, false);
         }
@@ -219,6 +222,21 @@ class ProjectionPdfExportTest {
                 if (id.startsWith("I02")) {
                     boolean bounded = accepted.provenance().contains("/BOUNDED/");
                     assertEquals(bounded, pdf.contains("Limited-scope NIIT"), id);
+                    if (id.endsWith("sixFamily")) {
+                        assertTrue(bounded);
+                        var transfer = accepted.annual().rothSuccession().transfers().getFirst();
+                        assertEquals("2041-01-01", transfer.effectiveDate().toString());
+                        assertEquals("Survivor Roth IRA",
+                                accepted.annual().accounts().get(transfer.destination().account()).name());
+                        assertF1Money("350000", transfer.amount());
+                        for (var value : java.util.List.of("No activity in the excluded categories", "Decedent 401(k)",
+                                "Decedent 403(b) A", "Decedent 403(b) B", "60,000", "77,501.65")) {
+                            assertTrue(pdf.contains(value), () -> value + " missing from " + pdf);
+                        }
+                    } else if (id.endsWith("strictSavings")) {
+                        assertFalse(bounded);
+                        assertTrue(pdf.contains("20,000") && pdf.contains("40,000"));
+                    }
                     if (id.endsWith("positive")) {
                         assertTrue(pdf.contains("218.88") && pdf.contains("Brokerage income and gains"));
                     } else if (id.endsWith("CashGrow")) {
@@ -313,7 +331,13 @@ class ProjectionPdfExportTest {
             var details = new com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsPane(
                     year, null, BigDecimal.ZERO, null);
             var content = ((javafx.scene.control.ScrollPane) details.getCenter()).getContent();
-            assertNull(content.lookup("#year-financial-calculation-mode"));
+            var modeLabel = content.lookup("#year-financial-calculation-mode");
+            if (controller.getAcceptedProjectionSnapshot().version() == 2) {
+                var mode = controller.getAcceptedProjectionSnapshot().restoreInputs().getFinancialCalculationMode();
+                assertTrue(((javafx.scene.control.Label) modeLabel).getText().contains(mode.label()));
+            } else {
+                assertNull(modeLabel);
+            }
             var converted = com.daviddunn.retirementplanner.ui.util.UIFormatters.money(year.getRothConversion());
             assertTrue(content.lookupAll(".label").stream().anyMatch(node ->
                     node instanceof javafx.scene.control.Label label && converted.equals(label.getText())), converted);
@@ -372,6 +396,36 @@ class ProjectionPdfExportTest {
                     : id.contains("Full") ? "78,360" : id.contains("scheduled") ? "40,000"
                     : id.contains("Life") ? "10,000" : id.contains("Young") ? "580,000" : "565,391";
             assertTrue(pdf.contains(expected), () -> expected + " missing from " + id);
+        });
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"L01-FL-singleConvertSched",
+            "L03-FL-singleConvertSched", "L03-FL-singleConvertBrokerSched",
+            "I02null-MI-singleConvertSched", "I02bas-MI-singleConvertBrokerSched"})
+    void ordinaryFederalSchedulingUsesBothResultsPdfActions(String id, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, id);
+        controller.newPlan(plan);
+        if (plan.getIndependentTaxPolicy() != null) runIndependentNiit(controller);
+        else assertNotNull(controller.getCurrentProjection());
+        var accepted = controller.getAcceptedProjectionSnapshot();
+        var file = folder.resolve("ordinary.json");
+        controller.saveAs(file);
+        controller.newPlan();
+        controller.open(file);
+        awaitProjectionRestoration(controller);
+        ProjectionChartViewTest.fx(() -> {
+            var results = new ResultsSummaryView(controller);
+            results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), accepted.restoreNonInvestable());
+            String pdf = runResultsPdf(results, folder, true);
+            assertEquals(pdf, runResultsPdf(results, folder, false));
+            assertEquals(accepted.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertTrue(pdf.contains("Applied Roth schedule") && pdf.contains("25,000"), id);
+            assertTrue(pdf.contains("Original sources only") && pdf.contains("household RMDs"), id);
+            assertFalse(pdf.contains("only the survivor's own RMDs"));
+            assertFederalDetailsAndLedger(controller);
         });
     }
 
@@ -2050,9 +2104,15 @@ class ProjectionPdfExportTest {
                 assertTrue(year.getIncomeSources().stream().noneMatch(source -> source.niit().isPresent()));
             } else if (snapshot.version() == 10 && snapshot.provenance().contains("/BOUNDED/")) {
                 assertNull(FrozenReplayProbe.class.getResource("/rules/rmd-single-life-v1.txt"));
-                assertTrue(snapshot.inheritancePlanningDisclosure().contains("became owned by SPOUSE on 2028-01-01"));
                 var last = snapshot.restoreProjection().getYears().getLast();
-                assertF1Money("580000", last.getEndingInvestableAssets());
+                if (snapshot.annual().schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_ROTH_EMPLOYER_SCHEMA) {
+                    assertF1Money("77501.65", last.getRequiredMinimumDistribution());
+                    assertF1Money("350000", snapshot.annual().rothSuccession().transfers().getFirst().amount());
+                    assertF1Money("1892070.04", last.getEndingInvestableAssets());
+                } else {
+                    assertTrue(snapshot.inheritancePlanningDisclosure().contains("became owned by SPOUSE on 2028-01-01"));
+                    assertF1Money("580000", last.getEndingInvestableAssets());
+                }
                 var niit = last.getIncomeSources().stream().flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
                 assertEquals(new com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.Exclusions(
                         false, false, false), niit.boundedExclusions());

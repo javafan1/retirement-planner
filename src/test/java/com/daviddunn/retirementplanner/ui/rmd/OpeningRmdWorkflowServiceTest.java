@@ -20,6 +20,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -141,6 +142,50 @@ class OpeningRmdWorkflowServiceTest {
         plan.getAccountPortfolio().addAccount(ira);
 
         assertTrue(workflow.hasStaleData(plan));
+    }
+
+    @Test
+    void onlyReviewedOutdatedFactsOutsideTheEntryGridCanBeRemoved() {
+        var plan = plan(1965, 1966);
+        var ira = new TraditionalIRA("Primary IRA", AccountOwnership.PRIMARY, new BigDecimal("808000"));
+        var saved = new OpeningRmdAccountData(2040, new BigDecimal("808000"), BigDecimal.TEN, true);
+        ira.setOpeningRmdAccountData(saved);
+        plan.getAccountPortfolio().addAccount(ira);
+        assertFalse(workflow.isRequired(plan));
+        assertTrue(workflow.hasStaleData(plan));
+        workflow.preview(plan, Map.of(), Map.of(ira, saved));
+        assertSame(saved, ira.getOpeningRmdAccountData());
+        var current = new OpeningRmdAccountData(2026, BigDecimal.TEN, BigDecimal.ZERO);
+        ira.setOpeningRmdAccountData(current);
+        assertThrows(IllegalArgumentException.class, () -> workflow.save(plan, Map.of(), Map.of(ira, saved)));
+        assertSame(current, ira.getOpeningRmdAccountData());
+        ira.setOpeningRmdAccountData(saved);
+        workflow.save(plan, Map.of(), Map.of(ira, saved));
+        assertNull(ira.getOpeningRmdAccountData());
+        assertEquals(new BigDecimal("808000"), ira.getCurrentBalance());
+    }
+
+    @Test
+    void invalidReplacementCannotClearEitherOwnersRecord() {
+        var plan = plan(1950, 1965);
+        var primary = new TraditionalIRA("Primary IRA", AccountOwnership.PRIMARY, new BigDecimal("808000"));
+        var spouse = new TraditionalIRA("Spouse IRA", AccountOwnership.SPOUSE, new BigDecimal("100000"));
+        var prior = new OpeningRmdAccountData(2040, new BigDecimal("808000"), BigDecimal.ZERO, true);
+        var other = new OpeningRmdAccountData(2040, new BigDecimal("100000"), BigDecimal.ZERO);
+        primary.setOpeningRmdAccountData(prior);
+        spouse.setOpeningRmdAccountData(other);
+        plan.getAccountPortfolio().addAccount(primary);
+        plan.getAccountPortfolio().addAccount(spouse);
+        assertThrows(IllegalStateException.class, () -> workflow.save(plan,
+                inputs(primary, "1000", "900"), Map.of(spouse, other)));
+        assertSame(prior, primary.getOpeningRmdAccountData());
+        assertSame(other, spouse.getOpeningRmdAccountData());
+        assertThrows(IllegalArgumentException.class, () -> workflow.save(plan,
+                inputs(primary, "1000", "0"), Map.of(primary, prior)));
+        workflow.save(plan, inputs(primary, "1000", "0"));
+        assertSame(other, spouse.getOpeningRmdAccountData());
+        assertEquals(2026, primary.getOpeningRmdAccountData().getDistributionYear());
+        assertNull(primary.getOpeningRmdAccountData().getPrecedingYearsSatisfied());
     }
 
     private RetirementPlan plan(

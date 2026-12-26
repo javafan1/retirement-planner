@@ -46,6 +46,12 @@ Preselect bounded coverage for supported positive Brokerage exposure, opening ca
 
 ## 4. Federal Foundation Completion Gate
 
+**26 December 2026 · CLOSED within the documented federal scope.** [G2D including R1–R3](TAX-CONFIG-B2-G2D-CONSOLIDATED-FEDERAL-CERTIFICATION.md) reconciles 834 historical groups, 21 further controls and 48 restored combinations. All 44 permanent T02 refusals stand. The owner confirmed all [native Windows checks](TAX-CONFIG-B2-G2D-NATIVE-WINDOWS-ACCEPTANCE.md) passed and accepted the bounded regression (7,539 passes, 35 inherited skips, two desktop errors, exit 1) with 222/222 passing after correction. Both inherited performance exceptions remain unresolved. Tag `aledrix-tax-config-b2-g2d-certified`.
+
+The gate covers deterministic state OFF with NIIT OFF or recognized-source NIIT ON. Pension and conditional income classification and comprehensive investment taxation remain deferred. Estimator T03/T04 requires separate owner authorization.
+
+### Gate criteria applied
+
 **High verification effort.** Require G1I and all G2 results together, all 366 historical T02 comparisons reconciled by scope, added controls beyond both populations, original and approved changed refusal inventories and production lifecycle evidence as above. Repeat the integrated bounded verification where changed code invalidates earlier results. Record inherited skips and risks separately. Reuse unchanged evidence with hashes and keep counts disjoint.
 
 A defensible pass requires every previously supported in-scope federal workflow to be reachable, editable and reproducible without a licensing mode dependency. No unexplained financial, ownership, admission, source, disclosure or replay differences may remain. Every unresolved or excluded scenario needs an explicit disposition and owner approval for any material narrowing. Otherwise report bounded certification and keep the gate open. NIIT ON remains the existing recognized-source model, with genuine classification refusals disclosed. Approval of that limit is not certification of general investment taxation.

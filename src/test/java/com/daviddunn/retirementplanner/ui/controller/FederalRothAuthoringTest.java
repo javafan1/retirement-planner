@@ -201,6 +201,9 @@ class FederalRothAuthoringTest {
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var observation = session.observe(id, scenario);
             assertEquals("CALCULATED", observation.get("outcome"), observation::toString);
+            assertEquals("Independent tax projection updated. "
+                    + session.controller.getAcceptedProjectionSnapshot().independentTaxDisclosure(),
+                    session.controller.getProjectionSnapshotNotice());
             var year = session.controller.getAcceptedProjectionSnapshot().restoreProjection().getYearAt(1);
             assertTrue(year.getIncomeSources().stream().anyMatch(s -> s.conditionalBenefit().isPresent()));
             money("25000", year.getRothConversion());
@@ -230,6 +233,7 @@ class FederalRothAuthoringTest {
                     controller.finishControlledArkansasProjection(run));
             assertEquals(2035, controller.getCurrentFundingFailure().orElseThrow().calendarYear());
             assertNull(controller.getAcceptedProjectionSnapshot());
+            assertEquals("Projection not completed: insufficient eligible funds.", controller.getProjectionSnapshotNotice());
         }
     }
 
@@ -241,7 +245,7 @@ class FederalRothAuthoringTest {
             var plan = fixtures.create(id).plan();
             var proposed = extend(plan, true);
             var scheduling = RothConversionConfiguration.scheduling(plan, true);
-            assertEquals(id.equals("I01-FL-single"), scheduling.supported(), id);
+            assertEquals(id.equals("I01-FL-single") || id.equals("I02-FL-single"), scheduling.supported(), id);
             assertFalse(scheduling.survivorIra(), id);
             var before = CompleteProjectionSnapshot.freeze(plan);
             assertThrows(IllegalArgumentException.class, () -> destinations.apply(plan, proposed), id);
@@ -254,6 +258,26 @@ class FederalRothAuthoringTest {
         finalYear.setPlanningAssumptions(new PlanningAssumptions(a.getEconomicAssumptions(), a.getTaxAssumptions(),
                 a.getWithdrawalAssumptions(), a.getDeathScenarioAssumptions(), 2, a.getProjectionStartDate(), a.getStateTaxAssumptions()));
         assertFalse(RothConversionConfiguration.scheduling(finalYear, false).supported());
+    }
+
+    @Test void legacyFederalConsentUsesOnlySourcesAvailableInsideTheAppliedWindow() throws Exception {
+        var plan = new CompatibilityFixtures(directory)
+                .create("L03-MI-productConvertClosed-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY").plan();
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.removeAccount(portfolio.getAccounts().getLast());
+        var a = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(a.getEconomicAssumptions(), a.getTaxAssumptions(),
+                a.getWithdrawalAssumptions(), a.getDeathScenarioAssumptions(), 6,
+                a.getProjectionStartDate(), a.getStateTaxAssumptions()));
+        for (int end : List.of(2029, 2030)) {
+            var request = new RothConversionRequest(true, 2026, new BigDecimal("10000"), null,
+                    RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ANNUAL, null,
+                    new RothConversionRequest.Scheduling(1, end, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR));
+            var expected = end < 2030 ? List.of() : List.of(AccountOwnership.PRIMARY);
+            assertEquals(expected, destinations.ownersRequiringDestination(plan, request, true));
+            assertEquals(1, portfolio.getAccounts().size());
+            assertEquals(expected, destinations.apply(plan, request, true).createdOwners());
+        }
     }
 
     @ParameterizedTest

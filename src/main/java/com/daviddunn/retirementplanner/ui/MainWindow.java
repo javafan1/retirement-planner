@@ -11,6 +11,7 @@ import com.daviddunn.retirementplanner.domain.projection.Projection;
 import com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission;
 import com.daviddunn.retirementplanner.ui.summary.ProjectionYearDetailsRequest;
 import com.daviddunn.retirementplanner.domain.projection.summary.ProjectionSummary;
+import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService;
 import com.daviddunn.retirementplanner.ui.charts.PortfolioChartView;
@@ -370,7 +371,9 @@ public class MainWindow {
         awaitPlanFile(controller.getSettingsService().saveStateLocalIncomeTaxesEnabled(enabled),
                 "Saving application tax preference...");
         if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
-        statusLabel.setText("Tax preference changed. Run a new projection to apply it.");
+        statusLabel.setText(controller.getCurrentPlan().getIndependentTaxPolicy() == null
+                ? "Tax preference changed. Run a new projection to apply it."
+                : "Tax preference saved for legacy plans. This plan's independent tax policy is unchanged.");
     }
 
     private void openApplicationSettings() {
@@ -1237,9 +1240,15 @@ public class MainWindow {
         if (ProjectionFailureMessages.isCancelled(error)) return;
         var cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
                 ? error.getCause() : error;
-        String reason = cause.getMessage() == null ? "Review the federal projection inputs." : cause.getMessage();
+        presentFederalFailure(ProjectionFailureMessages.federalEditFailure(controller.getCurrentPlan(), cause)
+                .orElseGet(() -> cause.getMessage() == null ? "Review the federal projection inputs." : cause.getMessage()));
+    }
+
+    private void presentFederalFailure(String reason) {
         projectionFundingNotice.setText(reason);
-        statusLabel.setText("Federal projection could not be completed.");
+        statusLabel.setText(controller.getAcceptedProjectionSnapshot() == null
+                ? "Federal projection could not be completed."
+                : "Federal projection refused. Previous projection retained under its original inputs and tax policy.");
         presentFederalRetirementRefusal("Projection Could Not Be Calculated", reason);
     }
 
@@ -1458,16 +1467,16 @@ public class MainWindow {
 
         boolean federalOnly = controller.federalOnlyForFreshProjection();
         boolean independentFederal = federalOnly && controller.getCurrentPlan().getIndependentTaxPolicy() != null;
-        if (!restored && !preparedStartup && !(independentFederal && runProjection)) controller.invalidateProjection();
+        if (!restored && !preparedStartup && !(federalOnly && runProjection)) controller.invalidateProjection();
         projectionFundingNotice.setText("");
 
         boolean evaluatingCurrent = runProjection && !restored && !preparedStartup;
         try {
             if (evaluatingCurrent && federalOnly) {
                 var plan = controller.getCurrentPlan();
+                rothConversionView.refresh(plan);
+                resultsSummaryView.refreshRothEditor(plan);
                 if (independentFederal) {
-                    rothConversionView.refresh(plan);
-                    resultsSummaryView.refreshRothEditor(plan);
                     SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
                 }
                 var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
@@ -1486,8 +1495,10 @@ public class MainWindow {
                 }
                 if (independentFederal) controller.invalidateProjection();
             }
-            Projection projection =
-                    restored || preparedStartup ? controller.peekCurrentProjection() : runProjection ? controller.getCurrentProjection() : null;
+            Projection projection = restored || preparedStartup ? controller.peekCurrentProjection()
+                    : !runProjection ? null
+                    : federalOnly && !independentFederal ? controller.recalculateLegacyFederalProjection()
+                    : controller.getCurrentProjection();
             evaluatingCurrent = false;
             var retainedFundingFailure = controller.getCurrentFundingFailure();
             if (projection == null && retainedFundingFailure.isPresent() && controller.getAcceptedProjectionSnapshot() != null
@@ -1538,6 +1549,13 @@ public class MainWindow {
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
         }
         catch (Exception ex) {
+            // A broken rollover link can refuse during setup, before the legacy engine
+            // invalidates its cache. Keep the accepted history separate from the live accounts.
+            if (evaluatingCurrent && federalOnly && !independentFederal
+                    && ex instanceof SpousalIraRmdUnavailable refusal
+                    && refusal.reason() == SpousalIraRmdUnavailable.Reason.UNSUPPORTED_POLICY_OR_ACCOUNT) {
+                controller.invalidateProjection();
+            }
             assumptionsView.refresh(controller.getCurrentPlan());
             handleProjectionFailure(ex, evaluatingCurrent && !pensions.isEmpty() && AlabamaPensionPreflight.explainsFailure(ex));
         }
@@ -1717,12 +1735,13 @@ public class MainWindow {
             return false;
         }
         try {
-            var requiredOwners = rothDestinationService.ownersRequiringDestination(plan, request);
+            boolean federalOnly = controller.federalOnlyForFreshProjection();
+            var requiredOwners = rothDestinationService.ownersRequiringDestination(plan, request, federalOnly);
             if (!requiredOwners.isEmpty()
                     && !RothDestinationCreationDialog.confirm(stage, requiredOwners)) {
                 return false;
             }
-            var result = rothDestinationService.apply(plan, request);
+            var result = rothDestinationService.apply(plan, request, federalOnly);
             if (result.changed()) {
                 controller.markModified();
                 if (collectingViewEdits) {
@@ -1765,8 +1784,8 @@ public class MainWindow {
 
         dialog.showAndWait().ifPresent(saved -> {
             controller.markModified();
-            refreshAllViews();
             statusLabel.setText("Opening RMD information updated.");
+            refreshAllViews();
         });
     }
 
@@ -1794,6 +1813,18 @@ public class MainWindow {
     }
 
     private void handleProjectionFailure(Exception exception, boolean detectedPensionFailure) {
+        if (controller.federalOnlyForFreshProjection()) {
+            var guidance = ProjectionFailureMessages.federalEditFailure(controller.getCurrentPlan(), exception);
+            if (guidance.isPresent()) {
+                if (ProjectionFailureMessages.isOpeningRmdValidation(exception) && stage != null && stage.isShowing()) {
+                    if (controller.getAcceptedProjectionSnapshot() != null) resultsSummaryView.markProjectionRetained();
+                    requestOpeningRmdCorrection(guidance.get());
+                } else {
+                    presentFederalFailure(guidance.get());
+                }
+                return;
+            }
+        }
         var medicare = ProjectionFailureMessages.medicareFailure(exception);
         if (medicare.isPresent()) {
             projectionFundingNotice.setText(medicare.get());
@@ -1829,12 +1860,12 @@ public class MainWindow {
             presentArkansasProjectionFailure(exception, null);
             return;
         }
-        if (exception instanceof com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable refusal) {
+        if (exception instanceof SpousalIraRmdUnavailable refusal) {
             projectionFundingNotice.setText(exception.getMessage());
             statusLabel.setText(exception.getMessage());
             if (controller.federalOnlyForFreshProjection()) {
                 presentFederalRetirementRefusal(refusal.reason()
-                                == com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED
+                                == SpousalIraRmdUnavailable.Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED
                         ? "Roth Conversion Schedule Required" : "Projection Could Not Be Calculated", refusal.getMessage());
             }
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
@@ -1870,27 +1901,7 @@ public class MainWindow {
         }
 
         if (ProjectionFailureMessages.isOpeningRmdValidation(exception)) {
-
-            String message = exception.getMessage();
-
-            Alert alert = new Alert(Alert.AlertType.WARNING);
-            alert.setTitle("Opening RMD Information Required");
-            alert.setHeaderText("Opening RMD information is required.");
-            alert.setContentText(message);
-
-            ButtonType enterOpeningRmdInformation = new ButtonType(
-                    "Enter Opening RMD Information");
-            alert.getButtonTypes().setAll(
-                    ButtonType.CANCEL,
-                    enterOpeningRmdInformation);
-
-            alert.showAndWait();
-
-            if (alert.getResult() == enterOpeningRmdInformation) {
-                showOpeningRmdDialog();
-            }
-
-            statusLabel.setText("Opening RMD information is required.");
+            requestOpeningRmdCorrection(exception.getMessage());
             return;
         }
 
@@ -1910,6 +1921,15 @@ public class MainWindow {
 
         statusLabel.setText("Projection could not be completed.");
     }
+    private void requestOpeningRmdCorrection(String message) {
+        statusLabel.setText("Opening RMD information needs review.");
+        var enter = new ButtonType("Enter Opening RMD Information");
+        var alert = new Alert(Alert.AlertType.WARNING, message, ButtonType.CANCEL, enter);
+        alert.setTitle("Opening RMD Information Required");
+        alert.setHeaderText("Review opening RMD information.");
+        if (alert.showAndWait().orElse(ButtonType.CANCEL) == enter) showOpeningRmdDialog();
+    }
+
     private void onSaveCurrentAsBaseline() {
         if (planOperationActive || swappingProjections) return;
 

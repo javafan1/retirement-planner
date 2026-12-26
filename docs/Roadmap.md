@@ -1,6 +1,12 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G2C certified
+## Current checkpoint · G2D certified
+
+**26 December 2026 · Federal Foundation Completion Gate CLOSED** for deterministic T01 and recognized-source T02. [G2D certification](TAX-CONFIG-B2-G2D-CONSOLIDATED-FEDERAL-CERTIFICATION.md) includes R1 admission repairs, R2 date editing and R3 ordinary Roth scheduling. The owner confirmed both [native Windows scenarios](TAX-CONFIG-B2-G2D-NATIVE-WINDOWS-ACCEPTANCE.md) passed and accepted the bounded exit-1 result with the 222-test desktop recheck. Tag `aledrix-tax-config-b2-g2d-certified`.
+
+Estimator T03/T04 remains on hold for separate owner authorization. Pension and conditional source classification, investment taxation and analyzer restoration remain separate work.
+
+## Certified checkpoint · G2C
 
 **21 December 2026 · [G2C certified](TAX-CONFIG-B2-G2C-BOUNDED-NIIT-RESTORATION-AND-AUTHORITY-RECONCILIATION.md), [4/4 native Windows checks passed](TAX-CONFIG-B2-G2C-NATIVE-WINDOWS-ACCEPTANCE.md).** G2C reconciled 366/366 historical T02 groups. The 84 restored scenarios include all 12 approved admission transitions. Four authority conflicts were resolved while preserving distinct strict V4 and legacy V9 evidence. All 269 focused tests passed. Zero previously supported scenarios were lost. Coverage spans absent, Basic and Advanced legacy fields. Certification tag `aledrix-tax-config-b2-g2c-certified`. G2D retains consolidated bounded regression and the Federal Foundation Completion Gate remains open.
 
@@ -55,7 +61,7 @@ The owner authorized restoration of the remaining 12 bounded [T02 proposals](../
 
 ## Dependency order after R4E-D
 
-TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. Implementation beyond G2B requires separate owner approval.
+TAX-CONFIG-A completed the [audit](../TAX-CONFIG-A-FINANCIAL-MODE-DEPENDENCY-AUDIT.md) and [inventory](../TAX-CONFIG-A-MODE-DEPENDENCY-INVENTORY.csv). The [migration plan](../TAX-CONFIG-A-TARGET-ARCHITECTURE-AND-MIGRATION-PLAN.md) proposes Alternative A as the destination and C for incremental migration. B1 through B2-E2 reached scoped certification. G2D is the latest certified checkpoint. Further implementation requires separate owner approval.
 
 The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separation) targets all six combinations of state tax (`OFF`, `ESTIMATOR`, `INDIVIDUAL_STATE`) and federal NIIT (`OFF`, `ON`) for single and married households. Legacy mode dependencies and coverage gaps remain. Reuse canonical calculations, preserve financial safeguards and historical evidence, and obtain owner approval for material scope reductions. Basic and Advanced are reserved for future UI-only licensing, entirely deferred. Individual controls and menu options may remain visible but disabled.
 

@@ -25,6 +25,51 @@ import static org.junit.jupiter.api.Assertions.*;
 class FederalSuccessionCapabilityTest {
     @TempDir Path scratch;
 
+    @ParameterizedTest
+    @ValueSource(strings = {"I02null", "I02bas", "I02adv"})
+    void strictSavingsAndMixedRetirementUseTheirOwnAuthority(String route) throws Exception {
+        var savings = CompatibilityFixtures.planForResults(scratch, route + "-FL-strictSavings");
+        assertTrue(RothConversionConfiguration.scheduling(savings, false).survivorIra());
+        var strict = forward(savings);
+        assertEquals(4, strict.snapshotVersion());
+        var years = assertInstanceOf(ProjectionExecutionResult.Completed.class, strict.execute()).completedYears();
+        assertEquals(40000, years.getFirst().getRequiredMinimumDistribution().intValueExact());
+        for (var year : years) {
+            assertNull(BoundedNiitProjectionTest.niit(year).boundedExclusions());
+            assertEquals(20000, year.getRothConversion().intValueExact());
+        }
+        var six = CompatibilityFixtures.planForResults(scratch, route + "-FL-sixFamily");
+        assertFalse(ProjectionEngine.hasExcludedOpeningSource(six));
+        assertTrue(ProjectionEngine.supportsFederalOnlyRothEmployerSetup(six));
+        var mixed = forward(six);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, mixed.scope());
+        var result = assertInstanceOf(ProjectionExecutionResult.Completed.class, mixed.execute());
+        assertEquals(60000, result.completedYears().getFirst().getRequiredMinimumDistribution().intValueExact());
+        assertEquals(350000, result.rothSuccession().transfers().getFirst().amount().intValueExact());
+        assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                mixed.planDocument(), mixed.governmentRules(), mixed.niitRules(), null,
+                IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, mixed.beneficiaryRules()));
+    }
+
+    @Test
+    void savingsGrowthSelectsBoundedOnlyWithOpeningExposure() throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02null-FL-strictSavings");
+        plan.getAccountPortfolio().getAccounts().stream().filter(a -> a.getType() == AccountType.CHECKING)
+                .findFirst().orElseThrow().setCurrentBalance(BigDecimal.ZERO);
+        var assumptions = plan.getPlanningAssumptions();
+        var growth = new com.daviddunn.retirementplanner.domain.model.EconomicAssumptions(
+                new BigDecimal("0.04"), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO)
+                .withSpousalInheritance(assumptions.getEconomicAssumptions().getSpousalInheritance());
+        plan.setPlanningAssumptions(assumptions.withEconomicAssumptions(growth));
+        var mixed = forward(plan);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, mixed.scope());
+        var years = assertInstanceOf(ProjectionExecutionResult.Completed.class, mixed.execute()).completedYears();
+        assertTrue(BoundedNiitProjectionTest.niit(years.getFirst()).boundedExclusions().cashGrowth());
+        plan.getAccountPortfolio().getAccounts().stream().filter(a -> a.getType() == AccountType.SAVINGS)
+                .findFirst().orElseThrow().setCurrentBalance(BigDecimal.ZERO);
+        assertEquals(4, forward(plan).snapshotVersion());
+    }
+
     @Test
     void boundedBracketFillPricesTaxFromBrokerageWithNoLegacySelection() throws Exception {
         var original = BoundedNiitProjectionTest.fixture(AccountType.BROKERAGE, "0", "0", true);

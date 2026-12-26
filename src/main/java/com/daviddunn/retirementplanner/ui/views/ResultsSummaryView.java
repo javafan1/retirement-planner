@@ -2594,7 +2594,8 @@ public class ResultsSummaryView extends BorderPane {
         if (couple && displayedSnapshot != null && displayedSnapshot.independentTaxPolicy() && displayedSnapshot.federalOnly()) {
             inheritanceDisclosure = (inheritanceDisclosure + " " + displayedSnapshot.taxableSurvivorshipDisclosure()).strip();
         }
-        if (inheritanceDisclosure.isEmpty() && couple && (displayedSnapshot == null || !displayedSnapshot.independentTaxPolicy())
+        if (inheritanceDisclosure.isEmpty() && couple
+                && (displayedSnapshot == null ? plan.getIndependentTaxPolicy() == null : !displayedSnapshot.independentTaxPolicy())
                 && plan.getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance() != null) {
             inheritanceDisclosure = "Spousal retirement account inheritance. "
                     + com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence.NOTICE;

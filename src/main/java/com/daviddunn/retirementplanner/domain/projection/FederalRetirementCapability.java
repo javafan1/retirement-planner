@@ -9,6 +9,7 @@ import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.rules.GovernmentRules;
+import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
@@ -123,26 +124,29 @@ public record FederalRetirementCapability(
         if (policy != null) {
             plan.setIndependentTaxPolicy(policy);
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
-                throw new IllegalArgumentException("Federal rollover and survivor scheduling require state tax OFF.");
+                throw new IllegalArgumentException("Federal rollover and scheduling require state tax OFF.");
             }
         }
         var engine = new ProjectionEngine();
         var decision = engine.federalOnlyRetirementDecision(plan);
-        if (decision.status() == NO_FEDERAL_SUCCESSION_REQUIRED) {
-            if (policy != null) ProjectionEngine.requireOrdinaryFederalSchedule(plan);
-            return new Setup(decision, false);
+        boolean ordinary = decision.status() == NO_FEDERAL_SUCCESSION_REQUIRED;
+        if (ordinary) {
+            if (!RothConversionRequest.usesVersionedExecution(request)) return new Setup(decision, false);
+            SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
+            ProjectionEngine.requireOrdinaryFederalSchedule(plan);
+        } else {
+            decision.requireSupported();
         }
-        decision.requireSupported();
         var profile = select(plan, engine, () -> decision);
         requireSources(plan, profile, decision);
-        if (policy != null && IndependentTaxProjection.forwardScope(plan).isEmpty()) {
-            // V4 has a narrower product envelope than the V10 forward worker.
-            IndependentTaxProjection.requireCapability(plan, policy.options(), engine);
-        }
         if (profile == Profile.BOUNDED_NIIT) {
             NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+        } else if (ordinary && profile == Profile.ORDINARY) {
+            NonqualifiedAnnuityAdmission.requireSupported(plan, false, policy == null
+                    ? FinancialCalculationPolicy.modelsNiit(plan)
+                    : policy.options().niitMode() == NiitCalculationMode.ON);
         }
-        boolean survivorIra = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+        boolean survivorIra = !ordinary && decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                 && SpousalInheritanceAdmission.hasDeceasedIra(plan, decision.year());
         return new Setup(decision, survivorIra);
     }

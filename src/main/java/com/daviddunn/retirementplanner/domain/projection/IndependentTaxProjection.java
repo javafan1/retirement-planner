@@ -29,11 +29,12 @@ public final class IndependentTaxProjection {
     public enum FederalScope { STRICT_SUCCESSOR, BOUNDED }
 
     static boolean hasSpecialistProducts(RetirementPlan plan) {
-        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> {
-            var type = account.getType();
-            return type.isSepOrSimpleIra() || type == AccountType.ROLLOVER_IRA
-                    || type.isPretaxEmployerPlan() || type.isRothEmployerPlan();
-        });
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account -> isSpecialist(account.getType()));
+    }
+
+    private static boolean isSpecialist(AccountType type) {
+        return type.isSepOrSimpleIra() || type == AccountType.ROLLOVER_IRA
+                || type.isPretaxEmployerPlan() || type.isRothEmployerPlan();
     }
 
     public static java.util.Optional<FederalScope> forwardScope(RetirementPlan plan) {
@@ -49,9 +50,14 @@ public final class IndependentTaxProjection {
         boolean originalRoth = death.isPresent() && !specialist
                 && ProjectionEngine.hasExposedRothIraAtDeath(plan, death.getAsInt())
                 && !FederalRetirementIntegration.ordinaryIraSources(plan);
+        // Empty specialist placeholders alone do not move an ordinary V4 request to V10.
+        // The ordinary IRA schedules above keep their strict receipts even with an empty Brokerage.
+        boolean mixed = specialist && (death.isPresent() || plan.getAccountPortfolio().getAccounts().stream()
+                .anyMatch(account -> isSpecialist(account.getType()) && SpousalInheritanceAdmission.hasFinancialExposure(account)))
+                && ProjectionEngine.requiresMixedFederalNiit(plan, death);
         // Mixed specialist inputs already use the bounded profile's source guards.
         // For ordinary inputs preserve the established diagnostics for ineligible income and schedules.
-        if ((ProjectionEngine.hasExcludedOpeningSource(plan) || originalRoth)
+        if ((ProjectionEngine.hasExcludedOpeningSource(plan) || originalRoth || mixed)
                 && (specialist || supportsBoundedSources(plan, death.isPresent()))) {
             return java.util.Optional.of(FederalScope.BOUNDED);
         }
@@ -94,7 +100,7 @@ public final class IndependentTaxProjection {
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
                 modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
-        requireCapability(plan, options, engine);
+        requireCapability(plan, options);
         if (federalOnly && modeled) return engine.projectIndependentStrict(plan, null);
         return federalOnly ? engine.projectFederalOnly(plan) : engine.projectLiveNormalWithoutSpousalTreatment(plan);
     }
@@ -111,7 +117,7 @@ public final class IndependentTaxProjection {
             throw new UnsupportedOperationException("Independent tax execution is limited to federal-only NIIT or detailed Michigan without NIIT.");
         }
         var engine = ProjectionEngine.forIndependentTaxPolicy(new TaxFundingCalculator().withNiitMode(options.niitMode()));
-        requireCapability(plan, options, engine);
+        requireCapability(plan, options);
         // Options-only callers have no independent plan authority for a specialist profile.
         var policy = plan.getIndependentTaxPolicy();
         var outcome = !federalOnly ? engine.projectLiveNormalWithoutSpousalTreatment(plan)
@@ -120,10 +126,12 @@ public final class IndependentTaxProjection {
         return new Result(options, residence, outcome);
     }
 
-    static void requireCapability(RetirementPlan plan, TaxCalculationOptions options, ProjectionEngine engine) {
-        // Explicit OFF/OFF uses the federal worker's full retirement decision and source checks.
-        // A second inventory allowlist here used to send supported combinations back to raw Basic.
-        if (options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF) {
+    private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
+        // Explicit federal execution binds the selected worker and its own source,
+        // retirement and frozen-rule checks. Only compatibility callers need a raw mode.
+        var policy = plan.getIndependentTaxPolicy();
+        if (options.stateMode() == StateIncomeTaxMode.OFF
+                && (options.niitMode() == NiitCalculationMode.OFF || policy != null && options.equals(policy.options()))) {
             return;
         }
 
@@ -141,19 +149,6 @@ public final class IndependentTaxProjection {
         if (ordinary && accounts.size() == 1 && accounts.getFirst().getType() == AccountType.TRADITIONAL_IRA
                 && income.isEmpty() && !converts) {
             return;
-        }
-
-        // The federal worker validates the actual election, chronology and source authority.
-        if (options.stateMode() == StateIncomeTaxMode.OFF && plan.getIndependentTaxPolicy() != null
-                && options.equals(plan.getIndependentTaxPolicy().options())
-                && options.niitMode() == NiitCalculationMode.ON) {
-            if (FederalRetirementIntegration.ordinaryIraSources(plan)) return;
-            // V4 binds explicit pricing. The selected worker still checks the product
-            // inventory and source evidence. Specialist succession requires V10.
-            if (engine.federalOnlyRetirementDecision(plan).status()
-                    == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
-                return;
-            }
         }
 
         if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {

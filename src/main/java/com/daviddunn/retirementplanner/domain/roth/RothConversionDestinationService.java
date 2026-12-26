@@ -7,6 +7,7 @@ import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.projection.EffectiveHouseholdDeathView;
+import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
 
 import com.daviddunn.retirementplanner.domain.financial.RothEmployerAccount;
 import com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverLinkage;
@@ -33,6 +34,13 @@ public final class RothConversionDestinationService {
     public List<AccountOwnership> ownersRequiringDestination(
             RetirementPlan plan,
             RothConversionRequest request) {
+        return ownersRequiringDestination(plan, request, false);
+    }
+
+    public List<AccountOwnership> ownersRequiringDestination(
+            RetirementPlan plan,
+            RothConversionRequest request,
+            boolean federalOnly) {
         Objects.requireNonNull(plan);
         Objects.requireNonNull(request);
         RothConversionConfiguration.validateTransition(plan, request);
@@ -42,8 +50,12 @@ public final class RothConversionDestinationService {
 
         int startYear = plan.getPlanningAssumptions().getProjectionStartDate().getYear();
         int endYear = Math.addExact(startYear, plan.getPlanningAssumptions().getProjectionLengthYears() - 1);
-        boolean independentSchedule = plan.getIndependentTaxPolicy() != null && request.getScheduling() != null;
-        if (independentSchedule || request.getSourcePolicy() != null) endYear = Math.min(endYear, request.getScheduling().conversionEndYear());
+        boolean ordinaryLegacy = request.getScheduling() != null
+                && RothConversionConfiguration.ordinaryLegacyFederal(plan, federalOnly);
+        if (ordinaryLegacy) FederalRetirementCapability.requireSetup(plan, request);
+        boolean federalSchedule = request.getScheduling() != null
+                && (plan.getIndependentTaxPolicy() != null || ordinaryLegacy);
+        if (federalSchedule || request.getSourcePolicy() != null) endYear = Math.min(endYear, request.getScheduling().conversionEndYear());
         int firstScheduledYear = Math.max(startYear, request.getStartYear());
         if (firstScheduledYear > endYear) {
             return List.of();
@@ -72,7 +84,7 @@ public final class RothConversionDestinationService {
             if (!presentOwners.contains(owner) || hasDestination(accounts, owner)) {
                 continue;
             }
-            int lastScheduledYear = !independentSchedule ? endYear
+            int lastScheduledYear = !federalSchedule ? endYear
                     : Math.min(endYear, deaths.deathDate(owner).map(date -> date.getYear() - 1).orElse(endYear));
             boolean sourceUsableDuringSchedule = firstScheduledYear <= lastScheduledYear && accounts.stream()
                     .filter(account -> account.getOwnership() == owner)
@@ -87,11 +99,15 @@ public final class RothConversionDestinationService {
 
     /** Mutates only after request validation and all destination accounts have been prepared. */
     public ApplyResult apply(RetirementPlan plan, RothConversionRequest request) {
+        return apply(plan, request, false);
+    }
+
+    public ApplyResult apply(RetirementPlan plan, RothConversionRequest request, boolean federalOnly) {
         Objects.requireNonNull(plan);
         Objects.requireNonNull(request);
         RothConversionRequest originalRequest = plan.getRothConversionRequest();
         boolean requestChanged = !RothConversionConfiguration.same(originalRequest, request);
-        List<AccountOwnership> missingOwners = ownersRequiringDestination(plan, request);
+        List<AccountOwnership> missingOwners = ownersRequiringDestination(plan, request, federalOnly);
         AccountPortfolio portfolio = plan.getAccountPortfolio();
         List<Account> prepared = new ArrayList<>();
         for (AccountOwnership owner : missingOwners) {

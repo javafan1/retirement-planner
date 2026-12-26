@@ -695,7 +695,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         String scheduleStamp = "";
         if (ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY.equals(evidence.executionPolicy())
                 || ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY.equals(evidence.executionPolicy())
-                || (ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
+                || (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED
+                    || ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY.equals(evidence.executionPolicy())
                     || ProjectionEngine.FEDERAL_ONLY_403B_POLICY.equals(evidence.executionPolicy())
                     || ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(evidence.executionPolicy())
                     || ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY.equals(evidence.executionPolicy()))
@@ -1129,7 +1130,6 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var request = restoreInputs().getRothConversionRequest();
         if (!com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) return "";
         boolean survivorSchedule = federalSuccessionApplied();
-        if (!independent && !survivorSchedule && !provenance.contains(ROTH_POLICY)) return "";
         var schedule = request.getScheduling();
         String target = switch (request.getStrategy()) {
             case FIXED_AMOUNT -> " $" + request.getAnnualAmount().toPlainString();

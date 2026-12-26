@@ -6,6 +6,7 @@ import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
+import com.daviddunn.retirementplanner.domain.model.TaxTreatment;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable.Reason;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
@@ -54,7 +55,7 @@ public final class FederalRetirementIntegration {
     }
 
     static boolean supportsStrictIraSuccession(RetirementPlan plan) {
-        if (!ordinaryIraSources(plan)
+        if (!strictIraSources(plan)
                 || !supportedSchedule(plan) || plan.getConditionalBenefits().stream().anyMatch(b -> !b.excludesLifePrincipal())) {
             return false;
         }
@@ -66,7 +67,14 @@ public final class FederalRetirementIntegration {
         }
     }
 
+    // The original Roth scope and conditional combinations retain their reviewed inventory.
     static boolean ordinaryIraSources(RetirementPlan plan) {
+        return strictIraSources(plan) && plan.getAccountPortfolio().getAccounts().stream()
+                .noneMatch(account -> account.getType().getTaxTreatment() == TaxTreatment.CASH
+                        && account.getType() != AccountType.CHECKING);
+    }
+
+    private static boolean strictIraSources(RetirementPlan plan) {
         var accounts = plan.getAccountPortfolio().getAccounts();
         var assumptions = plan.getPlanningAssumptions();
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
@@ -77,8 +85,8 @@ public final class FederalRetirementIntegration {
                         && SpousalInheritanceAdmission.hasFinancialExposure(account)
                         && deaths.deathDate(account.getOwnership()).filter(date -> date.getYear() < last).isPresent())
                 && accounts.stream().allMatch(account -> switch (account.getType()) {
-                    case TRADITIONAL_IRA, ROTH_IRA, CHECKING, BROKERAGE -> true;
-                    default -> false;
+                    case TRADITIONAL_IRA, ROTH_IRA, BROKERAGE -> true;
+                    default -> account.getType().getTaxTreatment() == TaxTreatment.CASH;
                 });
     }
 
@@ -134,6 +142,7 @@ public final class FederalRetirementIntegration {
                     "Advanced designated Roth employer execution requires one original designated Roth employer product family.");
         }
         for (var account : accounts) {
+            if (account.getType().getTaxTreatment() == TaxTreatment.CASH) continue;
             switch (account.getType()) {
                 case ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B, ROTH_IRA -> {
                     if (account.getOpeningRmdAccountData() != null) {
@@ -141,7 +150,6 @@ public final class FederalRetirementIntegration {
                                 account.getType() + " has unresolved opening RMD evidence.");
                     }
                 }
-                case CHECKING, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> { }
                 default -> throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                         "Advanced designated Roth employer execution does not support " + account.getType() + ".");
             }
@@ -164,6 +172,7 @@ public final class FederalRetirementIntegration {
                     "Frozen Advanced employer execution requires one original pretax employer product family.");
         }
         for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (account.getType().getTaxTreatment() == TaxTreatment.CASH) continue;
             switch (account.getType()) {
                 case SEP_IRA, SIMPLE_IRA, TRADITIONAL_IRA, ROLLOVER_IRA -> {
                     if (account.getType().isSepOrSimpleIra() && !sepSimple) {
@@ -189,7 +198,6 @@ public final class FederalRetirementIntegration {
                                 "Advanced federal IRA succession does not admit a deceased spouse's Roth IRA.");
                     }
                 }
-                case CHECKING, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> { }
                 default -> throw new SpousalIraRmdUnavailable(decision.year(), Reason.UNSUPPORTED_POLICY_OR_ACCOUNT,
                         "Advanced federal IRA succession does not support " + account.getType() + ".");
             }

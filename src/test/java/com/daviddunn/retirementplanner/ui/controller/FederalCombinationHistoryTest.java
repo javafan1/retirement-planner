@@ -9,6 +9,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -25,6 +26,93 @@ class FederalCombinationHistoryTest {
                 a.getWithdrawalAssumptions(), new DeathScenarioAssumptions(DeathScenario.BOTH_SURVIVE, null),
                 a.getProjectionLengthYears(), a.getProjectionStartDate(), a.getStateTaxAssumptions()));
         return plan;
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "L01,2,false", "L03,2,false", "I02null,4,false", "I02bas,4,false", "I02adv,4,true",
+            "L03,9,false", "I02null,10,true"})
+    void ordinarySchedulesRetainTheAppliedWindowAndHouseholdCutoff(
+            String route, int version, boolean preference) throws Exception {
+        var id = route + "-MI-coupleSpouseDiesRmdConvertSched" + (version >= 9 ? "Broker" : "");
+        var plan = bothAlive(new CompatibilityFixtures(directory).create(id).plan());
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var result = session.observe(id, new CompatibilityFixtures.Scenario(plan, preference));
+            assertEquals(version, result.get("authority"), result::toString);
+            var accepted = session.controller.getAcceptedProjectionSnapshot();
+            assertFalse(accepted.federalSuccessionApplied());
+            assertTrue(accepted.rothSchedulingDisclosure().contains("household RMDs"));
+            assertTrue(accepted.rothSchedulingDisclosure().contains("Original sources only"));
+            var years = accepted.restoreProjection().getYears();
+            assertEquals(List.of(0, 25000, 25000, 25000),
+                    years.stream().map(y -> y.getRothConversion().intValueExact()).toList());
+            for (var year : years) {
+                var receipt = year.getIncomeSources().stream().flatMap(s -> s.niit().stream()).findFirst();
+                assertEquals(!route.equals("L01"), receipt.isPresent());
+                receipt.ifPresent(n -> assertEquals(version >= 9, n.boundedExclusions() != null));
+            }
+            rejectChangedWindow(accepted);
+            StateAdmissionTest.verifyHistory(directory, session.controller, accepted);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"positive", "positiveClean", "positiveTarget", "positiveCleanTarget",
+            "productConvert-SEP_IRA-PRIMARY",
+            "productConvert-SIMPLE_IRA-PRIMARY", "productConvertClosed-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "productConvertAvailable-TRADITIONAL_GOVERNMENTAL_457B-PRIMARY",
+            "productConvertAvailable-TRADITIONAL_401K-PRIMARY", "productConvertAvailable-TRADITIONAL_403B-PRIMARY",
+            "productConvert-ROLLOVER_IRA-PRIMARY", "singleConvertBroker", "singleConvert"})
+    void oneTimeV1MatchesTheEstablishedOrdinaryWorker(String profile) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        for (var route : List.of("L03", "I02null", "I02bas", "I02adv")) {
+            String id = route + "-MI-" + profile;
+            var scenario = fixtures.create(id);
+            var plan = scenario.plan();
+            if (profile.endsWith("Target")) {
+                plan.setRothConversionRequest(new RothConversionRequest(true, 2030, BigDecimal.ZERO,
+                        RothConversionStopRule.NEVER, RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET,
+                        RothConversionFrequency.ONE_TIME, new BigDecimal("267800")));
+            }
+            var request = plan.getRothConversionRequest();
+            try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+                var reference = session.observe(id, scenario);
+                assertEquals("CALCULATED", reference.get("outcome"), () -> id + reference.get("msg"));
+                var original = session.controller.getAcceptedProjectionSnapshot();
+                var scheduled = original.restoreExecutionPlan();
+                scheduled.setRothConversionRequest(new RothConversionRequest(true, request.getStartYear(),
+                        request.getAnnualAmount(), null, request.getStrategy(), request.getFrequency(),
+                        request.getCustomTargetTaxableIncome(), new RothConversionRequest.Scheduling(1,
+                                request.getStartYear(), RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR)));
+                var setup = RothConversionConfiguration.scheduling(scheduled, true);
+                assertTrue(setup.supported(), () -> id + setup.guidance());
+                assertFalse(setup.survivorIra());
+                var current = session.observe(id, new CompatibilityFixtures.Scenario(scheduled, false));
+                for (String field : List.of("authority", "schema", "rows", "evidence", "replay", "ledgerDigest")) {
+                    assertEquals(reference.get(field), current.get(field), () -> id + " " + field + current.get("msg"));
+                }
+                var snapshot = session.controller.getAcceptedProjectionSnapshot();
+                assertEquals(original.annual(), snapshot.annual());
+                var first = snapshot.restoreProjection().getFirstYear();
+                var receipt = com.daviddunn.retirementplanner.domain.projection.BoundedNiitProjectionTest.niit(first);
+                assertEquals(first.getAdjustedGrossIncome(), receipt.magi());
+                if (profile.startsWith("positive")) {
+                    assertEquals(21888, receipt.tax().movePointRight(2).intValueExact());
+                    assertEquals(5760, receipt.taxableAnnuities().intValueExact());
+                    if (profile.endsWith("Target")) {
+                        assertTrue(first.getFederalTaxableIncome().subtract(new BigDecimal("267800")).abs()
+                                .compareTo(new BigDecimal("0.01")) <= 0);
+                    } else {
+                        assertEquals(294240, first.getRothConversion().intValueExact());
+                        assertEquals(profile.equals("positiveClean") ? 1410960 : 1063920,
+                                first.getAnnualMedicarePremium().movePointRight(2).intValueExact());
+                    }
+                } else {
+                    assertEquals(profile.contains("Closed") ? 0 : 25000, first.getRothConversion().intValueExact());
+                    assertEquals(0, receipt.tax().signum());
+                }
+            }
+        }
     }
 
     @ParameterizedTest
@@ -132,14 +220,15 @@ class FederalCombinationHistoryTest {
     }
 
     private static void rejectChangedWindow(CompleteProjectionSnapshot snapshot) {
-        var original = CompleteProjectionSnapshot.FrozenIndependentTaxInputs.decode(snapshot.inputsDocument());
-        var changed = original.planDocument().replace("\"conversionEndYear\":2037", "\"conversionEndYear\":2036");
-        assertNotEquals(original.planDocument(), changed);
-        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(changed, original.governmentRules(), null);
+        var original = snapshot.inputsDocument();
+        var changed = original.replace("\"conversionEndYear\":2037", "\"conversionEndYear\":2036")
+                .replace("\\\"conversionEndYear\\\":2037", "\\\"conversionEndYear\\\":2036");
+        assertNotEquals(original, changed);
         var failure = assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot(
                 snapshot.version(), snapshot.id(), snapshot.owner(), snapshot.sourcePlanId(), snapshot.acceptedAt(),
-                inputs.document(), CompleteProjectionSnapshot.digest(inputs.document()), snapshot.provenance(),
+                changed, CompleteProjectionSnapshot.digest(changed), snapshot.provenance(),
                 snapshot.annual(), snapshot.nonInvestable(), snapshot.summary(), snapshot.people()));
-        assertTrue(failure.getMessage().contains("differs from frozen economic replay"), failure::getMessage);
+        assertTrue(failure.getMessage().contains(snapshot.independentTaxPolicy()
+                ? "differs from frozen economic replay" : "replay"), failure::getMessage);
     }
 }

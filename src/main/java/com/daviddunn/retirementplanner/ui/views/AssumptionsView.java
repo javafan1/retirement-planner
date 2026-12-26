@@ -5,6 +5,7 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 
 import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.state.AlabamaPensionPreflight;
 import com.daviddunn.retirementplanner.ui.controls.AlabamaPensionNotice;
 
@@ -124,6 +125,7 @@ public class AssumptionsView extends VBox {
     private final Button applyButton = new Button("Apply");
     private final Button cancelButton = new Button("Cancel");
     private final ToggleGroup inheritanceChoices = new ToggleGroup();
+    private final Label inheritanceNotice = new Label();
     private final VBox inheritanceControls = createInheritanceControls();
     private final ReadOnlyBooleanWrapper dirty = new ReadOnlyBooleanWrapper();
     private boolean loading;
@@ -811,14 +813,13 @@ public class AssumptionsView extends VBox {
 
         var help = new Label("Both choices keep the assets in the surviving household. Employer plans may restrict "
                 + "payouts and rollovers. The proposed treatments use supported planning assumptions.");
-        var notice = new Label(SpousalInheritancePlanningEvidence.EDITOR_NOTICE);
-        notice.setId("spousal-inheritance-pending");
-        for (var label : List.of(help, notice)) {
+        inheritanceNotice.setId("spousal-inheritance-pending");
+        for (var label : List.of(help, inheritanceNotice)) {
             label.setWrapText(true);
             label.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
             label.getStyleClass().add("assumptions-optional-help");
         }
-        var controls = new VBox(6, sectionHeading("Spousal Retirement Account Inheritance"), owner, beneficiary, help, notice);
+        var controls = new VBox(6, sectionHeading("Spousal Retirement Account Inheritance"), owner, beneficiary, help, inheritanceNotice);
         controls.setId("spousal-inheritance-settings");
         controls.setMinWidth(0);
         return controls;
@@ -1366,6 +1367,11 @@ public class AssumptionsView extends VBox {
 
     private void updateHouseholdPresentation() {
         boolean couple = currentPlan.getHousehold().hasSpouse();
+        var policy = currentPlan.getIndependentTaxPolicy();
+        inheritanceNotice.setText(policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF
+                ? "The federal projection applies the selected treatment to eligible accounts. "
+                    + "Review Results for the applied ownership, required distributions and rollovers."
+                : SpousalInheritancePlanningEvidence.EDITOR_NOTICE);
         coupleHousehold.set(couple);
         inheritanceControls.setVisible(couple);
         inheritanceControls.setManaged(couple);
@@ -1858,11 +1864,13 @@ public class AssumptionsView extends VBox {
 
     private void updateOpeningRmdButtonVisibility() {
 
-        boolean required = currentPlan != null
-                && new OpeningRmdWorkflowService().isRequired(currentPlan);
+        boolean stale = currentPlan != null && !OpeningRmdWorkflowService.staleAccounts(currentPlan).isEmpty();
+        boolean visible = stale || currentPlan != null && new OpeningRmdWorkflowService().isRequired(currentPlan);
 
-        openingRmdButton.setVisible(required);
-        openingRmdButton.setManaged(required);
+        openingRmdButton.setVisible(visible);
+        openingRmdButton.setManaged(visible);
+        openingRmdButton.setText(stale
+                ? "Review Opening RMD Information..." : "Opening RMD Information...");
     }
 
     private void notifyPlanChanged() {

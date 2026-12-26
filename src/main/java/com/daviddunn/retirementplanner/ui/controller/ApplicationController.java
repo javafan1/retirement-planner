@@ -8,6 +8,7 @@ import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasLowIncomeDiagnostic;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasProjectionUnavailableException;
+import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.state.ArkansasPensionPreflight;
 import com.daviddunn.retirementplanner.domain.projection.Projection;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
@@ -173,6 +174,18 @@ public class ApplicationController {
     public boolean isRestoredProjectionMode() { return restoredProjectionMode; }
     public String getProjectionSnapshotNotice() {
         var accepted = getAcceptedProjectionSnapshot();
+        var policy = currentPlan == null ? null : currentPlan.getIndependentTaxPolicy();
+        if (policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
+            // The Florida spousal schema and legacy mode checks below do not describe federal results.
+            if (currentFundingFailure != null) return "Projection not completed: insufficient eligible funds.";
+            if (accepted == null) return projectionSnapshotNotice;
+            if (!accepted.independentTaxPolicy() || !accepted.matches(currentPlan)) {
+                return "Outdated projection. Recalculate to use the current inputs with state income tax OFF and NIIT "
+                        + policy.options().niitMode() + ".";
+            }
+            if (currentProjection == null) return projectionSnapshotNotice;
+            return (projectionSnapshotNotice + " " + accepted.independentTaxDisclosure()).strip();
+        }
         if (accepted != null && accepted.arkansasHistory() && !accepted.calculationSemanticsCurrent()) {
             return "Historical Arkansas projection restored with its original inputs and policies. " + projectionSnapshotNotice;
         }
@@ -2117,6 +2130,37 @@ public class ApplicationController {
 
     public void invalidateProjection() {
         projectionChanged();
+    }
+
+    /** Synchronous federal Apply keeps the last accepted display if the edited inputs are refused. */
+    public Projection recalculateLegacyFederalProjection() {
+        var plan = currentPlan;
+        var revision = sourcePlanRevision;
+        var accepted = getAcceptedProjectionSnapshot();
+        var projection = currentProjection;
+        var details = currentDetailsContext;
+        var chart = currentDetailsChart;
+        var summary = currentProjectionSummary;
+        var assets = currentNonInvestableAssetProjections;
+        var assumptions = currentProjectionAssumptions;
+        invalidateProjection();
+        try {
+            return getCurrentProjection();
+        } catch (IllegalArgumentException | IllegalStateException refusal) {
+            if (currentPlan == plan && revision == sourcePlanRevision && currentProjection == null
+                    && projection != null && accepted != null && accepted == getAcceptedProjectionSnapshot()
+                    && details != null && accepted.id().equals(details.runId())) {
+                currentDetailsContext = details;
+                currentDetailsChart = chart;
+                currentProjectionSummary = summary;
+                currentNonInvestableAssetProjections = assets;
+                currentProjectionAssumptions = assumptions;
+                currentProjection = projection;
+                restoredProjectionMode = true;
+                projectionSnapshotNotice = "Projection refused. Previous results retain their original inputs and tax policy.";
+            }
+            throw refusal;
+        }
     }
 
     /** Financial applicability is separate from exact configured-document swap eligibility. */
