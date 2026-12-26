@@ -80,11 +80,11 @@ sealed interface AnnualStateTaxPolicy {
     }
 
     record Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules,
-            Set<Account> qualifiedRoth, BoundedNiitAuthority brokerage)
+            boolean independent, Set<Account> qualifiedRoth, BoundedNiitAuthority brokerage)
             implements AnnualStateTaxPolicy {
         Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules,
-                List<Account> admittedAccounts) {
-            this(assumptions, rules, admittedAccounts.stream()
+                boolean independent, List<Account> admittedAccounts) {
+            this(assumptions, rules, independent, admittedAccounts.stream()
                             .filter(a -> a.getType() == AccountType.ROTH_IRA || a.getType().isRothEmployerPlan())
                             .collect(java.util.stream.Collectors.toUnmodifiableSet()),
                     new BoundedNiitAuthority(admittedAccounts));
@@ -110,11 +110,13 @@ sealed interface AnnualStateTaxPolicy {
             income = TaxIncomeAttribution.attach(income, sources, year);
             var context = new BasicStateTaxEstimator.AnnualContext(planning.getProjectionStartDate().getYear(),
                     year, planning.getEconomicAssumptions().getGeneralInflationRate());
-            var result = BasicEstimatedTaxFundingCover.solve(new BasicEstimatedTaxFundingCover.Request(
+            var request = new BasicEstimatedTaxFundingCover.Request(
                     in.portfolio(), in.availableHouseholdCash(),
                     planning.getWithdrawalAssumptions().getWithdrawalStrategyType(), income, in.filing(),
-                    in.annualRules(), assumptions, planning.getStateTaxAssumptions().jurisdiction(), context, qualifiedRoth),
-                    brokerage);
+                    in.annualRules(), assumptions, planning.getStateTaxAssumptions().jurisdiction(), context, qualifiedRoth);
+            var result = independent
+                    ? BasicEstimatedTaxFundingCover.solveIndependent(request, brokerage, in.socialSecurity())
+                    : BasicEstimatedTaxFundingCover.solve(request, brokerage);
             return new Settlement(null, result.finalCandidate());
         }
     }

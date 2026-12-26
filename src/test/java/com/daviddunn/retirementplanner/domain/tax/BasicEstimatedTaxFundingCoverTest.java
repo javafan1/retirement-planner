@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
 import com.daviddunn.retirementplanner.domain.financial.*;
+import com.daviddunn.retirementplanner.domain.income.HouseholdSocialSecurityResult;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Purpose;
@@ -392,6 +393,64 @@ class BasicEstimatedTaxFundingCoverTest {
         return new GovernmentRules("synthetic", YEAR, rules.getEffectiveDate(), List.of(
                 new FederalTaxRules(FilingStatus.SINGLE, n(deduction), List.of(new FederalTaxBracket(ZERO, null, n(rate))))),
                 rules.getMichiganTaxRules(), rules.getIrmaaRules(), rules.getSocialSecurityTaxRules(), rules.getRmdRules());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"10000,100,0", "16000,0,1", "24999,50,2", "37000,100,3"})
+    void fundingRepricesBothSidesOfEachSocialSecurityTier(String spending, String inclusion, int tier) {
+        var request = withBenefits(spending, inclusion, ira("100000"));
+        var result = BasicEstimatedTaxFundingCover.solveIndependent(request,
+                new BoundedNiitAuthority(List.of()), HouseholdSocialSecurityResult.primaryOnly(n("18000")));
+        var last = result.finalCandidate();
+        var lower = result.lowerCent().orElseThrow();
+        assertTrue(last.covers());
+        assertFalse(lower.covers());
+        money("0.01", last.debit().subtract(lower.debit()));
+        for (var trial : List.of(last, lower)) {
+            var taxable = trial.federal().getTaxableSocialSecurity();
+            switch (tier) {
+                case 0 -> money("0", taxable);
+                case 1 -> money(trial.debit().multiply(n("0.50")).toPlainString(), taxable);
+                case 2 -> money(n("4500").add(trial.debit().subtract(n("1")).multiply(n("0.85"))).toPlainString(), taxable);
+                case 3 -> money("15300", taxable);
+                default -> fail();
+            }
+            money(taxable.multiply(n(inclusion)).movePointLeft(2).toPlainString(),
+                    trial.state().estimate().includedSocialSecurity());
+            money(n(spending).add(trial.debit()).add(taxable).toPlainString(), trial.federal().getAdjustedGrossIncome());
+        }
+        if (tier == 1) covered(result, "777.78", "671.11");
+    }
+
+    @Test
+    void lastCentExhaustsIraAndUsesBrokerageWithoutAddingGainsToTaxableBenefits() {
+        var brokerage = new BrokerageAccount("Brokerage", PRIMARY, n("0.005"));
+        var request = withBenefits("16000", "0", ira("16777.775"), brokerage);
+        var authority = new BoundedNiitAuthority(List.of(brokerage));
+        var selected = HouseholdSocialSecurityResult.primaryOnly(n("18000"));
+        var result = BasicEstimatedTaxFundingCover.solveIndependent(request, authority, selected);
+        var last = covered(result, "777.78", "671.11");
+        money("388.8875", last.federal().getTaxableSocialSecurity());
+        money("388.885", result.lowerCent().orElseThrow().federal().getTaxableSocialSecurity());
+        var source = last.income().getIncomeSources().getLast();
+        assertEquals(AccountType.BROKERAGE, source.account().orElseThrow().type());
+        money("0.005", source.grossAmount());
+        assertTrue(source.modeledTaxableAmount().isEmpty());
+        assertThrows(BasicEstimatedTaxFundingCover.Refusal.class, () ->
+                BasicEstimatedTaxFundingCover.solveIndependent(request, authority, HouseholdSocialSecurityResult.zero()));
+    }
+
+    private static BasicEstimatedTaxFundingCover.Request withBenefits(String spending, String inclusion, Account... accounts) {
+        var base = request(rules, spending, "0", "4", "0", TAX_DEFERRED_FIRST, Set.of(), accounts);
+        var sources = new java.util.ArrayList<>(base.income().getIncomeSources());
+        sources.add(new IncomeSourceAttribution(Kind.SOCIAL_SECURITY, Purpose.INCOME, Optional.of(PRIMARY),
+                Optional.empty(), Optional.empty(), "Social Security", n("18000"), Optional.empty(),
+                java.util.OptionalInt.of(YEAR), Optional.empty()));
+        var income = new TaxIncome(ZERO, n("18000"), n(spending), ZERO, ZERO, sources);
+        var assumptions = new BasicStateTaxEstimatorAssumptions(1, base.residence(), n("4"), n(inclusion),
+                ZERO, n("100"), n("100"), ZERO, false, BasicStateTaxEstimatorAssumptions.Review.ACCEPTED);
+        return new BasicEstimatedTaxFundingCover.Request(base.eligiblePortfolio(), ZERO, base.strategy(), income,
+                base.filingStatus(), rules, assumptions, base.residence(), base.context(), Set.of());
     }
 
     private static TraditionalIRA ira(String balance) {

@@ -92,7 +92,7 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         details.setId("basic-state-details");
         details.setExpanded(false);
         InputHelp.install(rate, "Enter a planning percentage from 0 through 20. A catalog rate, where available, is a starting suggestion for review.");
-        InputHelp.install(socialSecurity, "The estimator cannot yet fund taxes with positive Social Security benefits.");
+        InputHelp.install(socialSecurity, "For independent ESTIMATOR with NIIT off, enter 0 to 100% of federally taxable Social Security. A zero inclusion still allows federal tax on benefits. Legacy Basic does not support positive benefits.");
         InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the estimate.");
         InputHelp.install(pretax, "Enter the percentage of taxable traditional retirement distributions, including required minimum distributions.");
         InputHelp.install(conversion, "This assumption is saved for future use. Active Roth conversions are currently unsupported.");

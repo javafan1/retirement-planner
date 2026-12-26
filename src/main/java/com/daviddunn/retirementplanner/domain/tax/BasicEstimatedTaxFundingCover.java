@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
 import com.daviddunn.retirementplanner.domain.financial.Account;
+import com.daviddunn.retirementplanner.domain.income.HouseholdSocialSecurityResult;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
@@ -94,7 +95,18 @@ public final class BasicEstimatedTaxFundingCover {
 
     /** Only the original Brokerage identities are used here. Federal pricing remains explicitly NIIT OFF. */
     public static Result solve(Request request, BoundedNiitAuthority brokerage) {
-        validate(request, Objects.requireNonNull(brokerage));
+        return solve(request, brokerage, Optional.empty());
+    }
+
+    /** T03 fixes gross benefits for the year. Each candidate prices its own taxable portion. */
+    public static Result solveIndependent(Request request, BoundedNiitAuthority brokerage,
+            HouseholdSocialSecurityResult selected) {
+        return solve(request, brokerage, Optional.of(selected));
+    }
+
+    private static Result solve(Request request, BoundedNiitAuthority brokerage,
+            Optional<HouseholdSocialSecurityResult> selected) {
+        validate(request, Objects.requireNonNull(brokerage), selected);
         var strategy = WithdrawalStrategyFactory.create(request.strategy());
         var capacity = request.eligiblePortfolio().getTotalBalance();
         var debit = BigDecimal.ZERO.setScale(2);
@@ -113,7 +125,8 @@ public final class BasicEstimatedTaxFundingCover {
             }
 
             // Each source draws min(balance, max(0, debit - preceding balances)).
-            // Exact fractional boundaries preserve nondecreasing taxable withdrawals and liability.
+            // For fixed gross benefits, taxable Social Security is nondecreasing in pretax withdrawals
+            // through both thresholds and the cap. Nonnegative state inclusions preserve this ordering.
             // Every cent below this next bound still fails against the current payment requirement.
             debit = candidate.paymentRequired().subtract(request.householdCash()).setScale(2, RoundingMode.CEILING);
             if (debit.compareTo(capacity) > 0) {
@@ -143,16 +156,20 @@ public final class BasicEstimatedTaxFundingCover {
         return new Candidate(allocation, income, federal, state, request.householdCash().add(debit));
     }
 
-    private static void validate(Request request, BoundedNiitAuthority brokerage) {
+    private static void validate(Request request, BoundedNiitAuthority brokerage,
+            Optional<HouseholdSocialSecurityResult> selected) {
         Objects.requireNonNull(request);
+        var grossBenefits = selected.map(HouseholdSocialSecurityResult::householdBenefit).orElse(BigDecimal.ZERO);
         if (request.rules().getTaxYear() != request.context().taxYear()
-                || request.income().getSocialSecurityIncome().signum() != 0
+                || request.income().getSocialSecurityIncome().compareTo(grossBenefits) != 0
                 || FinancialCalculationPolicy.modelsNiit(request.income().getIncomeSources())
                 || request.income().getIncomeSources().stream()
                         .anyMatch(source -> source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING
                                 || source.niit().isPresent())) {
             throw new Refusal(Reason.UNSUPPORTED_INPUT,
-                    "Basic funding requires matching annual rules and income before tax funding, with Social Security and NIIT outside this proof.");
+                    selected.isPresent()
+                            ? "Estimator funding requires matching annual rules, selected benefits and pre-funding income with NIIT off."
+                            : "Basic funding requires matching annual rules and income before tax funding, with Social Security and NIIT outside this proof.");
         }
         // Spending can exhaust an account before pricing. Check original identity even at zero balance.
         for (var source : request.income().getIncomeSources()) {

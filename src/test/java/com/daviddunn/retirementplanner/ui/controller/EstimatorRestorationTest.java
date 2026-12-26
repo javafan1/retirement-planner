@@ -115,7 +115,8 @@ class EstimatorRestorationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I03null-MI-singleRmdEmployer", "I03bas-MI-singleRmdEmployer", "I03adv-MI-singleRmdEmployer",
+    @ValueSource(strings = {"I03null-MI-singleRmdPensionSS", "I03adv-MI-coupleSSLatePrimaryDiesNoExposure",
+            "I03null-MI-singleRmdEmployer", "I03bas-MI-singleRmdEmployer", "I03adv-MI-singleRmdEmployer",
             "I03null-MI-coupleRmd", "I03bas-MI-couplePrimaryDiesNoExposurePensionSurv",
             "I03adv-MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv"})
     void changedReviewOrCancellationCannotReplaceAcceptedHistory(String id) throws Exception {

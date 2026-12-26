@@ -297,7 +297,11 @@ Married households start Married Filing Jointly, keep joint filing through the d
 
 Ordinary owner access is a planning assumption. Actual plan or employment restrictions and early-distribution penalties are outside the model. Availability in the projection does not establish legal access, penalty-free treatment, rollover rights or conversion eligibility.
 
-Positive Social Security remains outside estimator funding even with zero state inclusion. Standalone inherited IRAs, exposed retirement succession, conditional benefits and annuities, active Roth conversions and T04 remain unsupported here. Independent policy selection and analyzer support remain separate work.
+**[EST-RESTORE-4](TAX-CONFIG-B2-EST-RESTORE-4-SOCIAL-SECURITY-INTEGRATION.md) · Certified Social Security coverage in independent T03 (ESTIMATOR with NIIT OFF).** Selected retirement benefits, spousal excess and survivor payments supply gross household cash once. The estimator uses the same annual selections and recipient identities as the projection. Death changes payments and Medicare coverage from January 1. Joint filing continues through that year, followed by Single.
+
+The reviewed Social Security percentage applies to the **federally taxable portion**. At 100% the estimate includes that entire portion. At 0% the state estimate excludes it, while federal tax still applies under the modeled rules. An additional pretax withdrawal can increase taxable benefits, federal tax, the state estimate and Medicare premiums. Each funding trial uses its actual payers. Each premium retry starts again from the year's opening position. Medicare is a separate expense and never reduces gross benefits a second time.
+
+This extension preserves the existing claiming, survivor and earnings-test assumptions. Legacy Basic V3 still refuses positive benefits. Standalone inherited IRAs, exposed retirement succession, conditional benefits and annuities, active Roth conversions and T04 remain unsupported here. Independent policy selection and analyzer support remain separate work.
 
 The estimator applies the reviewed residence, percentage, inclusion settings and deduction. A reference rate is a starting assumption only. This method does not run a detailed jurisdiction calculator. State OFF removes state and local pricing and funding. It leaves federal eligibility, distributions, Medicare and federal tax in force. A jurisdiction with a modeled zero general income tax still has a detailed state result. An unsupported detailed jurisdiction has no zero or estimator fallback.
 

@@ -162,9 +162,24 @@ class MarriedEstimatorTest {
             var plan = fixture(profile);
             assertThrows(IllegalArgumentException.class, () -> project(plan), profile);
         }
+    }
+
+    @Test
+    void positiveBenefitsAndBothOwnerMinimumsUseIndependentPricingOnly() throws Exception {
         var plan = fixture("RmdSS");
-        assertThrows(com.daviddunn.retirementplanner.domain.tax.BasicEstimatedTaxFundingCover.Refusal.class,
-                () -> project(plan));
+        var year = project(plan).getLast();
+        assertTrue(year.getGuaranteedIncome().signum() > 0);
+        money(year.getSocialSecurityResult().householdBenefit().toPlainString(), year.getGuaranteedIncome());
+        var owners = year.getIncomeSources().stream().filter(s -> s.kind() == IncomeSourceAttribution.Kind.RMD)
+                .map(s -> s.owner().orElseThrow()).collect(java.util.stream.Collectors.toSet());
+        assertEquals(java.util.Set.of(PRIMARY, SPOUSE), owners);
+        assertTrue(year.getTaxableSocialSecurity().signum() > 0);
+        var estimate = year.basicEstimatedStateTax().orElseThrow().estimate();
+        money("0", estimate.includedSocialSecurity());
+        money(year.getTaxableSocialSecurity().toPlainString(), estimate.federalIncome().socialSecurity());
+        money(year.getRmdDistributedInProjection().toPlainString(), estimate.federalIncome().pretaxDistributions());
+        var legacy = CompatibilityFixtures.planForResults(folder, "L02-MI-coupleRmdSS");
+        assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectBasicEstimated(legacy, rules));
     }
 
     @Test

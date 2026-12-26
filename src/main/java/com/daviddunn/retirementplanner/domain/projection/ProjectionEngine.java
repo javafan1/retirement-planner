@@ -523,7 +523,7 @@ public class ProjectionEngine {
         } else {
             SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         }
-        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding,
+        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding, independent,
                 independent ? plan.getAccountPortfolio().getAccounts() : List.of());
         var funding = new TaxFundingCalculator().withoutStateLocalTax();
         if (independent) funding = funding.withNiitMode(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF);

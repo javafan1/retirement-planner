@@ -198,7 +198,7 @@ final class CapabilityComparison implements AutoCloseable {
     void verify() {
         assertTrue(discrepancies.isEmpty(), () -> String.join("\n", discrepancies));
         assertEquals(3063, counts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(1618, counts.get("EXACT_FAMILY"));
+        assertEquals(1625, counts.get("EXACT_FAMILY"));
         assertFalse(counts.containsKey("EXECUTION_ERROR"));
         assertEquals(142, bounded);
         assertEquals(50, estimatorStates.size());

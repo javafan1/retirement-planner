@@ -1470,6 +1470,15 @@ class ProjectionPdfExportTest {
         verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-3");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"single", "Primary", "Spouse"})
+    void estimatorBenefitHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = example.equals("single") ? EstimatorAccountsTest.benefits(folder, example, "40565.20", "100")
+                : EstimatorAccountsTest.benefits(folder, example, "44000", "50");
+        verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-4");
+    }
+
     private static void verifyEstimatorHistory(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
             String phase) throws Exception {
@@ -1481,13 +1490,16 @@ class ProjectionPdfExportTest {
         assertTrue(original.independentEstimator());
         assertEquals(example.equals("joint"), original.appliesTaxableSurvivorship());
         controller.saveAs(folder.resolve("original.json"));
-        controller.saveCurrentAsBaseline("Without deduction");
+        boolean benefits = phase.equals("est-restore-4");
+        controller.saveCurrentAsBaseline(benefits ? "Original inclusion" : "Without deduction");
         var review = plan.getBasicStateTaxEstimatorAssumptions();
         controller.applyBasicStateTaxEstimatorAssumptions(plan,
                 new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
-                        1, review.jurisdiction(), review.planningRate(), review.socialSecurityInclusion(),
+                        1, review.jurisdiction(), review.planningRate(),
+                        benefits ? BigDecimal.ZERO : review.socialSecurityInclusion(),
                         review.pensionAnnuityInclusion(), review.pretaxDistributionInclusion(),
-                        review.rothConversionInclusion(), new BigDecimal("10000"), true, review.review()));
+                        review.rothConversionInclusion(), benefits ? BigDecimal.ZERO : new BigDecimal("10000"),
+                        !benefits, review.review()));
         assertFalse(controller.currentProjectionDeterministicallyApplicable());
         runIndependentNiit(controller);
         var edited = controller.getAcceptedProjectionSnapshot();
@@ -1525,6 +1537,27 @@ class ProjectionPdfExportTest {
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
+                if (benefits) {
+                    assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                    assertTrue(pdf.contains("Social Security Claiming Age"), pdf);
+                    var first = projection.getFirstYear();
+                    var estimate = first.basicEstimatedStateTax().orElseThrow().estimate();
+                    assertEquals(expected == original, estimate.includedSocialSecurity().signum() > 0);
+                    assertTrue(first.getTaxableSocialSecurity().signum() > 0);
+                    assertTrue(pdf.contains(String.format(java.util.Locale.US, "%,.2f", first.getStateIncomeTax())), pdf);
+                    if (example.equals("single")) {
+                        assertF1Money(expected == original ? "7676.6795" : "7299.628", first.getTaxableSocialSecurity());
+                        assertF1Money(expected == original ? "1547.59" : "1202.48", first.getStateIncomeTax());
+                        assertF1Money(expected == original ? "3737.27" : "3293.68", first.getTaxFundingWithdrawal());
+                    } else {
+                        assertF1Money(expected == original ? "1019.42" : "970.71", first.getStateIncomeTax());
+                        var survivor = projection.getYears().getLast();
+                        assertF1Money("18000", survivor.getSocialSecurityResult().householdBenefit());
+                        assertF1Money(expected == original ? "1660.64" : "1400.96", survivor.getStateIncomeTax());
+                        assertF1Money(expected == original ? "4862.68" : "4528.90", survivor.getTaxFundingWithdrawal());
+                    }
+                    return;
+                }
                 if (example.equals("mixed") || example.equals("opening")) {
                     assertTrue(header.contains("Brokerage basis is unknown"), header);
                     assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);

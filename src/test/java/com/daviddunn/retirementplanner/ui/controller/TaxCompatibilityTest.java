@@ -100,7 +100,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1608, "EXPECTED_REFUSAL", 1443), totals);
+            assertEquals(Map.of("CALCULATED", 1615, "EXPECTED_REFUSAL", 1436), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -119,6 +119,13 @@ class TaxCompatibilityTest {
             }
             capabilities.verify();
         }
+        // Restore the seven exact funding refusals before reversing earlier account admissions.
+        assertEquals("24ac8227994ab78171353d45656c6bd89bfba55f3bb0f10834e360c846863f6c",
+                ApprovedAdmissions.reconstructEstimatorThree("compatibility"));
+        assertEquals("12a67eaa6e226ef5c51ab169bf398db6892fc16624761f0af0b76e590e8bb488",
+                ApprovedAdmissions.reconstructEstimatorThree("policy"));
+        assertEquals("dfcab5d88efb9e3013f0255d912cbeabd59aadb79bd31cbe4e51b0a68f16f4b7",
+                ApprovedAdmissions.reconstructEstimatorThree("capability"));
         // Reverse eight C28 admissions and the newly reached Social Security funding refusal.
         assertEquals("be4239062ea3d80c76bcba01904901c784e874dd77c3768428d235a732f6b3b5",
                 ApprovedAdmissions.reconstructEstimatorTwo("compatibility"));
@@ -176,12 +183,12 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // EST-RESTORE-3 live streams, including the eight newly calculated histories.
-        assertEquals("24ac8227994ab78171353d45656c6bd89bfba55f3bb0f10834e360c846863f6c",
+        // EST-RESTORE-4 live streams after the seven reviewed T03 benefit admissions.
+        assertEquals("534008ec0d82aca2e6aa7e287486f386b591f456f52a1f4917e93231d0972633",
                 digest(Files.readString(output)));
-        assertEquals("12a67eaa6e226ef5c51ab169bf398db6892fc16624761f0af0b76e590e8bb488",
+        assertEquals("ed32feef83190ccc410fa7d8ec8f70853256870161f8ca872f9c66854937a2b6",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("dfcab5d88efb9e3013f0255d912cbeabd59aadb79bd31cbe4e51b0a68f16f4b7",
+        assertEquals("43de236b8c71d7588f6f84a9a7e19c45f8e9b384a847a5bd4624c431b9a27129",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 

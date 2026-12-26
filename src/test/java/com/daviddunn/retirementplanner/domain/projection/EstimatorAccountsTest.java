@@ -4,6 +4,8 @@ import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
 import com.daviddunn.retirementplanner.domain.financial.Expense;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
+import com.daviddunn.retirementplanner.domain.income.SocialSecurityBenefitSelection;
+import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
@@ -66,6 +68,22 @@ public class EstimatorAccountsTest {
         assertEquals(ProjectionExecutionResult.Status.COMPLETED, result.status());
         for (var y : result.completedYears()) {
             var cash = y.getHouseholdCashSettlement();
+            var ss = y.getSocialSecurityResult();
+            var receipts = y.getIncomeSources().stream()
+                    .filter(s -> s.kind() == IncomeSourceAttribution.Kind.SOCIAL_SECURITY).toList();
+            assertEquals(receipts.size(), receipts.stream().map(IncomeSourceAttribution::owner).distinct().count());
+            for (var source : receipts) {
+                var owner = source.owner().orElseThrow();
+                assertTrue(owner == PRIMARY || owner == SPOUSE);
+                amount(owner == PRIMARY ? ss.primarySelectedBenefit() : ss.spouseSelectedBenefit(), source.grossAmount());
+                assertTrue(source.modeledTaxableAmount().isEmpty());
+            }
+            amount(ss.householdBenefit(), receipts.stream().map(IncomeSourceAttribution::grossAmount)
+                    .reduce(ZERO, BigDecimal::add));
+            var estimate = y.basicEstimatedStateTax().orElseThrow().estimate();
+            amount(y.getTaxableSocialSecurity(), estimate.federalIncome().socialSecurity());
+            amount(y.getTaxableSocialSecurity().multiply(estimate.assumptions().socialSecurityInclusion())
+                    .movePointLeft(2), estimate.includedSocialSecurity());
             amount(y.getBeginningInvestableAssets().add(y.getInvestmentGrowth()).add(y.getGuaranteedIncome())
                     .subtract(cash.ordinaryExpenses()).subtract(y.getAnnualMedicarePremium())
                     .subtract(y.getTotalIncomeTax()), y.getEndingInvestableAssets());
@@ -313,6 +331,181 @@ public class EstimatorAccountsTest {
                 ProjectionEngine.projectIndependentEstimated(plan, rules));
         assertEquals(FundingFailure.Stage.WITHDRAWAL_ALLOCATION, failure.fundingFailure().stage());
         assertTrue(failure.completedYears().isEmpty());
+    }
+
+    public static RetirementPlan benefits(Path folder, String profile, String spending, String inclusion) throws IOException {
+        boolean single = profile.equals("single");
+        var start = LocalDate.of(2028, 1, 1);
+        var plan = fixture(folder, single ? "I03bas-MI-singleZero"
+                : "I03adv-MI-couple" + profile + "DiesLateNoExposureZero", TAXABLE_FIRST, start, single ? 1 : 3);
+        var household = plan.getHousehold();
+        household.addExpense(new Expense("Spending", new BigDecimal(spending)));
+        boolean spouseDies = profile.equals("Spouse");
+        add(plan, TRADITIONAL_IRA, single || spouseDies ? PRIMARY : SPOUSE, "500000");
+        var claim = com.daviddunn.retirementplanner.domain.income.SocialSecurityRetirementDateCalculator
+                .calculateRetirementClaimDate(household.getPrimaryPerson().getBirthDate(), 67);
+        household.getPrimaryPerson().addIncomeSource(new SocialSecurityIncome("Primary", PRIMARY,
+                claim, null, new BigDecimal(spouseDies ? "400" : "1500"), 67, ZERO));
+        if (!single) {
+            household.getSpouse().addIncomeSource(new SocialSecurityIncome("Spouse", SPOUSE,
+                    claim, null, new BigDecimal(spouseDies ? "1500" : "400"), 67, ZERO));
+        }
+        var review = plan.getBasicStateTaxEstimatorAssumptions();
+        plan.setBasicStateTaxEstimatorAssumptions(new BasicStateTaxEstimatorAssumptions(1, review.jurisdiction(),
+                review.planningRate(), new BigDecimal(inclusion), review.pensionAnnuityInclusion(),
+                review.pretaxDistributionInclusion(), review.rothConversionInclusion(), ZERO, false, review.review()));
+        return plan;
+    }
+
+    @Test
+    void fundingCrossesFirstThresholdEvenWhenStateExcludesBenefits() throws Exception {
+        var plan = benefits(folder, "single", "31565.20", "0");
+        assertThrows(BasicEstimatedTaxFundingCover.Refusal.class, () -> ProjectionEngine.projectBasicEstimated(plan, rules));
+        var y = project(plan).getFirst();
+        money("18000", y.getGuaranteedIncome());
+        money("16000", y.getPortfolioWithdrawal().subtract(y.getTaxFundingWithdrawal()));
+        amount(y.getTaxFundingWithdrawal().multiply(new BigDecimal("0.5")), y.getTaxableSocialSecurity());
+        assertTrue(y.getTaxableSocialSecurity().signum() > 0);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Primary", "Spouse"})
+    void spousalExcessThenSurvivorUsesJointThroughDeathAndSingleAfter(String death) throws Exception {
+        var years = project(benefits(folder, death, "44000", "50"));
+        var both = years.getFirst().getSocialSecurityResult();
+        money("27000", both.householdBenefit());
+        money("4200", death.equals("Primary") ? both.spouseSpousalExcessBenefit() : both.primarySpousalExcessBenefit());
+        for (var y : years.subList(1, 3)) {
+            var ss = y.getSocialSecurityResult();
+            money("18000", ss.householdBenefit());
+            assertEquals(SocialSecurityBenefitSelection.SURVIVOR,
+                    death.equals("Primary") ? ss.spouseSelection() : ss.primarySelection());
+        }
+        assertEquals(2, years.getFirst().getMedicarePremiumCalculation().coveredMedicareParticipants());
+        assertEquals(1, years.get(1).getMedicarePremiumCalculation().coveredMedicareParticipants());
+        assertEquals(com.daviddunn.retirementplanner.domain.rules.FilingStatus.MARRIED_FILING_JOINTLY,
+                years.get(1).getIrmaaBracket().getFilingStatus());
+        assertEquals(com.daviddunn.retirementplanner.domain.rules.FilingStatus.SINGLE,
+                years.get(2).getIrmaaBracket().getFilingStatus());
+        // Death year retains the joint $32,200 deduction and $32,000 combined-income threshold.
+        money("3446.15", years.get(1).getTaxableSocialSecurity());
+        money("33338.45", years.get(1).getAdjustedGrossIncome());
+        money("113.845", years.get(1).getFederalIncomeTax());
+        money("3202.03945", years.get(2).getFederalIncomeTax());
+        money("11552.85375", years.get(2).getTaxableSocialSecurity());
+        assertTrue(years.get(2).getTaxableSocialSecurity().compareTo(years.get(1).getTaxableSocialSecurity()) > 0);
+    }
+
+    @Test
+    void fundedBenefitCapAndMedicareRepricingUseTheSameAnnualCash() throws Exception {
+        var plan = benefits(folder, "single", "94000", "100");
+        var year = project(plan).getFirst();
+        money("15300", year.getTaxableSocialSecurity());
+        var beforeFunding = year.getAdjustedGrossIncome().subtract(year.getTaxFundingWithdrawal());
+        assertTrue(beforeFunding.compareTo(new BigDecimal("109000")) < 0);
+        assertTrue(year.getModifiedAdjustedGrossIncome().compareTo(new BigDecimal("109000")) > 0);
+        assertTrue(year.getAnnualMedicarePremium().compareTo(new BigDecimal("2434.80")) > 0);
+        amount(year.getAnnualMedicarePremium().add(new BigDecimal("76000")).add(year.getTaxFundingWithdrawal())
+                .add(year.getTaxableSocialSecurity()), year.getModifiedAdjustedGrossIncome());
+        var ira = plan.getAccountPortfolio().getAccounts().getFirst();
+        ira.setCurrentBalance(year.getPortfolioWithdrawal());
+        amount(year.getTaxFundingWithdrawal(), project(plan).getFirst().getTaxFundingWithdrawal());
+        ira.setCurrentBalance(year.getPortfolioWithdrawal().subtract(new BigDecimal("0.01")));
+        assertEquals(BasicEstimatedTaxFundingCover.Reason.INSUFFICIENT_FUNDS,
+                assertThrows(BasicEstimatedTaxFundingCover.Refusal.class, () -> project(plan)).reason());
+        ira.setCurrentBalance(ZERO);
+        var failure = assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class,
+                ProjectionEngine.projectIndependentEstimated(plan, rules));
+        assertEquals(FundingFailure.Stage.WITHDRAWAL_ALLOCATION, failure.fundingFailure().stage());
+    }
+
+    @ParameterizedTest
+    @EnumSource(WithdrawalStrategyType.class)
+    void selectedBenefitsCoexistWithAllOriginalProductsAndRmds(WithdrawalStrategyType order) throws Exception {
+        for (var household : List.of("single", "couple")) {
+            var plan = fixture(folder, "I03null-MI-" + household + "SS", order, LocalDate.of(2035, 1, 1), 2);
+            plan.getHousehold().addExpense(new Expense("Additional spending", new BigDecimal("40000")));
+            for (var type : AccountType.values()) {
+                if (type == INHERITED_ROTH_IRA || type == INHERITED_TRADITIONAL_IRA) continue;
+                var owner = !plan.getHousehold().hasSpouse() ? PRIMARY : !type.requiresIndividualOwnership()
+                        ? JOINT : type == SEP_IRA || type == ROTH_403B ? SPOUSE : PRIMARY;
+                add(plan, type, owner, type.isSubjectToOwnerRmd() ? "30000" : "3000");
+            }
+            var years = project(plan);
+            var later = years.getLast();
+            assertEquals(18, later.getEndingAccountSnapshots().size());
+            assertTrue(later.getRmdDistributedInProjection().signum() > 0);
+            assertTrue(later.getTaxFundingWithdrawal().signum() > 0);
+            assertTrue(later.getTaxableSocialSecurity().signum() > 0);
+            assertTrue(years.stream().flatMap(y -> y.getIncomeSources().stream())
+                    .filter(s -> s.account().map(a -> a.type() == BROKERAGE).orElse(false))
+                    .allMatch(s -> s.modeledTaxableAmount().isEmpty()));
+        }
+    }
+
+    @Test
+    void untaxedBenefitsBecomeRetainedCashOnceAndFundLaterSpending() throws Exception {
+        var plan = benefits(folder, "single", "0", "100");
+        var p = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(p.getEconomicAssumptions(), p.getTaxAssumptions(),
+                p.getWithdrawalAssumptions(), p.getDeathScenarioAssumptions(), 2, p.getProjectionStartDate(),
+                p.getStateTaxAssumptions()));
+        plan.getHousehold().addExpense(new Expense("Later need", new BigDecimal("30000"),
+                com.daviddunn.retirementplanner.domain.financial.GrowthCategory.GENERAL, LocalDate.of(2029, 1, 1),
+                null, com.daviddunn.retirementplanner.domain.financial.ExpenseType.RECURRING));
+        var years = project(plan);
+        var first = years.getFirst();
+        money("0", first.getTaxableSocialSecurity());
+        money("1130.40", years.getLast().getEndingRetainedNonQualifiedAssets());
+        money("500000", years.getLast().getEndingBalance(plan.getAccountPortfolio().getAccounts().getFirst()));
+        money("0", first.getTaxFundingWithdrawal());
+        money("15565.20", first.getEndingRetainedNonQualifiedAssets());
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = AccountType.class, mode = EnumSource.Mode.EXCLUDE,
+            names = {"INHERITED_TRADITIONAL_IRA", "INHERITED_ROTH_IRA"})
+    void eachOriginalProductPaysSpendingAndTaxAlongsideBenefits(AccountType type) throws Exception {
+        var plan = benefits(folder, "single", "54000", "50");
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.removeAccount(portfolio.getAccounts().getFirst());
+        add(plan, type, PRIMARY, "100000");
+        plan.getHousehold().getPrimaryPerson().addIncomeSource(new com.daviddunn.retirementplanner.domain.income.Pension(
+                "Pension", PRIMARY, LocalDate.of(2026, 1, 1), null, new BigDecimal("3000"), ZERO, ZERO));
+        var y = project(plan).getFirst();
+        money("54000", y.getGuaranteedIncome());
+        var payments = y.getIncomeSources().stream().filter(s -> s.account().isPresent()).toList();
+        assertEquals(2, payments.size());
+        money("2434.80", payments.getFirst().grossAmount());
+        assertEquals(TAX_FUNDING, payments.getLast().purpose());
+        amount(y.getTaxFundingWithdrawal(), payments.getLast().grossAmount());
+        for (var payment : payments) {
+            assertEquals(type, payment.account().orElseThrow().type());
+            if (type == BROKERAGE) assertTrue(payment.modeledTaxableAmount().isEmpty());
+            else amount(type.isSubjectToOwnerRmd() ? payment.grossAmount() : ZERO,
+                    payment.modeledTaxableAmount().orElseThrow());
+        }
+        money(type.isSubjectToOwnerRmd() ? "15300" : "13850", y.getTaxableSocialSecurity());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Primary", "Spouse"})
+    void survivorPensionAndSelectedBenefitReachTheSameRecipient(String death) throws Exception {
+        var plan = benefits(folder, death, "60000", "50");
+        var primaryDies = death.equals("Primary");
+        var decedent = primaryDies ? plan.getHousehold().getPrimaryPerson() : plan.getHousehold().getSpouse();
+        decedent.addIncomeSource(new com.daviddunn.retirementplanner.domain.income.Pension("Pension",
+                primaryDies ? PRIMARY : SPOUSE, LocalDate.of(2026, 1, 1), null,
+                new BigDecimal("3000"), ZERO, new BigDecimal("1500")));
+        var years = project(plan);
+        money("63000", years.getFirst().getGuaranteedIncome());
+        for (var year : years.subList(1, 3)) {
+            money("36000", year.getGuaranteedIncome());
+            var pension = year.getIncomeSources().stream()
+                    .filter(s -> s.kind() == IncomeSourceAttribution.Kind.PENSION).findFirst().orElseThrow();
+            money("18000", pension.grossAmount());
+            assertEquals(primaryDies ? SPOUSE : PRIMARY, pension.owner().orElseThrow());
+        }
     }
 
     private static void money(String expected, BigDecimal actual) {

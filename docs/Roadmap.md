@@ -1,10 +1,16 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-4
+
+**26 December 2026 · [Social Security integration](TAX-CONFIG-B2-EST-RESTORE-4-SOCIAL-SECURITY-INTEGRATION.md).** Independent T03 funds positive retirement, spousal and survivor benefits across the existing 18-product scope. Federal taxability follows actual withdrawals even when state inclusion is zero. Seven permanent refusals became calculations, including six C29 cases and one previously blocked by C28. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-4-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-4-certified`.
+
+The proposed EST-RESTORE-5 increment requires separate approval. Combine ordinary taxable recurring and lump-sum conditional receipts where they share trigger, recipient, cash, tax and replay evidence. Keep life principal, annuity basis and contractual premiums distinct. Pair fixed and target conversions only after fixed execution and funded pricing reconcile. Exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation retain separate decisions. Run consolidated bounded regression at estimator certification.
+
 ## Certified checkpoint · EST-RESTORE-3
 
 **26 December 2026 · [Remaining accounts and funding](TAX-CONFIG-B2-EST-RESTORE-3-REMAINING-ACCOUNTS-AND-FUNDING.md).** Independent T03 now admits all 18 ordinary products for single and married households without exposed retirement succession. Both withdrawal orders, mixed portfolios, opening RMDs and tax funding use existing workers. Brokerage gains remain unknown and excluded. Eight C28 refusals became permanent admissions. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-3-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-3-certified`.
 
-Next proposed increment is positive Social Security through all funding and Medicare trials. Consider combining conditional recurring and lump-sum income once the same evidence covers both. Pair fixed and target conversions only after fixed execution and funded pricing reconcile. Exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation retain separate decisions. Run consolidated bounded regression at estimator certification.
+The account and funding limits above continue to apply with Social Security.
 
 ## Certified checkpoint · EST-RESTORE-2
 

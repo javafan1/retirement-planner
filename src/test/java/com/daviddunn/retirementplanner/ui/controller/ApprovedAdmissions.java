@@ -81,6 +81,22 @@ final class ApprovedAdmissions {
     private static final Set<String> RESTRICTED = inventory("C23", 24);
     private static final String BROKER_WITH_SS = "I03-MI-singleSurplusGrowBroker";
     private static final Map<String, Transition> ESTIMATOR_ACCOUNTS = estimatorAccounts();
+    private static final Transition SS_REFUSAL = new Transition("C29", "",
+            "Basic funding requires matching annual rules and income before tax funding, "
+                    + "with Social Security and NIIT outside this proof.",
+            "Refusal", "controlled execution/publication", "TEMPORARY_RESTORATION_BLOCKER",
+            "independent", "", "", Map.of());
+    private static final Map<String, Transition> BENEFITS = benefitAdmissions();
+
+    private static Map<String, Transition> benefitAdmissions() {
+        var changes = new HashMap<String, Transition>();
+        inventory("C29", 16).stream().filter(id -> id.startsWith("I03-"))
+                .forEach(id -> changes.put(id, SS_REFUSAL));
+        // The prior account gate masked this funding refusal until EST-RESTORE-3.
+        assertNull(changes.put(BROKER_WITH_SS, SS_REFUSAL));
+        assertEquals(7, changes.size());
+        return Map.copyOf(changes);
+    }
 
     private static Map<String, Transition> estimatorAccounts() {
         var products = Map.of(
@@ -147,20 +163,27 @@ final class ApprovedAdmissions {
 
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
         var account = ESTIMATOR_ACCOUNTS.get(id);
+        if (BENEFITS.containsKey(id)) {
+            var original = account == null ? SS_REFUSAL : account;
+            assertEquals(id, row.get("Scenario ID"));
+            assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
+            assertEquals(original.diagnostic(), row.get("Refusal message"), id);
+            assertEquals(original.exception() + " / " + original.stage(), row.get("Notes"), id);
+            assertEquals(original.classification(), row.get("Restriction classification"), id);
+            assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
+            assertEquals(4, result.get("authority"), id);
+            assertEquals(21, result.get("schema"), id);
+            assertEquals("INDEPENDENT_ESTIMATOR_NIIT_OFF_V1", result.get("stamp"), id);
+            result.put("registerClassification", "APPROVED_C29");
+            return true;
+        }
         if (account != null || id.startsWith("I03-") && (HOUSEHOLDS.contains(id) || RESTRICTED.contains(id))) {
             assertEquals(id, row.get("Scenario ID"));
             assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
             assertEquals(account == null ? SINGLE_ONLY : account.diagnostic(), row.get("Refusal message"), id);
             assertEquals("BasicProjectionUnavailable / independent admission", row.get("Notes"), id);
             assertEquals("TEMPORARY_RESTORATION_BLOCKER", row.get("Restriction classification"), id);
-            if (BROKER_WITH_SS.equals(id)) {
-                assertEquals("EXPECTED_REFUSAL", result.get("outcome"), id);
-                assertEquals("Refusal", result.get("result"), id);
-                assertEquals("controlled execution/publication", result.get("stage"), id);
-                assertEquals("Basic funding requires matching annual rules and income before tax funding, "
-                        + "with Social Security and NIIT outside this proof.", result.get("msg"), id);
-                result.put("registerClassification", row.get("Restriction classification"));
-            } else if (account != null || HOUSEHOLDS.contains(id)) {
+            if (account != null || HOUSEHOLDS.contains(id)) {
                 assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
                 assertEquals(4, result.get("authority"), id);
                 assertEquals(21, result.get("schema"), id);
@@ -240,8 +263,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "est2-tax-" + stream + ".jsonl");
     }
 
+    private static Path estimatorThree(String stream) {
+        return Path.of("target", "est3-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructEstimatorThree(String stream) throws IOException {
+        var previous = reverse(stream, BENEFITS, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(estimatorThree(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorTwo(String stream) throws IOException {
-        var previous = reverse(stream, ESTIMATOR_ACCOUNTS, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, ESTIMATOR_ACCOUNTS, estimatorThree(stream));
         Files.writeString(estimatorTwo(stream), previous);
         return digest(previous);
     }
@@ -311,7 +344,7 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!REGISTER.containsKey(id) && !old.group().equals("C23") && !old.group().equals("C28")) {
+                    } else if (!REGISTER.containsKey(id) && !Set.of("C23", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
                         String reason = switch (old.group()) {
@@ -337,7 +370,7 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", SEP.equals(id) || growth ? "POST_SELECTION_REFUSAL"
+                    row.put("comparison", SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
                             : REGISTER.containsKey(id) || old.group().equals("C23") || old.group().equals("C28")
                                     ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
