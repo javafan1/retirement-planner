@@ -33,14 +33,16 @@ class EstimatorDesktopTest {
             "I03adv,true,CA-estCA,1800.95", "I03adv,false,CA-estCA,1800.95",
             "I03null,false,MI-coupleBothPension,3060.00",
             "I03bas,true,MI-couplePrimaryDiesNoExposurePensionSurv,1568.64",
-            "I03adv,false,MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv,1568.64"})
+            "I03adv,false,MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv,1568.64",
+            "I03adv,false,MI-product-SEP_IRA-PRIMARY,1535.32",
+            "I03null,true,MI-coupleBothPensionBrokerRothEmployerReserve,3060.00"})
     void reviewAndRecalculateFromResults(String route, boolean preference, String profile, String stateTax) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var plan = fixtures.create(route + "-" + profile).plan();
         if (route.endsWith("null")) plan.copyFinancialCalculationModeFrom(fixtures.create("U01-MI-single").plan());
         var raw = plan.getFinancialCalculationMode();
         var saved = plan.getBasicStateTaxEstimatorAssumptions();
-        var file = plan.getHousehold().hasSpouse() ? directory.resolve("household.json")
+        var file = !profile.equals("CA-estCA") ? directory.resolve("plan.json")
                 : Files.createDirectories(Path.of("target", "est-restore-1")).resolve(route + "-CA.json");
         new JsonRetirementPlanRepository().save(plan, file);
         try (var session = new TaxCompatibilityTest.Session(directory, preference)) {

@@ -38,6 +38,8 @@ The 25 IDs are route-specific inputs, including nine pairs. The 16 L02 cases fir
 
 ## Recommended integration sequence
 
+**Follow-up.** [EST-RESTORE-3](TAX-CONFIG-B2-EST-RESTORE-3-REMAINING-ACCOUNTS-AND-FUNDING.md) certifies the first ordinary funding increment, including Brokerage under existing bounded exclusions. The original proposals below describe the position at EST-RESTORE-2.
+
 These are proposals for separate approvals. No prior production T03 success for the excluded families was established in the G inventory. History beyond the reviewed inventories is unknown. No supported product was removed.
 
 1. **Finish ordinary accounts and funding first.** Reuse the federal specialist admission and source evidence for SEP, SIMPLE and pretax governmental 457(b). Prove qualified Roth IRA and designated Roth withdrawals before passing qualified accounts to the existing cover. Verify mixed cash/pretax, retained cash, opening data, employer minima, ordering and shortages together. Keep Brokerage dependent on explicit basis, gains and income policy, and standalone inherited accounts on the inherited-distribution work. Owner accessibility remains a modeling assumption. Early penalties and actual plan restrictions are outside scope.

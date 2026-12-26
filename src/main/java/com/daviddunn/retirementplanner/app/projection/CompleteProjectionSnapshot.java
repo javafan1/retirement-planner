@@ -361,23 +361,33 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return independentTaxPolicy() && provenance.equals(INDEPENDENT_ESTIMATOR_POLICY);
     }
 
+    private static boolean hasFundedBrokerage(RetirementPlanSnapshot plan) {
+        return plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+                account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.BROKERAGE
+                        && account.getCurrentBalance().signum() > 0);
+    }
+
     public String independentTaxDisclosure() {
         if (!independentTaxPolicy()) return "";
         if (independentEstimator()) {
             var review = annual.years().getFirst().basicEstimate().estimate().assumptions();
-            return "State income tax: ESTIMATOR | " + review.jurisdiction().displayName()
-                    + (restoreInputs().getHousehold().hasSpouse() ? " | Household rate: "
+            var inputs = restoreInputs();
+            String disclosure = "State income tax: ESTIMATOR | " + review.jurisdiction().displayName()
+                    + (inputs.getHousehold().hasSpouse() ? " | Household rate: "
                             + review.planningRate().stripTrailingZeros().toPlainString() + "%" : "")
                     + " | NIIT: Not Modeled";
+            if (hasFundedBrokerage(inputs)) {
+                disclosure += " | Brokerage basis is unknown. Income and gains from Brokerage are excluded."
+                        + " Actual taxes, MAGI and Medicare premiums may differ.";
+            }
+            return disclosure;
         }
         if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
                 : "State income tax: OFF | NIIT: Not Modeled";
         boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
         String disclosure = "State income tax: Detailed State Calculations | Michigan | NIIT: "
                 + (modeled ? "CALCULATED" : "Not Modeled");
-        if (!modeled && restoreInputs().getAccountPortfolio().getAccounts().stream().anyMatch(account ->
-                account.getType() == com.daviddunn.retirementplanner.domain.model.AccountType.BROKERAGE
-                        && account.getCurrentBalance().signum() > 0)) {
+        if (!modeled && hasFundedBrokerage(restoreInputs())) {
             return disclosure + " | Brokerage basis is unknown. Unmodeled income and gains are excluded."
                     + " Actual federal and Michigan tax and MAGI may differ. NIIT may apply.";
         }
@@ -1164,8 +1174,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String yearlyFederalDisclosure() {
-        if (independentEstimator() && restoreInputs().getHousehold().hasSpouse()) {
-            return independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE;
+        if (independentEstimator()) {
+            var inputs = restoreInputs();
+            if (inputs.getHousehold().hasSpouse()) {
+                return independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE;
+            }
+            return hasFundedBrokerage(inputs) ? independentTaxDisclosure() : "";
         }
         if (!independentTaxPolicy() || !federalOnly()) return "";
         return (independentTaxDisclosure() + " | " + taxableSurvivorshipDisclosure() + " "

@@ -64,7 +64,10 @@ public record BasicStateTaxIncome(BigDecimal socialSecurity, BigDecimal pensionA
                 case CONDITIONAL_LUMP_SUM, CONDITIONAL_RECURRING ->
                         add(totals, Bucket.CONDITIONAL, taxable(source));
                 case ORDINARY_WITHDRAWAL -> {
-                    if (taxable(source).signum() != 0) throw unsupported();
+                    // Preserve the actual debit and unknown gain. Only classified cash has explicit zero principal tax.
+                    if (BoundedNiitAuthority.isBrokerageDebit(source)) {
+                        if (!BoundedNiitAuthority.hasUnknownGainProceeds(source)) throw unsupported();
+                    } else if (taxable(source).signum() != 0) throw unsupported();
                 }
                 case NIIT_EVIDENCE, FINANCIAL_CALCULATION_POLICY -> {
                     // Validated zero-income federal metadata.

@@ -1,7 +1,11 @@
 package com.daviddunn.retirementplanner.ui.controller;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.financial.Expense;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
+import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
+import com.daviddunn.retirementplanner.domain.projection.EstimatorAccountsTest;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import org.junit.jupiter.api.Test;
@@ -236,7 +240,10 @@ class EstimatorRestorationTest {
     @ParameterizedTest
     @ValueSource(strings = {"ROLLOVER_IRA-SPOUSE", "TRADITIONAL_401K-SPOUSE", "TRADITIONAL_403B-SPOUSE",
             "CERTIFICATE_OF_DEPOSIT-SPOUSE", "CERTIFICATE_OF_DEPOSIT-JOINT", "MONEY_MARKET-SPOUSE",
-            "MONEY_MARKET-JOINT", "TREASURY_BILLS-SPOUSE", "TREASURY_BILLS-JOINT"})
+            "MONEY_MARKET-JOINT", "TREASURY_BILLS-SPOUSE", "TREASURY_BILLS-JOINT",
+            "SEP_IRA-SPOUSE", "SIMPLE_IRA-SPOUSE", "TRADITIONAL_GOVERNMENTAL_457B-SPOUSE",
+            "ROTH_IRA-SPOUSE", "ROTH_401K-SPOUSE", "ROTH_403B-SPOUSE", "ROTH_GOVERNMENTAL_457B-SPOUSE",
+            "BROKERAGE-SPOUSE", "BROKERAGE-JOINT"})
     void additionalProductsKeepOwnershipInBothSavedRoles(String product) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         String id = "I03adv-MI-product-" + product;
@@ -249,6 +256,39 @@ class EstimatorRestorationTest {
             var owner = scenario.plan().getAccountPortfolio().getAccounts().getFirst().getOwnership();
             assertEquals(owner, snapshot.annual().accounts().getFirst().owner());
             StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Primary", "Spouse", "TaxableFirst"})
+    void brokeragePayersAndUnknownGainsSurviveSavedRoles(String example) throws Exception {
+        var taxableFirst = example.equals("TaxableFirst");
+        var plan = taxableFirst ? EstimatorAccountsTest.mixed(directory, WithdrawalStrategyType.TAXABLE_FIRST)
+                : CompatibilityFixtures.planForResults(directory, "I03adv-MI-couple" + example
+                        + "DiesNoExposure" + (example.equals("Primary") ? "SpouseOnly" : "") + "PensionBroker");
+        if (taxableFirst) {
+            var path = Files.createDirectories(Path.of("target", "est-restore-3")).resolve("taxable.json");
+            new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().save(plan, path);
+        } else {
+            plan.getHousehold().addExpense(new Expense("Additional spending", new BigDecimal("10000")));
+        }
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var observed = session.observe(example, new CompatibilityFixtures.Scenario(plan, false));
+            assertEquals("CALCULATED", observed.get("outcome"), observed::toString);
+            var original = session.controller.getAcceptedProjectionSnapshot();
+            var ledger = observed.get("ledger").toString();
+            if (taxableFirst) {
+                assertTrue(ledger.contains("Spending withdrawal") && ledger.contains("Tax funding"), ledger);
+            } else {
+                var survivor = example.equals("Primary") ? "SPOUSE" : "PRIMARY";
+                assertTrue(ledger.contains("Tax funding (" + survivor + ")"), ledger);
+                assertTrue(original.appliesTaxableSurvivorship());
+            }
+            var brokerage = original.restoreProjection().getYears().stream().flatMap(y -> y.getIncomeSources().stream())
+                    .filter(s -> s.account().filter(a -> a.type() == AccountType.BROKERAGE).isPresent()).toList();
+            assertFalse(brokerage.isEmpty());
+            assertTrue(brokerage.stream().allMatch(s -> s.modeledTaxableAmount().isEmpty()));
+            StateAdmissionTest.verifyHistory(directory, session.controller, original);
         }
     }
 

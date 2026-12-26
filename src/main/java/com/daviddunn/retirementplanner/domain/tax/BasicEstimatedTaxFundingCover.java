@@ -23,7 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
-/** Bounded Basic-only pricing. The caller owns account eligibility and household settlement. */
+/** Bounded estimator pricing. The caller owns account eligibility and household settlement. */
 public final class BasicEstimatedTaxFundingCover {
     // validate rejects modeled NIIT before any price, including the adjacent-cent proof.
     private static final FederalTaxCalculator FEDERAL = new FederalTaxCalculator(NiitCalculationMode.OFF, null);
@@ -89,7 +89,12 @@ public final class BasicEstimatedTaxFundingCover {
     }
 
     public static Result solve(Request request) {
-        validate(request);
+        return solve(request, new BoundedNiitAuthority(java.util.List.of()));
+    }
+
+    /** Only the original Brokerage identities are used here. Federal pricing remains explicitly NIIT OFF. */
+    public static Result solve(Request request, BoundedNiitAuthority brokerage) {
+        validate(request, Objects.requireNonNull(brokerage));
         var strategy = WithdrawalStrategyFactory.create(request.strategy());
         var capacity = request.eligiblePortfolio().getTotalBalance();
         var debit = BigDecimal.ZERO.setScale(2);
@@ -138,7 +143,7 @@ public final class BasicEstimatedTaxFundingCover {
         return new Candidate(allocation, income, federal, state, request.householdCash().add(debit));
     }
 
-    private static void validate(Request request) {
+    private static void validate(Request request, BoundedNiitAuthority brokerage) {
         Objects.requireNonNull(request);
         if (request.rules().getTaxYear() != request.context().taxYear()
                 || request.income().getSocialSecurityIncome().signum() != 0
@@ -149,6 +154,13 @@ public final class BasicEstimatedTaxFundingCover {
             throw new Refusal(Reason.UNSUPPORTED_INPUT,
                     "Basic funding requires matching annual rules and income before tax funding, with Social Security and NIIT outside this proof.");
         }
+        // Spending can exhaust an account before pricing. Check original identity even at zero balance.
+        for (var source : request.income().getIncomeSources()) {
+            if (brokerage.isBrokerageWithdrawal(source)
+                    && source.account().filter(brokerage::includesBrokerage).isEmpty()) {
+                throw new Refusal(Reason.UNSUPPORTED_INPUT, "Brokerage spending requires an admitted original account.");
+            }
+        }
         requireNonnegativeBalance(request.householdCash());
         requireNonnegativeBalance(request.eligiblePortfolio().getRetainedNonQualifiedAssets());
         Set<Account> accounts = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -158,6 +170,7 @@ public final class BasicEstimatedTaxFundingCover {
             var treatment = account.getType().getTaxTreatment();
             if (!accounts.add(account)
                     || row.getBalance().signum() > 0 && (treatment == TaxTreatment.TAXABLE
+                            && !brokerage.includesBrokerage(IncomeSourceAttribution.AccountReference.capture(account))
                     || treatment == TaxTreatment.ROTH && !request.qualifiedRothAccounts().contains(account))) {
                 throw new Refusal(Reason.UNSUPPORTED_INPUT,
                         "Basic funding requires distinguishable accounts, classified cash or pretax funds, and qualified Roth funds.");

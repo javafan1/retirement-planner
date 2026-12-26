@@ -21,19 +21,31 @@ public final class BoundedNiitAuthority {
                 .map(AccountReference::capture).collect(Collectors.toUnmodifiableSet());
     }
 
+    boolean includesBrokerage(AccountReference account) {
+        return brokerageAccounts.contains(account);
+    }
+
     boolean isBrokerageWithdrawal(IncomeSourceAttribution source) {
+        return isBrokerageDebit(source);
+    }
+
+    static boolean isBrokerageDebit(IncomeSourceAttribution source) {
         return source.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL
                 && source.account().map(reference -> reference.type() == AccountType.BROKERAGE).orElse(false);
     }
 
     void requireBrokerageWithdrawal(IncomeSourceAttribution source) {
-        if (source.account().filter(brokerageAccounts::contains).isEmpty()
-                || source.grossAmount().signum() <= 0 || source.modeledTaxableAmount().isPresent()
-                || source.owner().isEmpty() || source.destination().isPresent()
-                || (source.purpose() != IncomeSourceAttribution.Purpose.CASH_FLOW
-                    && source.purpose() != IncomeSourceAttribution.Purpose.TAX_FUNDING)) {
+        if (source.account().filter(this::includesBrokerage).isEmpty() || !hasUnknownGainProceeds(source)) {
             throw new NiitUnsupportedInputException("Brokerage proceeds require an original account, a spending or funding debit, and unknown taxable gain.");
         }
+    }
+
+    /** Shared receipt evidence only. Using this exclusion does not enable NIIT. */
+    static boolean hasUnknownGainProceeds(IncomeSourceAttribution source) {
+        return isBrokerageDebit(source) && source.grossAmount().signum() > 0
+                && source.modeledTaxableAmount().isEmpty() && source.owner().isPresent() && source.destination().isEmpty()
+                && (source.purpose() == IncomeSourceAttribution.Purpose.CASH_FLOW
+                    || source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING);
     }
 
     /** Applicability in the completed year, separate from the recognized amounts in its NIIT receipt. */

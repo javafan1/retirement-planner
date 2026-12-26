@@ -156,7 +156,7 @@ Important caveat: the current `RetirementPlanSnapshot` stores references to exis
 - Add or update focused domain tests for every financial or projection behavior change.
 - Cover boundary ages and years, partial first years, RMD eligibility and prior-year snapshots, withdrawal ordering, tax-bracket boundaries, tax-funding feedback, Roth schedules/stop rules/bracket fill, persistence round trips, and baseline comparisons when applicable.
 - Use the existing builders and `TestDataFactory` helpers where appropriate.
-- Run relevant targeted tests first, then the full Maven test suite: `mvn test`.
+- Run focused Maven tests first. Apply the risk-based verification policy below when selecting additional suites.
 - Do not consider a task complete if tests fail.
 
 # Autonomy and command execution
@@ -198,7 +198,7 @@ Once the user has authorized a specific implementation task, Codex may autonomou
 - Inspect all files relevant to that task.
 - Modify files necessary to implement that task.
 - Add or modify focused tests.
-- Run targeted tests and the full Maven test suite.
+- Run focused tests, applicable compatibility comparisons and any required bounded regression.
 - Fix compilation errors directly caused by the requested implementation.
 - Fix test failures directly caused by the requested implementation when the fix is clearly within the approved behavior.
 - Make small supporting changes necessary to complete the requested task.
@@ -280,7 +280,7 @@ For an authorized implementation task, Codex should normally continue until:
 
 1. The requested implementation is complete.
 2. Relevant focused tests pass.
-3. The full Maven test suite passes, when practical.
+3. The additional verification required by the risk-based policy passes.
 4. The results and files changed have been reported.
 
 Do not commit changes unless the user separately requests a commit.
@@ -292,7 +292,7 @@ Do not commit changes unless the user separately requests a commit.
 - Preserve existing behavior unless the requested change explicitly requires otherwise.
 - Before making significant architectural changes, explain the proposed approach.
 - Inspect the relevant domain code and tests before changing calculation behavior.
-- After implementation, run the relevant tests and then the full Maven test suite.
+- After implementation, follow the incremental testing and risk-based verification policies below.
 - Report exactly which files were changed and which tests were run.
 - Do not consider a task complete if tests fail.
 - If Maven is unavailable in the environment, report that clearly; do not claim Maven tests were run.
@@ -942,3 +942,20 @@ Obtain owner authorization before making material destructive, financial policy 
 This policy applies during the pre-production development period.
 
 Before Aledrix enters active production, establish a formal production compatibility, persistence versioning, migration and data-retention policy appropriate for customer-owned financial plans and projection history.
+
+
+## Incremental Testing and Verification Efficiency
+
+- Prefer focused automated tests covering changed functionality and affected dependencies.
+- Reuse certified evidence when relevant implementation, inputs, rules and dependencies remain unchanged.
+- Run permanent compatibility comparisons when financial behavior, admission, shared funding or calculation logic materially changes.
+- Reserve complete bounded regression for consolidated certification milestones or material shared-engine changes that invalidate prior evidence.
+- For incremental estimator restoration, defer the complete 7,000+ bounded suite to consolidated estimator certification unless a material shared-engine change invalidates prior evidence.
+- Limit native Windows acceptance to new or materially changed user workflows.
+- Do not repeat successful tests solely for documentation, Git checkpointing or certification.
+- Avoid redundant audits, overlapping test executions and repeated generation of existing evidence.
+- Never delete, disable, weaken or regenerate protected financial assertions merely to reduce testing effort.
+- Document reused evidence, verification coverage and remaining risks.
+- Escalate to broader testing when targeted verification reveals unexplained differences or cross-feature risks.
+
+The objective is efficient, risk-based verification without compromising financial correctness or previously certified functionality.

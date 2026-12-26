@@ -163,6 +163,29 @@ class BasicEstimatedTaxFundingCoverTest {
     }
 
     @Test
+    void brokerageExhaustionRetainsUnknownGainAndProvesTheAdjacentRothDebit() {
+        var brokerage = new BrokerageAccount("Proceeds", PRIMARY, n("2000.001"));
+        var roth = new RothIRA("Qualified", PRIMARY, n("3000"));
+        var request = request(rules, "40000", "0", "4", "0", TAX_DEFERRED_FIRST, Set.of(roth),
+                ira("40000"), brokerage, roth);
+        var result = BasicEstimatedTaxFundingCover.solve(request, new BoundedNiitAuthority(List.of(brokerage)));
+        var last = covered(result, "4220", "1600");
+        money("40000", last.federal().getAdjustedGrossIncome());
+        money("2620", last.federal().getFederalIncomeTax());
+        money("4219.99", result.lowerCent().orElseThrow().debit());
+        money("4220", result.lowerCent().orElseThrow().liability());
+        var receipts = last.income().getIncomeSources().stream().filter(s -> s.purpose() == Purpose.TAX_FUNDING).toList();
+        assertEquals(2, receipts.size());
+        money("2000.001", receipts.getFirst().grossAmount());
+        assertTrue(receipts.getFirst().modeledTaxableAmount().isEmpty());
+        money("2219.999", receipts.getLast().grossAmount());
+        money("0", receipts.getLast().modeledTaxableAmount().orElseThrow());
+        var impostor = new BrokerageAccount("Proceeds", PRIMARY, n("2000.001"));
+        assertThrows(BasicEstimatedTaxFundingCover.Refusal.class,
+                () -> BasicEstimatedTaxFundingCover.solve(request, new BoundedNiitAuthority(List.of(impostor))));
+    }
+
+    @Test
     void refusesExhaustedFundsUnclassifiedSourcesAndIneligibleRoth() {
         refusal(BasicEstimatedTaxFundingCover.Reason.INSUFFICIENT_FUNDS, request(rules, "40000", "0",
                 "4", "0", TAX_DEFERRED_FIRST, Set.of(), ira("40000")));

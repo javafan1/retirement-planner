@@ -429,6 +429,12 @@ public class ProjectionEngine {
     }
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
+        var policy = plan.getIndependentTaxPolicy();
+        return unsupportedEstimatedAccount(plan, policy != null && policy.options().stateMode() == StateIncomeTaxMode.ESTIMATOR
+                && policy.options().niitMode() == NiitCalculationMode.OFF);
+    }
+
+    private static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan, boolean independent) {
         boolean married = plan.getHousehold().hasSpouse();
         var accounts = plan.getAccountPortfolio().getAccounts();
         Account extension = null;
@@ -444,6 +450,11 @@ public class ProjectionEngine {
             }
             switch (type) {
                 case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> { }
+                case SEP_IRA, SIMPLE_IRA, TRADITIONAL_GOVERNMENTAL_457B, ROTH_IRA, ROTH_401K,
+                        ROTH_403B, ROTH_GOVERNMENTAL_457B, BROKERAGE -> {
+                    if (!independent) return Optional.of(account);
+                    if (extension == null) extension = account;
+                }
                 case ROLLOVER_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
                         CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS -> {
                     if (extension == null) extension = account;
@@ -459,11 +470,14 @@ public class ProjectionEngine {
         }
         if (extension == null) return Optional.empty();
 
-        // Only the additional products require B2-D's bounded funding evidence. Zero balances
-        // cannot fund a debit. IRA aggregation and separate employer minima were verified apart.
         var planning = plan.getPlanningAssumptions();
-        if (getFilingStatus(planning) != (married ? FilingStatus.MARRIED_FILING_JOINTLY : FilingStatus.SINGLE)
-                || accounts.stream().anyMatch(a -> a.getOpeningRmdAccountData() != null)
+        if (getFilingStatus(planning) != (married ? FilingStatus.MARRIED_FILING_JOINTLY : FilingStatus.SINGLE)) {
+            return Optional.of(extension);
+        }
+        if (independent) return Optional.empty();
+
+        // Legacy V3 keeps B2-D's narrower funding and opening-data evidence.
+        if (accounts.stream().anyMatch(a -> a.getOpeningRmdAccountData() != null)
                 || cash && pretax || rollover && employer
                 || accounts.size() > 1 && planning.getWithdrawalAssumptions().getWithdrawalStrategyType()
                         != WithdrawalStrategyType.TAXABLE_FIRST) {
@@ -499,7 +513,7 @@ public class ProjectionEngine {
         if ((!independent && plan.getHousehold().hasSpouse()) || !plan.getConditionalBenefits().isEmpty()
                 || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
                 || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
-                || unsupportedEstimatedAccount(plan).isPresent()) {
+                || unsupportedEstimatedAccount(plan, independent).isPresent()) {
             throw new IllegalArgumentException(independent
                     ? "Estimator requires supported account products, funding order and rule years without conversions or conditional benefits."
                     : "Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
@@ -509,13 +523,15 @@ public class ProjectionEngine {
         } else {
             SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         }
-        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding);
+        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding,
+                independent ? plan.getAccountPortfolio().getAccounts() : List.of());
         var funding = new TaxFundingCalculator().withoutStateLocalTax();
         if (independent) funding = funding.withNiitMode(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF);
         var engine = new ProjectionEngine(funding, null, false, true,
                 false, false, estimatedPolicy.rules().rules(), estimatedPolicy);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
-                planning.getExpectedAnnualInvestmentReturn()), true, null);
+                planning.getExpectedAnnualInvestmentReturn()), true, null, false, null,
+                false, FrozenEmployerProfile.NONE, engine.pricingFor(plan), independent);
     }
 
     public Projection project(

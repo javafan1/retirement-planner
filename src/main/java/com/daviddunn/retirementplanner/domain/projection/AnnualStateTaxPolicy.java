@@ -1,6 +1,8 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.financial.Account;
 import com.daviddunn.retirementplanner.domain.income.HouseholdSocialSecurityResult;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 import com.daviddunn.retirementplanner.domain.model.Household;
@@ -10,6 +12,7 @@ import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.rules.GovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.BasicEstimatedTaxFundingCover;
 import com.daviddunn.retirementplanner.domain.tax.BasicStateTaxEstimator;
+import com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority;
 import com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingResult;
@@ -76,11 +79,22 @@ sealed interface AnnualStateTaxPolicy {
                 in.taxContext(), planning.getStateTaxAssumptions(), in.attributeWithdrawal(), in.cashBeforeTaxFunding()), null);
     }
 
-    record Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules)
+    record Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules,
+            Set<Account> qualifiedRoth, BoundedNiitAuthority brokerage)
             implements AnnualStateTaxPolicy {
+        Estimated(BasicStateTaxEstimatorAssumptions assumptions, BasicEstimatedGovernmentRules rules,
+                List<Account> admittedAccounts) {
+            this(assumptions, rules, admittedAccounts.stream()
+                            .filter(a -> a.getType() == AccountType.ROTH_IRA || a.getType().isRothEmployerPlan())
+                            .collect(java.util.stream.Collectors.toUnmodifiableSet()),
+                    new BoundedNiitAuthority(admittedAccounts));
+        }
+
         public Estimated {
             Objects.requireNonNull(assumptions);
             Objects.requireNonNull(rules);
+            qualifiedRoth = Set.copyOf(qualifiedRoth);
+            Objects.requireNonNull(brokerage);
         }
 
         @Override
@@ -99,7 +113,8 @@ sealed interface AnnualStateTaxPolicy {
             var result = BasicEstimatedTaxFundingCover.solve(new BasicEstimatedTaxFundingCover.Request(
                     in.portfolio(), in.availableHouseholdCash(),
                     planning.getWithdrawalAssumptions().getWithdrawalStrategyType(), income, in.filing(),
-                    in.annualRules(), assumptions, planning.getStateTaxAssumptions().jurisdiction(), context, Set.of()));
+                    in.annualRules(), assumptions, planning.getStateTaxAssumptions().jurisdiction(), context, qualifiedRoth),
+                    brokerage);
             return new Settlement(null, result.finalCandidate());
         }
     }

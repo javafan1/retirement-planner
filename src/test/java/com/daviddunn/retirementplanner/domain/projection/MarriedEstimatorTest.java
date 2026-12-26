@@ -158,8 +158,7 @@ class MarriedEstimatorTest {
 
     @Test
     void existingRestrictionsDoNotDisappearForCouples() throws Exception {
-        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY", "EmployerReserve",
-                "EmployerSecondIRA", "Broker", "Roth", "CondToSpouse", "BothConvert")) {
+        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY", "CondToSpouse", "BothConvert")) {
             var plan = fixture(profile);
             assertThrows(IllegalArgumentException.class, () -> project(plan), profile);
         }
@@ -169,9 +168,18 @@ class MarriedEstimatorTest {
     }
 
     @Test
+    void mixedAccountsUseIndependentAuthorityOnly() throws Exception {
+        for (var profile : List.of("EmployerReserve", "EmployerSecondIRA", "Broker", "Roth")) {
+            var plan = fixture(profile);
+            assertEquals(2, project(plan).size(), profile);
+            assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectBasicEstimated(plan, rules));
+        }
+    }
+
+    @Test
     void ordinaryOwnerMinimumsAndEligiblePayersAcrossExistingFamilies() throws Exception {
-        for (var type : List.of(TRADITIONAL_IRA, ROLLOVER_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
-                CHECKING, SAVINGS, TAXABLE_OTHER, MONEY_MARKET, CERTIFICATE_OF_DEPOSIT, TREASURY_BILLS)) {
+        for (var type : AccountType.values()) {
+            if (type == INHERITED_TRADITIONAL_IRA || type == INHERITED_ROTH_IRA) continue;
             for (var owner : AccountOwnership.values()) {
                 if (!type.allowsOwnership(owner)) continue;
                 var plan = fixture("Rmd");
@@ -181,7 +189,7 @@ class MarriedEstimatorTest {
                 portfolio.addAccount(account);
                 var years = project(plan);
                 var second = years.getLast();
-                assertEquals(type.requiresIndividualOwnership(), second.getRmdDistributedInProjection().signum() > 0,
+                assertEquals(type.isSubjectToOwnerRmd(), second.getRmdDistributedInProjection().signum() > 0,
                         type.name());
                 for (var year : years) {
                     var sources = year.getIncomeSources().stream().filter(s -> s.account().isPresent()).toList();
@@ -189,7 +197,11 @@ class MarriedEstimatorTest {
                     for (var source : sources) {
                         assertEquals(owner, source.owner().orElseThrow());
                         assertEquals(type, source.account().orElseThrow().type());
+                        if (type == BROKERAGE) assertTrue(source.modeledTaxableAmount().isEmpty());
+                        else money(type.isSubjectToOwnerRmd() ? source.grossAmount().toPlainString() : "0",
+                                source.modeledTaxableAmount().orElseThrow());
                     }
+                    if (!type.isSubjectToOwnerRmd()) money("0", year.getAdjustedGrossIncome());
                 }
                 money("500000", account.getCurrentBalance());
             }

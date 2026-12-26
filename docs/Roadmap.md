@@ -1,10 +1,16 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-3
+
+**26 December 2026 · [Remaining accounts and funding](TAX-CONFIG-B2-EST-RESTORE-3-REMAINING-ACCOUNTS-AND-FUNDING.md).** Independent T03 now admits all 18 ordinary products for single and married households without exposed retirement succession. Both withdrawal orders, mixed portfolios, opening RMDs and tax funding use existing workers. Brokerage gains remain unknown and excluded. Eight C28 refusals became permanent admissions. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-3-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-3-certified`.
+
+Next proposed increment is positive Social Security through all funding and Medicare trials. Consider combining conditional recurring and lump-sum income once the same evidence covers both. Pair fixed and target conversions only after fixed execution and funded pricing reconcile. Exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation retain separate decisions. Run consolidated bounded regression at estimator certification.
+
 ## Certified checkpoint · EST-RESTORE-2
 
 **26 December 2026 · [Married household T03](TAX-CONFIG-B2-EST-RESTORE-2-MARRIED-HOUSEHOLD-ESTIMATOR.md).** Explicit V4 supports households where both spouses live through the projection or either spouse dies without exposing a retirement account to succession. The 25 C23 candidates use existing estimator families, reviewed household assumptions and one annual deduction. Legacy V3 remains single-person. Nine independent C23 refusals became approved permanent admissions. The owner confirmed all four [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-2-NATIVE-WINDOWS-ACCEPTANCE.md) passed.
 
-Proposed order for separate approvals: remaining ordinary account funding and mixed pools, Social Security funding, conditional receipts, fixed then bracket-fill conversions, and exposed succession with cross-feature verification. Keep T04 separate. Consolidate bounded regression at estimator closure. Detailed states, B3, analyzers and investment taxation remain later work.
+The next increment above extends ordinary funding. This checkpoint remains the certified reference for C23.
 
 ## Certified checkpoint · EST-RESTORE-1
 

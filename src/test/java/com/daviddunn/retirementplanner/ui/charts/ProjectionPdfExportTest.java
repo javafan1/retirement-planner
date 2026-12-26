@@ -7,6 +7,7 @@ import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
 import com.daviddunn.retirementplanner.domain.model.EconomicAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
@@ -1457,7 +1458,22 @@ class ProjectionPdfExportTest {
             plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.CHECKING,
                     "Shared cash", AccountOwnership.JOINT, new BigDecimal("100000")));
         }
-        var sample = Files.createDirectories(Path.of("target", "est-restore-2")).resolve(example + ".json");
+        verifyEstimatorHistory(controller, plan, example, folder, "est-restore-2");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"mixed", "opening"})
+    void estimatorAccountHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = example.equals("mixed") ? EstimatorAccountsTest.mixed(folder, WithdrawalStrategyType.TAX_DEFERRED_FIRST)
+                : EstimatorAccountsTest.opening(folder);
+        verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-3");
+    }
+
+    private static void verifyEstimatorHistory(ApplicationController controller,
+            com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
+            String phase) throws Exception {
+        var sample = Files.createDirectories(Path.of("target", phase)).resolve(example + ".json");
         new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().save(plan, sample);
         controller.newPlan(plan);
         runIndependentNiit(controller);
@@ -1465,7 +1481,7 @@ class ProjectionPdfExportTest {
         assertTrue(original.independentEstimator());
         assertEquals(example.equals("joint"), original.appliesTaxableSurvivorship());
         controller.saveAs(folder.resolve("original.json"));
-        controller.saveCurrentAsBaseline("Household without deduction");
+        controller.saveCurrentAsBaseline("Without deduction");
         var review = plan.getBasicStateTaxEstimatorAssumptions();
         controller.applyBasicStateTaxEstimatorAssumptions(plan,
                 new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
@@ -1505,10 +1521,23 @@ class ProjectionPdfExportTest {
                 var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
                 yearly.load(projection, current.restoreNonInvestable(), current);
                 var header = ((javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy")).getText();
-                assertTrue(header.contains("continue after first death"), header);
+                if (plan.getHousehold().hasSpouse()) assertTrue(header.contains("continue after first death"), header);
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
+                if (example.equals("mixed") || example.equals("opening")) {
+                    assertTrue(header.contains("Brokerage basis is unknown"), header);
+                    assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
+                    assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                    if (example.equals("mixed")) {
+                        assertTrue(pdf.contains(expected == original ? "1,378.48" : "953.48"), pdf);
+                        assertF1Money(expected == original ? "3090.66" : "2665.66",
+                                projection.getFirstYear().getTaxFundingWithdrawal());
+                        return;
+                    }
+                    assertTrue(pdf.contains(expected == original ? "2,550.00" : "2,125.00"), pdf);
+                    assertF1Money("40000", projection.getFirstYear().getRmdDistributedInProjection());
+                }
                 assertTrue(pdf.contains("Household rate: 4.25%"), pdf);
                 assertTrue(pdf.contains("ESTIMATED HOUSEHOLD STATE INCOME TAX"), pdf);
                 if (example.equals("joint")) {
@@ -1517,6 +1546,7 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
                 assertTrue(pdf.contains("continue after first death"), pdf);
                 assertTrue(pdf.contains("2026 / Household deduction $" + (expected == original ? "0.00" : "10,000.00")), pdf);
+                if (example.equals("opening")) return;
                 if (example.equals("both")) {
                     assertTrue(pdf.contains("PRIMARY to PRIMARY $36,000.00"), pdf);
                     assertTrue(pdf.contains("SPOUSE to SPOUSE $36,000.00"), pdf);
