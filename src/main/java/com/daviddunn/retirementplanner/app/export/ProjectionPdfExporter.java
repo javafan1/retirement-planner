@@ -173,7 +173,7 @@ public class ProjectionPdfExporter {
             new ProjectionPdfCharts(report).appendTo(document);
             startPage();
             writeProjectionTable(projection, nonInvestableProjections);
-            writeStateTaxTable(projection);
+            writeStateTaxTable(projection, plan.getHousehold().hasSpouse());
             finishPage();
             startPage();
             var firstYear = projection.getYears().getFirst();
@@ -210,6 +210,9 @@ public class ProjectionPdfExporter {
             if (!report.independentTaxDisclosure().isEmpty()) {
                 writeSectionHeading("INDEPENDENT TAX POLICY", BLUE);
                 writeKeyValue("Accepted source", report.independentTaxDisclosure(), GRAY);
+                if (firstYear.basicEstimatedStateTax().isPresent() && plan.getHousehold().hasSpouse()) {
+                    writeHouseholdEstimate(projection);
+                }
                 boolean scopeDisplayed = false;
                 for (var year : projection.getYears()) for (var source : year.getIncomeSources()) {
                     if (source.niit().isPresent()) {
@@ -696,7 +699,8 @@ public class ProjectionPdfExporter {
                 ? resultJurisdiction : assumptions.getStateTaxAssumptions().jurisdiction();
         if (basicEstimate) {
             writeKeyValue("State of Residence", resultJurisdiction.displayName(), GRAY);
-            writeKeyValue("State Tax Calculation", "Estimated State Income Tax (Basic)", GRAY);
+            writeKeyValue("State Tax Calculation", plan.getHousehold().hasSpouse()
+                    ? "Household estimate" : "Estimated State Income Tax (Basic)", GRAY);
         } else if (resultJurisdiction != null) {
             writeKeyValue("State of Residence", jurisdiction.displayName(), GRAY);
         writeKeyValue("State Tax Calculation", "Simplified state estimate; full-year resident", GRAY);
@@ -864,12 +868,12 @@ public class ProjectionPdfExporter {
     // Table Helpers
     // ============================================================
 
-    private void writeStateTaxTable(Projection projection) throws IOException {
+    private void writeStateTaxTable(Projection projection, boolean married) throws IOException {
         if (projection.getYears().getFirst().stateLocalTaxesDisabled()) return;
         currentY -= 12;
         if (projection.getFirstYear().basicEstimatedStateTax().isPresent()) {
-            writeSectionHeading("ESTIMATED STATE INCOME TAX (BASIC)", BLUE);
-            writeStateTaxRows(projection, "Basic estimate");
+            writeSectionHeading(married ? "ESTIMATED HOUSEHOLD STATE INCOME TAX" : "ESTIMATED STATE INCOME TAX (BASIC)", BLUE);
+            writeStateTaxRows(projection, married ? "Household estimate" : "Basic estimate");
             return;
         }
         writeSectionHeading("STATE INCOME TAX - FULL-YEAR RESIDENCY", BLUE);
@@ -1032,6 +1036,22 @@ public class ProjectionPdfExporter {
                 MARGIN, currentY, FONT_NORMAL, FONT_SIZE, GRAY);
         currentY -= ROW_HEIGHT;
         writeStateTaxRows(projection, "Simplified estimate");
+    }
+
+    private void writeHouseholdEstimate(Projection projection) throws IOException {
+        writeKeyValue("Household estimate",
+                com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.HOUSEHOLD_ESTIMATOR_DISCLOSURE, GRAY);
+        for (var year : projection.getYears()) {
+            var estimate = year.basicEstimatedStateTax().orElseThrow().estimate();
+            writeKeyValue(year.getCalendarYear() + " / Household deduction", money(estimate.annualDeduction()), GRAY);
+            for (var source : year.getIncomeSources()) {
+                if (source.pension().isEmpty()) continue;
+                var original = source.pension().orElseThrow().originalOwner();
+                var recipient = source.owner().orElseThrow();
+                writeKeyValue(year.getCalendarYear() + (original == recipient ? " / Pension" : " / Survivor pension"),
+                        original + " to " + recipient + " " + money(source.grossAmount()), GRAY);
+            }
+        }
     }
 
     private void writeStateTaxRows(Projection projection, String calculation) throws IOException {

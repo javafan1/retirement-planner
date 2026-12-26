@@ -418,8 +418,18 @@ public class ProjectionEngine {
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, null);
     }
 
-    /** Shared by passive readiness and the detached estimator worker, including frozen replay. */
+    /** Shared by independent estimator readiness and detached execution, including replay. */
+    public static void requireIndependentEstimatedHousehold(RetirementPlan plan) {
+        if (plan.getHousehold().hasSpouse()
+                && getFilingStatus(plan.getPlanningAssumptions()) != FilingStatus.MARRIED_FILING_JOINTLY) {
+            throw new IllegalArgumentException("Married estimator plans require Married Filing Jointly through the death year.");
+        }
+        plan.validateHouseholdReferences();
+        SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
+    }
+
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
+        boolean married = plan.getHousehold().hasSpouse();
         var accounts = plan.getAccountPortfolio().getAccounts();
         Account extension = null;
         boolean cash = false;
@@ -427,8 +437,11 @@ public class ProjectionEngine {
         boolean rollover = false;
         boolean employer = false;
         for (var account : accounts) {
-            if (account.getOwnership() != AccountOwnership.PRIMARY) return Optional.of(account);
             var type = account.getType();
+            if (!type.allowsOwnership(account.getOwnership())
+                    || !married && account.getOwnership() != AccountOwnership.PRIMARY) {
+                return Optional.of(account);
+            }
             switch (type) {
                 case TRADITIONAL_IRA, CHECKING, SAVINGS, TAXABLE_OTHER -> { }
                 case ROLLOVER_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
@@ -449,7 +462,7 @@ public class ProjectionEngine {
         // Only the additional products require B2-D's bounded funding evidence. Zero balances
         // cannot fund a debit. IRA aggregation and separate employer minima were verified apart.
         var planning = plan.getPlanningAssumptions();
-        if (planning.getTaxAssumptions().getFilingStatus() != FilingStatus.SINGLE
+        if (getFilingStatus(planning) != (married ? FilingStatus.MARRIED_FILING_JOINTLY : FilingStatus.SINGLE)
                 || accounts.stream().anyMatch(a -> a.getOpeningRmdAccountData() != null)
                 || cash && pretax || rollover && employer
                 || accounts.size() > 1 && planning.getWithdrawalAssumptions().getWithdrawalStrategyType()
@@ -483,18 +496,24 @@ public class ProjectionEngine {
                         != BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
             throw new IllegalArgumentException("Review and Apply Basic state-tax assumptions for the plan residence.");
         }
-        if (plan.getHousehold().hasSpouse() || !plan.getConditionalBenefits().isEmpty()
+        if ((!independent && plan.getHousehold().hasSpouse()) || !plan.getConditionalBenefits().isEmpty()
                 || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
                 || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
                 || unsupportedEstimatedAccount(plan).isPresent()) {
-            throw new IllegalArgumentException("Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
+            throw new IllegalArgumentException(independent
+                    ? "Estimator requires supported account products, funding order and rule years without conversions or conditional benefits."
+                    : "Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
+        }
+        if (independent) {
+            requireIndependentEstimatedHousehold(plan);
+        } else {
+            SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         }
         var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding);
         var funding = new TaxFundingCalculator().withoutStateLocalTax();
         if (independent) funding = funding.withNiitMode(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF);
         var engine = new ProjectionEngine(funding, null, false, true,
                 false, false, estimatedPolicy.rules().rules(), estimatedPolicy);
-        SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 planning.getExpectedAnnualInvestmentReturn()), true, null);
     }

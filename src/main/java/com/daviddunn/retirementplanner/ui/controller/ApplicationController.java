@@ -1241,7 +1241,14 @@ public class ApplicationController {
             case ACCEPTED -> { }
         }
         if (plan.getHousehold().hasSpouse()) {
-            throw new BasicProjectionUnavailable("Basic estimated state tax currently supports single-person plans only.");
+            if (!TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
+                throw new BasicProjectionUnavailable("Basic estimated state tax currently supports single-person plans only.");
+            }
+            try {
+                ProjectionEngine.requireIndependentEstimatedHousehold(plan);
+            } catch (IllegalArgumentException refusal) {
+                throw new BasicProjectionUnavailable(refusal.getMessage());
+            }
         }
         if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support Roth conversions or bracket fill.");

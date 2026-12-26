@@ -40,6 +40,8 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
     private final TextField deduction = field("basic-state-deduction");
     private final CheckBox indexed = new CheckBox("Adjust deduction for general inflation");
     private final Label residence = new Label();
+    private final Label householdPolicy = new Label(
+            com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.HOUSEHOLD_ESTIMATOR_DISCLOSURE);
     private final Label summary = new Label();
     private final Label status = new Label();
     private final Label referenceStatus = new Label();
@@ -110,7 +112,9 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         restoreDefaults.setOnAction(event -> restoreReference());
         InputHelp.install(restoreDefaults, "Preview the saved residence's reference values. Applying the preview replaces only the editable draft.");
         var buttons = new FlowPane(8, 8, apply, draft, revert);
-        setContent(new VBox(8, notice, residence, referenceStatus, referenceGuidance, restoreDefaults,
+        householdPolicy.setWrapText(true);
+        householdPolicy.managedProperty().bind(householdPolicy.visibleProperty());
+        setContent(new VBox(8, notice, householdPolicy, residence, referenceStatus, referenceGuidance, restoreDefaults,
                 row("Planning state tax rate (%)", rate, true),
                 row("Social Security inclusion (%)", socialSecurity, true), summary, details, status, buttons));
         expandedProperty().addListener((observable, previous, next) -> {
@@ -131,6 +135,9 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         if (plan != next) initialReferencePending = settings == null;
         boolean reload = plan != next || !Objects.equals(saved, settings);
         plan = next;
+        householdPolicy.setVisible(TaxPolicyResolution.independentEstimatorWithoutNiit(next)
+                && next.getHousehold().hasSpouse());
+        setText(householdPolicy.isVisible() ? "Household State Income Tax Estimator" : "Basic State Income Tax Estimator");
         saved = settings;
         setVisible(TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
                 || FinancialCalculationPolicy.resolved(plan) == FinancialCalculationMode.BASIC);

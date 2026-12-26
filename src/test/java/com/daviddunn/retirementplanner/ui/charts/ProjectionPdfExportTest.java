@@ -1442,6 +1442,92 @@ class ProjectionPdfExportTest {
         assertF1Money("9825.75", year.getEndingInvestableAssets().subtract(new BigDecimal("20000")));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "I03null, BothPension, both",
+            "I03bas, PrimaryDiesNoExposurePensionSurv, primary",
+            "I03adv, SpouseDiesNoExposureSpouseOnlyPensionSurv, spouse",
+            "I03adv, PrimaryDiesNoExposurePensionSurv, joint"})
+    void marriedEstimatorHistoryAndResultsPdf(String route, String profile, String example,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var controller = pdfTestController(folder, route.equals("I03adv"));
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
+                .planForResults(folder, route + "-MI-couple" + profile);
+        if (example.equals("joint")) {
+            plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.CHECKING,
+                    "Shared cash", AccountOwnership.JOINT, new BigDecimal("100000")));
+        }
+        var sample = Files.createDirectories(Path.of("target", "est-restore-2")).resolve(example + ".json");
+        new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().save(plan, sample);
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var original = controller.getAcceptedProjectionSnapshot();
+        assertTrue(original.independentEstimator());
+        assertEquals(example.equals("joint"), original.appliesTaxableSurvivorship());
+        controller.saveAs(folder.resolve("original.json"));
+        controller.saveCurrentAsBaseline("Household without deduction");
+        var review = plan.getBasicStateTaxEstimatorAssumptions();
+        controller.applyBasicStateTaxEstimatorAssumptions(plan,
+                new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
+                        1, review.jurisdiction(), review.planningRate(), review.socialSecurityInclusion(),
+                        review.pensionAnnuityInclusion(), review.pretaxDistributionInclusion(),
+                        review.rothConversionInclusion(), new BigDecimal("10000"), true, review.review()));
+        assertFalse(controller.currentProjectionDeterministicallyApplicable());
+        runIndependentNiit(controller);
+        var edited = controller.getAcceptedProjectionSnapshot();
+        assertEquals(original.planDocument(), edited.planDocument());
+        assertNotEquals(original.inputDigest(), edited.inputDigest());
+        assertTrue(edited.annual().years().getFirst().stateTax().compareTo(original.annual().years().getFirst().stateTax()) < 0);
+        controller.save();
+        var copy = folder.resolve("household.json");
+        controller.saveAs(copy);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        for (var expected : List.of(edited, original, edited)) {
+            if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
+                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap()
+                        .toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS)));
+                controller.save();
+            }
+            controller.newPlan();
+            controller.open(copy);
+            awaitProjectionRestoration(controller);
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertEquals(expected.id(), current.id());
+            assertEquals(expected.inputDigest(), current.inputDigest());
+            assertEquals(expected.annual(), current.annual());
+            assertTrue(current.matches(controller.getCurrentPlan()));
+            assertEquals(expected.restoreProjection().getYears().stream().map(ProjectionYear::getHouseholdCashSettlement).toList(),
+                    controller.peekCurrentProjection().getYears().stream().map(ProjectionYear::getHouseholdCashSettlement).toList());
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(controller);
+                var projection = controller.peekCurrentProjection();
+                summary.load(controller.getCurrentPlan(), projection, current.restoreNonInvestable());
+                var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                yearly.load(projection, current.restoreNonInvestable(), current);
+                var header = ((javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy")).getText();
+                assertTrue(header.contains("continue after first death"), header);
+                var pdf = runResultsPdf(summary, folder, true);
+                assertEquals(pdf, runResultsPdf(summary, folder, false));
+                assertTrue(pdf.contains(expected.id().toString()), pdf);
+                assertTrue(pdf.contains("Household rate: 4.25%"), pdf);
+                assertTrue(pdf.contains("ESTIMATED HOUSEHOLD STATE INCOME TAX"), pdf);
+                if (example.equals("joint")) {
+                    assertTrue(pdf.contains("Original owner: JOINT. Effective owner: SPOUSE from January 1, 2027."), pdf);
+                }
+                assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                assertTrue(pdf.contains("continue after first death"), pdf);
+                assertTrue(pdf.contains("2026 / Household deduction $" + (expected == original ? "0.00" : "10,000.00")), pdf);
+                if (example.equals("both")) {
+                    assertTrue(pdf.contains("PRIMARY to PRIMARY $36,000.00"), pdf);
+                    assertTrue(pdf.contains("SPOUSE to SPOUSE $36,000.00"), pdf);
+                } else {
+                    var payment = example.equals("spouse") ? "SPOUSE to PRIMARY" : "PRIMARY to SPOUSE";
+                    assertTrue(pdf.contains("2027 / Survivor pension " + payment + " $18,000.00"), pdf);
+                }
+            });
+        }
+    }
+
     @Test
     void independentEstimatorKeepsCertifiedFundingAcrossProductionHistoryAndPdf(
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {

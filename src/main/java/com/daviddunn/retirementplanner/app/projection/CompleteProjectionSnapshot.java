@@ -56,6 +56,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static final String INDEPENDENT_FEDERAL_NO_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_OFF_V1";
     private static final String INDEPENDENT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_OFF_V1";
+    public static final String HOUSEHOLD_ESTIMATOR_DISCLOSURE =
+            "Planning approximation: one residence, rate, inclusion schedule and annual deduction per household. "
+            + "These assumptions and any deduction indexing continue after first death. "
+            + "Filing stays joint through the death year, then changes to Single.";
     private static final String INDEPENDENT_MICHIGAN_POLICY = "INDEPENDENT_MICHIGAN_DETAILED_NIIT_OFF_V1";
     private static final String INDEPENDENT_MICHIGAN_NIIT_POLICY = "INDEPENDENT_MICHIGAN_DETAILED_NIIT_ON_V1";
     private static final Set<String> CERTIFIED_GOVERNMENT_RULE_DIGESTS = Set.of(
@@ -359,8 +363,13 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String independentTaxDisclosure() {
         if (!independentTaxPolicy()) return "";
-        if (independentEstimator()) return "State income tax: ESTIMATOR | " + restoreInputs().getPlanningAssumptions()
-                .getStateTaxAssumptions().jurisdiction().displayName() + " | NIIT: Not Modeled";
+        if (independentEstimator()) {
+            var review = annual.years().getFirst().basicEstimate().estimate().assumptions();
+            return "State income tax: ESTIMATOR | " + review.jurisdiction().displayName()
+                    + (restoreInputs().getHousehold().hasSpouse() ? " | Household rate: "
+                            + review.planningRate().stripTrailingZeros().toPlainString() + "%" : "")
+                    + " | NIIT: Not Modeled";
+        }
         if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
                 : "State income tax: OFF | NIIT: Not Modeled";
         boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
@@ -635,7 +644,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String taxableSurvivorshipDisclosure() {
-        if (independentTaxPolicy() && federalOnly() && !hasTaxableSuccession(annual)) {
+        if (independentTaxPolicy() && (federalOnly() || independentEstimator()) && !hasTaxableSuccession(annual)) {
             return "Taxable/cash survivorship: no transfer recorded";
         }
         return "Taxable/cash survivorship: " + (appliesTaxableSurvivorship() ? "V1" : "Legacy (not modeled)");
@@ -1155,6 +1164,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String yearlyFederalDisclosure() {
+        if (independentEstimator() && restoreInputs().getHousehold().hasSpouse()) {
+            return independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE;
+        }
         if (!independentTaxPolicy() || !federalOnly()) return "";
         return (independentTaxDisclosure() + " | " + taxableSurvivorshipDisclosure() + " "
                 + inheritancePlanningDisclosure() + " " + rothConversionDisclosure()).strip();

@@ -28,6 +28,8 @@ The [G crosswalk](../TAX-CONFIG-B2-G-LEGACY-INDEPENDENT-PRESERVATION-CROSSWALK.c
 
 ## Married T03 investigation
 
+**Follow-up.** The findings below describe the EST-RESTORE-1 checkpoint. [EST-RESTORE-2](TAX-CONFIG-B2-EST-RESTORE-2-MARRIED-HOUSEHOLD-ESTIMATOR.md) records the subsequent owner decisions, certified independent V4 household scope, controls and remaining restrictions.
+
 The [C23 inventory](../TAX-CONFIG-B2-C-FINANCIAL-RESTRICTION-INVENTORY.csv) and [original experiments](../TAX-CONFIG-B2-C-FINANCIAL-RESTRICTION-REMOVAL-EVALUATION.md) identified 25 completions among 150 married refusals. These were experimental only. All 25 still refused at controller and detached estimator admission. All 25 calculated and replayed when the same synthetic household was separately given explicit T01. This verifies reusable federal execution only.
 
 | C23 population | Evidence and remaining question |

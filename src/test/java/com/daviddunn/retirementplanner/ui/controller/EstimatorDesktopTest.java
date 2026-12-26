@@ -29,14 +29,19 @@ class EstimatorDesktopTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"I03null,true", "I03bas,false", "I03adv,true", "I03adv,false"})
-    void reviewAndRecalculateFromResults(String route, boolean preference) throws Exception {
+    @CsvSource({"I03null,true,CA-estCA,1800.95", "I03bas,false,CA-estCA,1800.95",
+            "I03adv,true,CA-estCA,1800.95", "I03adv,false,CA-estCA,1800.95",
+            "I03null,false,MI-coupleBothPension,3060.00",
+            "I03bas,true,MI-couplePrimaryDiesNoExposurePensionSurv,1568.64",
+            "I03adv,false,MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv,1568.64"})
+    void reviewAndRecalculateFromResults(String route, boolean preference, String profile, String stateTax) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
-        var plan = fixtures.create(route + "-CA-estCA").plan();
+        var plan = fixtures.create(route + "-" + profile).plan();
         if (route.endsWith("null")) plan.copyFinancialCalculationModeFrom(fixtures.create("U01-MI-single").plan());
         var raw = plan.getFinancialCalculationMode();
         var saved = plan.getBasicStateTaxEstimatorAssumptions();
-        var file = Files.createDirectories(Path.of("target", "est-restore-1")).resolve(route + "-CA.json");
+        var file = plan.getHousehold().hasSpouse() ? directory.resolve("household.json")
+                : Files.createDirectories(Path.of("target", "est-restore-1")).resolve(route + "-CA.json");
         new JsonRetirementPlanRepository().save(plan, file);
         try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
             var controller = session.controller;
@@ -58,7 +63,7 @@ class EstimatorDesktopTest {
                 assertTrue(pane.isDisabled());
                 assumptions.cancelChanges();
                 assertFalse(pane.isDisabled());
-                assertEquals(StateTaxJurisdiction.CA, residence.getValue());
+                assertEquals(saved.jurisdiction(), residence.getValue());
                 pane.setExpanded(true);
                 editor.applyCss();
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
@@ -82,14 +87,14 @@ class EstimatorDesktopTest {
                 assertEquals(raw, active.getFinancialCalculationMode());
                 assertEquals(plan.getIndependentTaxPolicy(), active.getIndependentTaxPolicy());
                 assertEquals(preference, controller.stateLocalIncomeTaxesEnabled());
-                assertEquals(0, new BigDecimal("1800.95").compareTo(
+                assertEquals(0, new BigDecimal(stateTax).compareTo(
                         controller.peekCurrentProjection().getYears().getFirst().getStateIncomeTax()));
                 Label status = field(window.get(), "statusLabel");
                 assertTrue(status.getText().contains(original.independentTaxDisclosure()), status::getText);
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
                 Label range = field(results, "projectionRangeLabel");
-                assertTrue(range.getText().contains("1800.95"), range::getText);
-                controller.saveCurrentAsBaseline("Reviewed 4%");
+                assertTrue(range.getText().contains(stateTax), range::getText);
+                controller.saveCurrentAsBaseline("Reviewed " + saved.planningRate() + "%");
                 AssumptionsView assumptions = field(window.get(), "assumptionsView");
                 var editor = assumptions.planningModeView();
                 var content = ((TitledPane) editor.lookup("#basic-state-estimator")).getContent();

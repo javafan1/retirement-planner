@@ -1,0 +1,10 @@
+# EST-RESTORE-2 · Native Windows acceptance
+
+**Passed 4/4 on native Windows.** The owner confirmed all four checks passed for EST-RESTORE-2 on 26 December 2026. No discrepancies were reported. Use disposable copies of the four synthetic Michigan plans in `target\est-restore-2`. The [report](TAX-CONFIG-B2-EST-RESTORE-2-MARRIED-HOUSEHOLD-ESTIMATOR.md) includes the Maven command that creates them. Keep each saved plan with its projection folder. All four use ESTIMATOR at 4.25%, NIIT OFF, zero deduction and zero inflation.
+
+- [x] **Both alive.** Open `both.json` and choose Results → Recalculate Projection. Check $72,000 guaranteed income, $3,060 state tax, $4,280 federal tax and zero tax funding for 2026. The two pensions share one estimate.
+- [x] **Either death.** Recalculate `primary.json` and `spouse.json`. No review prompt should interrupt 2027. In Details check $36,000 pension in 2026, then $18,000 paid to the survivor. Medicare falls from $4,869.60 to $2,434.80. State tax is $1,447.96 in 2027 and $1,535.32 in 2028. The ledger should show the survivor's IRA paying $1,634.94 and $3,690.34 for taxes. View PDF should show opposite pension recipients and the continuing household assumptions.
+- [x] **Review and history.** On `both.json` use Save As and File → Save Current as Baseline. In Planning Mode & State Taxes enter a $10,000 starting deduction and enable indexing. Save Draft and recalculate. Expect a review request and the prior result. Review and Apply, then recalculate. State tax should be $2,635. Save, close and reopen. Swap Current and Baseline twice, saving each time. In both View PDF and Save PDF check that the deduction and state tax follow each selected result.
+- [x] **Ownership guard.** Recalculate `joint.json`. Check the joint cash account passes to the spouse in 2027 in the ledger and PDF. Change the death scenario to Spouse Dies in 2027 and apply. Recalculation must refuse the exposed spouse IRA and preserve the prior result.
+
+These checks cover the married increment only. The owner did not supply a separate build identifier.

@@ -10,6 +10,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Files;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
@@ -109,10 +111,11 @@ class EstimatorRestorationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I03null", "I03bas", "I03adv"})
-    void changedReviewOrCancellationCannotReplaceAcceptedHistory(String route) throws Exception {
+    @ValueSource(strings = {"I03null-MI-singleRmdEmployer", "I03bas-MI-singleRmdEmployer", "I03adv-MI-singleRmdEmployer",
+            "I03null-MI-coupleRmd", "I03bas-MI-couplePrimaryDiesNoExposurePensionSurv",
+            "I03adv-MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv"})
+    void changedReviewOrCancellationCannotReplaceAcceptedHistory(String id) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
-        String id = route + "-MI-singleRmdEmployer";
         var scenario = fixtures.create(id);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             assertEquals("CALCULATED", session.observe(id, scenario).get("outcome"));
@@ -129,6 +132,12 @@ class EstimatorRestorationTest {
                     controller.finishControlledArkansasProjection(pending));
             assertFalse(controller.canPresentControlledArkansasFailure(pending));
             assertThrows(ApplicationController.BasicProjectionUnavailable.class, controller::beginIndependentTaxProjection);
+            if (plan.getHousehold().hasSpouse()) {
+                plan.setBasicStateTaxEstimatorAssumptions(fixtures.create("I03-MI-reviewMismatch").plan()
+                        .getBasicStateTaxEstimatorAssumptions());
+                assertThrows(ApplicationController.BasicProjectionUnavailable.class, controller::beginIndependentTaxProjection);
+                assertTrue(controller.basicProjectionReadinessNotice().contains("residence"));
+            }
             controller.applyBasicStateTaxEstimatorAssumptions(plan, accepted);
             var cancelled = controller.beginIndependentTaxProjection();
             controller.cancelControlledProjection();
@@ -140,7 +149,7 @@ class EstimatorRestorationTest {
     }
 
     @Test
-    void experimentalMarriedCasesRemainRefusedAtBothBoundaries() throws Exception {
+    void marriedCandidatesUseIndependentExecutionAndPreserveLegacyBoundary() throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var rules = BasicEstimatedGovernmentRules.captureBundled();
         var inventory = Path.of("TAX-CONFIG-B2-C-FINANCIAL-RESTRICTION-INVENTORY.csv");
@@ -156,21 +165,95 @@ class EstimatorRestorationTest {
                 var plan = scenario.plan();
                 assertTrue(plan.getHousehold().hasSpouse());
                 var session = scenario.enabled() ? on : off;
-                var observation = session.observe(id, scenario);
-                assertEquals("BasicProjectionUnavailable", observation.get("result"), id);
-                assertTrue(observation.get("msg").toString().contains("single-person"), id);
-                var refusal = assertThrows(IllegalArgumentException.class, () -> {
-                    if (plan.getIndependentTaxPolicy() == null) ProjectionEngine.projectBasicEstimated(plan, rules);
-                    else ProjectionEngine.projectIndependentEstimated(plan, rules);
-                }, id);
-                assertTrue(refusal.getMessage().contains("single-person"));
-                // Check the same household on the certified federal worker alone.
-                plan.setIndependentTaxPolicy(fixtures.create("I01-MI-single").plan().getIndependentTaxPolicy());
-                var federal = session.observe(id, scenario);
+                if (plan.getIndependentTaxPolicy() == null) {
+                    var observation = session.observe(id, scenario);
+                    assertEquals("BasicProjectionUnavailable", observation.get("result"), id);
+                    assertTrue(observation.get("msg").toString().contains("single-person"), id);
+                    var refusal = assertThrows(IllegalArgumentException.class,
+                            () -> ProjectionEngine.projectBasicEstimated(plan, rules), id);
+                    assertTrue(refusal.getMessage().contains("single-person"));
+                    plan.setIndependentTaxPolicy(fixtures.create("I03-MI-single").plan().getIndependentTaxPolicy());
+                }
+                var live = session.observe(id, scenario);
+                assertEquals("CALCULATED", live.get("outcome"), () -> id + " " + live.get("msg"));
+                var snapshot = session.controller.getAcceptedProjectionSnapshot();
+                assertTrue(snapshot.independentEstimator());
+                assertEquals(4, snapshot.version());
+                assertEquals(21, snapshot.annual().schemaVersion());
+                assertTrue(snapshot.matches(plan));
+                var detached = ProjectionEngine.projectIndependentEstimated(plan, rules);
+                assertEquals(detached.completedYears().stream().map(y -> y.basicEstimatedStateTax()).toList(),
+                        snapshot.restoreProjection().getYears().stream().map(y -> y.basicEstimatedStateTax()).toList());
+                var balances = new HashMap<String, BigDecimal>();
+                plan.getAccountPortfolio().getAccounts().forEach(a -> balances.put(a.getName(), a.getCurrentBalance()));
+                for (var year : snapshot.restoreProjection().getYears()) {
+                    var cash = year.getHouseholdCashSettlement();
+                    sameAmount(year.getBeginningInvestableAssets().add(year.getInvestmentGrowth())
+                                    .add(year.getGuaranteedIncome()).subtract(cash.ordinaryExpenses())
+                                    .subtract(year.getAnnualMedicarePremium()).subtract(year.getTotalIncomeTax()),
+                            year.getEndingInvestableAssets(), id);
+                    sameAmount(year.getPortfolioWithdrawal(), cash.spendingWithdrawal()
+                            .add(year.getRmdDistributedInProjection()).add(year.getTaxFundingWithdrawal()), id);
+                    var estimate = year.basicEstimatedStateTax().orElseThrow().estimate();
+                    sameAmount(year.getAdjustedGrossIncome().multiply(estimate.assumptions().planningRate())
+                            .movePointLeft(2).setScale(2, RoundingMode.HALF_UP), year.getStateIncomeTax(), id);
+                    sameAmount(year.getGuaranteedIncome(), estimate.federalIncome().pensionAnnuity(), id);
+                    if (id.endsWith("NoExposurePension") && year.getCalendarYear() >= 2027) {
+                        sameAmount(BigDecimal.ZERO, year.getGuaranteedIncome(), id);
+                    }
+                    for (var source : year.getIncomeSources()) {
+                        assertTrue(source.niit().isEmpty() && source.calculationMode().isEmpty());
+                        source.account().ifPresent(a -> {
+                            assertEquals(a.owner(), source.owner().orElseThrow(), id);
+                            balances.compute(a.name(), (key, balance) -> balance.subtract(source.grossAmount()));
+                        });
+                    }
+                    for (var account : year.getEndingAccountSnapshots()) {
+                        sameAmount(balances.get(account.getAccount().getName()), account.getEndingBalance(), id);
+                    }
+                }
+                assertEquals(FinancialCalculationMode.BASIC, plan.getFinancialCalculationMode());
+                for (String form : List.of("null", "adv")) {
+                    plan.copyFinancialCalculationModeFrom(fixtures.create("I03" + form + "-MI-single").plan());
+                    assertEquals(form.equals("null") ? null : FinancialCalculationMode.ADVANCED,
+                            plan.getFinancialCalculationMode());
+                    var mirrored = session.observe(id, scenario);
+                    for (var key : List.of("rows", "ledgerDigest", "evidence", "replay")) {
+                        assertEquals(live.get(key), mirrored.get(key), id + " " + key);
+                    }
+                }
+                // Rebuild the original household with its original raw field for the T01 control.
+                var control = fixtures.create(id);
+                assertEquals(FinancialCalculationMode.BASIC, control.plan().getFinancialCalculationMode());
+                control.plan().setIndependentTaxPolicy(fixtures.create("I01-MI-single").plan().getIndependentTaxPolicy());
+                var federal = session.observe(id, control);
                 assertEquals("CALCULATED", federal.get("outcome"), () -> id + " " + federal.get("msg"));
                 assertTrue(session.controller.getAcceptedProjectionSnapshot().federalOnly());
             }
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ROLLOVER_IRA-SPOUSE", "TRADITIONAL_401K-SPOUSE", "TRADITIONAL_403B-SPOUSE",
+            "CERTIFICATE_OF_DEPOSIT-SPOUSE", "CERTIFICATE_OF_DEPOSIT-JOINT", "MONEY_MARKET-SPOUSE",
+            "MONEY_MARKET-JOINT", "TREASURY_BILLS-SPOUSE", "TREASURY_BILLS-JOINT"})
+    void additionalProductsKeepOwnershipInBothSavedRoles(String product) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        String id = "I03adv-MI-product-" + product;
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var scenario = fixtures.create(id);
+            var result = session.observe(id, scenario);
+            assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
+            var snapshot = session.controller.getAcceptedProjectionSnapshot();
+            assertTrue(snapshot.independentEstimator());
+            var owner = scenario.plan().getAccountPortfolio().getAccounts().getFirst().getOwnership();
+            assertEquals(owner, snapshot.annual().accounts().getFirst().owner());
+            StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
+        }
+    }
+
+    private static void sameAmount(BigDecimal expected, BigDecimal actual, String id) {
+        assertEquals(0, expected.compareTo(actual), () -> id + " expected " + expected + " vs " + actual);
     }
 
     @Test
