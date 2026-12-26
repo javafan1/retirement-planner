@@ -138,14 +138,18 @@ public class MainWindow {
         projectionYearView = new ProjectionYearView();
         expensesView = new ExpensesView();
         assumptionsView = new AssumptionsView();
-        assumptionsView.setOnBasicStateEstimatorApply((plan, assumptions) -> {
-            controller.applyBasicStateTaxEstimatorAssumptions(plan, assumptions);
-            updateWindowTitle();
-        });
         assumptionsView.configureTaxPreference(controller::stateLocalIncomeTaxesEnabled, this::saveTaxPreference);
         resultsView = new ResultsView();
         resultsSummaryView =
                 new ResultsSummaryView(controller);
+        assumptionsView.setOnBasicStateEstimatorApply((plan, assumptions) -> {
+            controller.applyBasicStateTaxEstimatorAssumptions(plan, assumptions);
+            if (plan.getIndependentTaxPolicy() != null && controller.selectsFreshBasicEstimate()) {
+                resultsSummaryView.refreshProjectionActions();
+                showBasicReadinessNotice();
+            }
+            updateWindowTitle();
+        });
         dashboardView = new DashboardView();
         portfolioChartView = new PortfolioChartView();
         rothConversionView =
@@ -1173,23 +1177,15 @@ public class MainWindow {
     private void runControlledTaxProjection(boolean basic) {
         dismissArkansasProgress();
         dismissProjectionFailureWarning();
-        boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null
-                && controller.federalOnlyForFreshProjection();
-        ApplicationController.ControlledProjectionRun basicRun;
-        try {
-            basicRun = basic ? controller.beginBasicProjection() : null;
-        } catch (ApplicationController.BasicProjectionUnavailable refusal) {
-            projectionFundingNotice.setText(refusal.getMessage());
-            statusLabel.setText(refusal.getMessage());
-            return;
-        }
-        String name = independent ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
+        boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null;
+        boolean independentFederal = independent && controller.federalOnlyForFreshProjection();
+        String name = independentFederal ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
         var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
         arkansasProgress = feedback;
         int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
         try {
-            var run = independent ? controller.beginIndependentTaxProjection()
-                    : basic ? basicRun : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
+            var run = independentFederal || basic && independent ? controller.beginIndependentTaxProjection()
+                    : basic ? controller.beginBasicProjection() : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress == feedback && controller.isArkansasProjectionRunning()) {
                     var message = "Arkansas projection running… " + completed + " of " + totalYears + " years completed.";
                     statusLabel.setText(message);
@@ -1210,7 +1206,7 @@ public class MainWindow {
                 try {
                     outcome = controller.finishControlledArkansasProjection(run);
                 } catch (Exception error) {
-                    if (independent) {
+                    if (independentFederal) {
                         if (controller.canPresentControlledArkansasFailure(run)) presentFederalFailure(error);
                     } else if (basic) presentBasicWorkerFailure(error, run);
                     else presentArkansasProjectionFailure(error, run);
@@ -1228,7 +1224,7 @@ public class MainWindow {
             }));
         } catch (Exception error) {
             dismissArkansasProgress();
-            if (independent) presentFederalFailure(error);
+            if (independentFederal) presentFederalFailure(error);
             else if (basic) {
                 projectionFundingNotice.setText(error.getMessage());
                 statusLabel.setText(error.getMessage());

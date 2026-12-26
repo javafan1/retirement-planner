@@ -13,6 +13,13 @@ public sealed interface TaxPolicyResolution {
     Optional<FinancialCalculationMode> rawMode();
     Optional<IndependentPlanTaxPolicy> independent();
 
+    /** Explicit estimator selection only. Review and worker admission are still required. */
+    static boolean independentEstimatorWithoutNiit(RetirementPlan plan) {
+        var policy = plan == null ? null : plan.getIndependentTaxPolicy();
+        return policy != null && policy.options().stateMode() == StateIncomeTaxMode.ESTIMATOR
+                && policy.options().niitMode() == NiitCalculationMode.OFF;
+    }
+
     /**
      * The two optional source fields preserve explicit Basic/Advanced, absence and coexistence.
      * With missing mode the setting can describe a prospective calculation while intent stays ambiguous.

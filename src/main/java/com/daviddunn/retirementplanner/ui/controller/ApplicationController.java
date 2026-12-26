@@ -4,6 +4,7 @@ import com.daviddunn.retirementplanner.application.settings.ApplicationSettings;
 import com.daviddunn.retirementplanner.domain.baseline.*;
 import com.daviddunn.retirementplanner.domain.breakeven.*;
 import com.daviddunn.retirementplanner.domain.factory.RetirementPlanFactory;
+import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasLowIncomeDiagnostic;
@@ -175,11 +176,13 @@ public class ApplicationController {
     public String getProjectionSnapshotNotice() {
         var accepted = getAcceptedProjectionSnapshot();
         var policy = currentPlan == null ? null : currentPlan.getIndependentTaxPolicy();
-        if (policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
+        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan);
+        if (estimator || policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
             // The Florida spousal schema and legacy mode checks below do not describe federal results.
             if (currentFundingFailure != null) return "Projection not completed: insufficient eligible funds.";
             if (accepted == null) return projectionSnapshotNotice;
             if (!accepted.independentTaxPolicy() || !accepted.matches(currentPlan)) {
+                if (estimator) return "Outdated projection. Review the state estimate and recalculate for the current inputs.";
                 return "Outdated projection. Recalculate to use the current inputs with state income tax OFF and NIIT "
                         + policy.options().niitMode() + ".";
             }
@@ -1149,15 +1152,20 @@ public class ApplicationController {
         private final ControlledProjectionBinding binding;
         private final AtomicBoolean cancelled;
         private final CompletionStage<ControlledProjectionWork> work;
-        private final com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs basicInputs;
+        // The canonical plan document omits estimator assumptions for both V3 and V4.
+        private final BasicStateTaxEstimatorAssumptions estimator;
 
         private ControlledProjectionRun(ControlledProjectionBinding binding, AtomicBoolean cancelled,
                 CompletionStage<ControlledProjectionWork> work,
-                com.daviddunn.retirementplanner.app.projection.BasicEstimatedProjectionInputs basicInputs) {
+                BasicStateTaxEstimatorAssumptions estimator) {
             this.binding = binding;
             this.cancelled = cancelled;
             this.work = work;
-            this.basicInputs = basicInputs;
+            this.estimator = estimator;
+        }
+
+        private boolean matchesEstimator(RetirementPlan plan) {
+            return estimator == null || estimator.equals(plan.getBasicStateTaxEstimatorAssumptions());
         }
 
         public void cancel() { cancelled.set(true); }
@@ -1201,7 +1209,8 @@ public class ApplicationController {
     }
 
     public boolean selectsFreshBasicEstimate() {
-        return freshProjectionEntry(stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
+        return TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan)
+                || freshProjectionEntry(stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
     }
 
     public boolean blocksFreshBasicAnalysis() {
@@ -1311,7 +1320,7 @@ public class ApplicationController {
             cancellation.throwIfCancellationRequested();
             return new ControlledProjectionWork(prepared, null);
         });
-        controlledRun = new ControlledProjectionRun(binding, cancelled, work, null);
+        controlledRun = new ControlledProjectionRun(binding, cancelled, work, inputs.estimator());
         return controlledRun;
     }
 
@@ -1344,7 +1353,7 @@ public class ApplicationController {
             cancellation.throwIfCancellationRequested();
             return new ControlledProjectionWork(prepared, null);
         });
-        controlledRun = new ControlledProjectionRun(binding, cancelled, work, inputs);
+        controlledRun = new ControlledProjectionRun(binding, cancelled, work, inputs.assumptions());
         return controlledRun;
     }
 
@@ -1399,7 +1408,7 @@ public class ApplicationController {
             java.util.concurrent.CompletableFuture<ControlledProjectionWork> future) {
         if ((run.binding.taxPreference() != null && !run.binding.taxPreference().enabled()) || run.cancelled.get() || planFileBusy || swapPreparing
                 || !matchesControlledBinding(run.binding)) return ControlledProjectionStatus.OBSOLETE;
-        if (run.basicInputs != null && !run.basicInputs.assumptions().equals(currentPlan.getBasicStateTaxEstimatorAssumptions())) {
+        if (!run.matchesEstimator(currentPlan)) {
             return ControlledProjectionStatus.OBSOLETE;
         }
         ControlledProjectionWork work;
@@ -1420,7 +1429,7 @@ public class ApplicationController {
         if (accepted.snapshot().independentTaxPolicy() && !accepted.snapshot().matches(currentPlan))
             return ControlledProjectionStatus.OBSOLETE;
         attachSnapshot(accepted.snapshot());
-        controlledArkansasProjectionId = run.basicInputs == null && !accepted.snapshot().independentTaxPolicy()
+        controlledArkansasProjectionId = run.estimator == null && !accepted.snapshot().independentTaxPolicy()
                 ? accepted.snapshot().id() : null;
         currentFundingFailure = null;
         currentProjectionAssumptions = accepted.assumptions();
@@ -1432,7 +1441,7 @@ public class ApplicationController {
         currentProjection = accepted.projection();
         restoredProjectionMode = true;
         projectionSnapshotNotice = accepted.snapshot().independentTaxPolicy() ? "Independent tax projection updated."
-                : run.basicInputs == null ? "Arkansas projection updated." : "Basic estimated projection updated.";
+                : run.estimator == null ? "Arkansas projection updated." : "Basic estimated projection updated.";
         return ControlledProjectionStatus.ACCEPTED;
     }
 
@@ -1447,7 +1456,7 @@ public class ApplicationController {
     public synchronized boolean canPresentControlledArkansasFailure(ControlledProjectionRun run) {
         return Thread.currentThread() == run.binding.ownerThread() && !run.cancelled.get()
                 && !planFileBusy && !swapPreparing && matchesControlledBinding(run.binding)
-                && (run.basicInputs == null || run.basicInputs.assumptions().equals(currentPlan.getBasicStateTaxEstimatorAssumptions()));
+                && run.matchesEstimator(currentPlan);
     }
 
     public synchronized void cancelControlledProjection() {
@@ -2538,10 +2547,11 @@ public class ApplicationController {
         if (owner != currentPlan || planFileBusy || swapPreparing || isArkansasProjectionRunning()) {
             throw new IllegalStateException("Finish the active plan operation before applying estimator assumptions.");
         }
-        if (com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(owner)
-                != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC
+        if ((!TaxPolicyResolution.independentEstimatorWithoutNiit(owner)
+                && com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(owner)
+                != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)
                 || assumptions.jurisdiction() != owner.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()) {
-            throw new IllegalStateException("Review assumptions for the active Basic plan and its saved residence.");
+            throw new IllegalStateException("Review estimator assumptions for the active plan and its saved residence.");
         }
         if (!assumptions.equals(owner.getBasicStateTaxEstimatorAssumptions())) {
             owner.setBasicStateTaxEstimatorAssumptions(assumptions);

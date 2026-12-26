@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.ui.views;
 
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.Review;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxReferenceCatalog;
@@ -29,7 +30,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** Independent transaction for the dormant Basic estimator editor. */
+/** Residence-bound review is separate from applying the other assumptions. */
 final class BasicStateTaxEstimatorPane extends TitledPane {
     private final TextField rate = field("basic-state-rate");
     private final TextField socialSecurity = field("basic-state-social-security");
@@ -76,8 +77,8 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         referenceStatus.setWrapText(true);
         referenceGuidance.setWrapText(true);
         indexed.setId("basic-state-indexing");
-        var notice = new Label("These settings will be used by a future Basic state-tax estimator. "
-                + "Current projection calculations are unchanged.");
+        var notice = new Label("Review and Apply saves these assumptions for the selected residence. "
+                + "Use Recalculate Projection in Results to update the estimate for a supported plan.");
         notice.setWrapText(true);
         status.setWrapText(true);
         summary.setWrapText(true);
@@ -89,11 +90,11 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         details.setId("basic-state-details");
         details.setExpanded(false);
         InputHelp.install(rate, "Enter a planning percentage from 0 through 20. A catalog rate, where available, is a starting suggestion for review.");
-        InputHelp.install(socialSecurity, "Enter the percentage of federally taxable Social Security included in the future estimate.");
-        InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the future estimate.");
+        InputHelp.install(socialSecurity, "The estimator cannot yet fund taxes with positive Social Security benefits.");
+        InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the estimate.");
         InputHelp.install(pretax, "Enter the percentage of taxable traditional retirement distributions, including required minimum distributions.");
-        InputHelp.install(conversion, "Enter the percentage of taxable Roth conversions included in the future estimate.");
-        InputHelp.install(deduction, "Enter an optional nonnegative annual dollar deduction for the future estimate.");
+        InputHelp.install(conversion, "This assumption is saved for future use. Active Roth conversions are currently unsupported.");
+        InputHelp.install(deduction, "Enter an optional nonnegative annual dollar deduction for the estimate.");
         InputHelp.install(indexed, "Use your plan’s general inflation assumption to adjust the deduction in future years.");
         var apply = new Button("Review and Apply");
         apply.setId("basic-state-accept");
@@ -131,7 +132,8 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         boolean reload = plan != next || !Objects.equals(saved, settings);
         plan = next;
         saved = settings;
-        setVisible(FinancialCalculationPolicy.resolved(plan) == FinancialCalculationMode.BASIC);
+        setVisible(TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
+                || FinancialCalculationPolicy.resolved(plan) == FinancialCalculationMode.BASIC);
         if (reload) reset();
         else refreshStatus();
         if (isExpanded()) showReference();

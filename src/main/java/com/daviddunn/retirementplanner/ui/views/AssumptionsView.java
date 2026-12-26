@@ -21,6 +21,7 @@ import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption;
 import com.daviddunn.retirementplanner.domain.model.SpousalInheritanceAssumption.Treatment;
 import com.daviddunn.retirementplanner.app.projection.SpousalInheritancePlanningEvidence;
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.model.TaxAssumptions;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityBenefitStartDateCalculator;
@@ -1537,7 +1538,8 @@ public class AssumptionsView extends VBox {
         loading = true;
         try {
             var selected = stateJurisdictionComboBox.getValue();
-            var choices = taxesEnabled ? StateTaxJurisdiction.alphabeticalChoices()
+            var choices = taxesEnabled && !TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan)
+                    ? StateTaxJurisdiction.alphabeticalChoices()
                     : java.util.Arrays.stream(StateTaxJurisdiction.values())
                             .sorted(java.util.Comparator.comparing(StateTaxJurisdiction::displayName)).toList();
             stateJurisdictionComboBox.getSelectionModel().clearSelection();
@@ -1574,7 +1576,8 @@ public class AssumptionsView extends VBox {
     }
 
     private void refreshPensionNotice(PlanningAssumptions draft) {
-        alabamaPensionNotice.update(draft == null || !stateLocalTaxesEnabled ? List.of()
+        alabamaPensionNotice.update(draft == null || !stateLocalTaxesEnabled
+                || TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan) ? List.of()
                 : AlabamaPensionPreflight.pensionsToReview(currentPlan.getHousehold(), draft));
     }
 

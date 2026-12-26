@@ -48,7 +48,7 @@ Preselect bounded coverage for supported positive Brokerage exposure, opening ca
 
 **26 December 2026 · CLOSED within the documented federal scope.** [G2D including R1–R3](TAX-CONFIG-B2-G2D-CONSOLIDATED-FEDERAL-CERTIFICATION.md) reconciles 834 historical groups, 21 further controls and 48 restored combinations. All 44 permanent T02 refusals stand. The owner confirmed all [native Windows checks](TAX-CONFIG-B2-G2D-NATIVE-WINDOWS-ACCEPTANCE.md) passed and accepted the bounded regression (7,539 passes, 35 inherited skips, two desktop errors, exit 1) with 222/222 passing after correction. Both inherited performance exceptions remain unresolved. Tag `aledrix-tax-config-b2-g2d-certified`.
 
-The gate covers deterministic state OFF with NIIT OFF or recognized-source NIIT ON. Pension and conditional income classification and comprehensive investment taxation remain deferred. Estimator T03/T04 requires separate owner authorization.
+The gate covers deterministic state OFF with NIIT OFF or recognized-source NIIT ON. Pension and conditional income classification and comprehensive investment taxation remain deferred. The subsequent estimator authorization covers only the historical T03 controls below.
 
 ### Gate criteria applied
 
@@ -58,7 +58,7 @@ A defensible pass requires every previously supported in-scope federal workflow 
 
 ## 5. Later integrations
 
-1. **Estimator T03/T04 · High.** Reuse reviewed residence-specific assumptions, government binding and AnnualStateTaxPolicy.Estimated. T03 has 103 historical single controls. The 25 experimental married successes are candidates only. T04 has no restored register successes. Prove household, pension, conditional, account, estimated tax and funding interactions under both NIIT settings.
+1. **Estimator T03/T04 · High.** [EST-RESTORE-1](TAX-CONFIG-B2-EST-RESTORE-1-STATE-TAX-ESTIMATOR-RESTORATION.md) certifies the approved single-person T03 scope (26 December 2026). All 103 historical comparisons match in three raw forms with the existing reviewed residence, frozen government binding and `AnnualStateTaxPolicy.Estimated`. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-1-NATIVE-WINDOWS-ACCEPTANCE.md) passed. EST-RESTORE-2 requires separate approval for both-survive and both first-death T03 cases without exposed succession, using the 25 experimental C23 inputs plus mirrored controls. No new admissions for C23 or T04. T04 has zero register successes and needs NIIT-aware estimator trial pricing, receipt validation and replay. Prove source, ownership, Social Security, survivor, conversion and funding interactions in separately approved increments. Consolidate bounded regression and native evidence at estimator closure.
 2. **Individual state T05/T06 · High.** Reuse the same federal execution with existing detailed and affirmative-zero adapters. Verify each jurisdiction's source facts and evidence, including controlled Arkansas, Michigan limitations, state-specific retirement deductions and actual zero treatment. Review the two sets of 19 proposed transitions separately. Do not import state deductions into OFF.
 3. **B3 and analyzers.** Keep the selector until equivalent supported authoring, recovery and analysis can be preserved. Z01–Z04 remain dependency work for ANALYZER-CORE, SS-RESTORE and MC-RESTORE. Preserve existing launches and associations throughout. Full restoration precedes PRE-BASIS and BASIS. Annual investment income and expanded NIIT remain later work.
 

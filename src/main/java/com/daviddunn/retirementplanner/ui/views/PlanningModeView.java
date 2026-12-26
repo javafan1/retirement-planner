@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.ui.views;
 
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
@@ -270,10 +271,12 @@ public final class PlanningModeView extends VBox {
         show(details, DETAILED.equals(route) || ON.equals(route));
         boolean estimate = BASIC.equals(route);
         estimator.setVisible(estimate);
-        boolean pending = FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC
-                || plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() != state;
-        estimatorNotice.setText(independent && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC
+        boolean needsBasic = !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
+                && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC;
+        boolean pending = needsBasic || plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() != state;
+        estimatorNotice.setText(independent && needsBasic
                 ? "The saved estimator can be viewed here. Editing is unavailable under the existing plan restrictions."
+                : independent ? "Apply the residence first. Then review the estimator for the saved residence."
                 : "Apply the mode and residence first. Then review the estimator for the saved residence.");
         estimator.setDisable(pending);
         show(estimatorNotice, estimate && pending);

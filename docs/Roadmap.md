@@ -1,10 +1,14 @@
 # Aledrix restoration and development roadmap
 
-## Current checkpoint · G2D certified
+## Current checkpoint · EST-RESTORE-1 certified
+
+**26 December 2026 · [Single-person T03 certified](TAX-CONFIG-B2-EST-RESTORE-1-STATE-TAX-ESTIMATOR-RESTORATION.md).** Existing explicit estimator plans with NIIT OFF can review assumptions and recalculate from Results across absent, Basic and Advanced legacy fields. All 103 historical single controls matched in all three forms. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-1-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-1-certified`. Consolidated bounded regression remains scheduled for estimator closure.
+
+The proposed EST-RESTORE-2 scope covers married T03 households without exposed succession and requires owner approval. Decide household review, deduction and survivor treatment before admitting any of the 25 C23 candidates. T04 still requires a separate funding and replay decision. Detailed state expansion, B3, analyzer restoration and investment taxation remain later work.
+
+## Certified checkpoint · G2D
 
 **26 December 2026 · Federal Foundation Completion Gate CLOSED** for deterministic T01 and recognized-source T02. [G2D certification](TAX-CONFIG-B2-G2D-CONSOLIDATED-FEDERAL-CERTIFICATION.md) includes R1 admission repairs, R2 date editing and R3 ordinary Roth scheduling. The owner confirmed both [native Windows scenarios](TAX-CONFIG-B2-G2D-NATIVE-WINDOWS-ACCEPTANCE.md) passed and accepted the bounded exit-1 result with the 222-test desktop recheck. Tag `aledrix-tax-config-b2-g2d-certified`.
-
-Estimator T03/T04 remains on hold for separate owner authorization. Pension and conditional source classification, investment taxation and analyzer restoration remain separate work.
 
 ## Certified checkpoint · G2C
 
@@ -73,7 +77,7 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 2 | TAX-CONFIG-B | Implement the approved independently configurable tax policy and integrate fresh desktop projection execution. |
 | 3 | FED-COMPAT | Complete ordinary federal retirement compatibility. |
 | 4 | NIIT-RESTORE | Complete functional integration of bounded NIIT. |
-| 5 | EST-RESTORE | Complete state estimator integration. |
+| 5 | EST-RESTORE | Single-person T03 certified for 103 controls. Household and T04 decisions remain open. Consolidate bounded regression at estimator restoration closure. |
 | 6 | STATE-RESTORE | Restore applicable existing detailed state calculators. |
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |
