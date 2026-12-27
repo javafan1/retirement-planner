@@ -1,10 +1,14 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-5
+
+**27 December 2026 · [Conditional income and annuities](TAX-CONFIG-B2-EST-RESTORE-5-CONDITIONAL-INCOME-AND-ANNUITIES.md).** Independent ESTIMATOR with NIIT OFF accepts ordinary conditional and survivor income, taxable lump sums, qualifying personal life principal and supported single-life annuities with investment recovery alongside contractual premiums. Twelve permanent T03 refusals became calculations. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-5-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-5-certified`.
+
+**Proposed next increment, subject to approval.** Start with fixed Roth conversions. Include bracket fill in the same increment only if every trial can reuse the estimator settlement demonstrated for actual fixed transfers, including funding and Medicare feedback. Keep separate decisions for exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation. Run consolidated bounded regression at estimator certification.
+
 ## Certified checkpoint · EST-RESTORE-4
 
 **26 December 2026 · [Social Security integration](TAX-CONFIG-B2-EST-RESTORE-4-SOCIAL-SECURITY-INTEGRATION.md).** Independent T03 funds positive retirement, spousal and survivor benefits across the existing 18-product scope. Federal taxability follows actual withdrawals even when state inclusion is zero. Seven permanent refusals became calculations, including six C29 cases and one previously blocked by C28. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-4-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-4-certified`.
-
-The proposed EST-RESTORE-5 increment requires separate approval. Combine ordinary taxable recurring and lump-sum conditional receipts where they share trigger, recipient, cash, tax and replay evidence. Keep life principal, annuity basis and contractual premiums distinct. Pair fixed and target conversions only after fixed execution and funded pricing reconcile. Exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation retain separate decisions. Run consolidated bounded regression at estimator certification.
 
 ## Certified checkpoint · EST-RESTORE-3
 

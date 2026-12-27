@@ -1,11 +1,16 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
+import com.daviddunn.retirementplanner.domain.benefit.BenefitEvaluationContext;
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.PersonReference;
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitEvaluator;
+import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityEvaluatorTest;
 import com.daviddunn.retirementplanner.domain.financial.*;
 import com.daviddunn.retirementplanner.domain.income.HouseholdSocialSecurityResult;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Purpose;
 import com.daviddunn.retirementplanner.domain.model.*;
+import com.daviddunn.retirementplanner.domain.projection.EffectiveHouseholdDeathView;
 import com.daviddunn.retirementplanner.domain.projection.HouseholdCashSettlement;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedAccountBalance;
 import com.daviddunn.retirementplanner.domain.projection.ProjectedPortfolio;
@@ -420,6 +425,48 @@ class BasicEstimatedTaxFundingCoverTest {
             money(n(spending).add(trial.debit()).add(taxable).toPlainString(), trial.federal().getAdjustedGrossIncome());
         }
         if (tier == 1) covered(result, "777.78", "671.11");
+    }
+
+    @Test
+    void annuitySplitIsFixedWhileBothAdjacentDebitsRepriceSocialSecurity() {
+        var date = java.time.LocalDate.of(YEAR, 1, 1);
+        var quote = NonqualifiedAnnuityEvaluatorTest.annuity(PersonReference.PRIMARY, date, date,
+                "1000", "500", "60000");
+        var household = new Household(new Person("Synthetic", "Owner", date.minusYears(70)), null);
+        var deaths = EffectiveHouseholdDeathView.resolve(household,
+                new DeathScenarioAssumptions(DeathScenario.BOTH_SURVIVE, null), Optional.empty());
+        var payment = new ConditionalBenefitEvaluator().evaluate(List.of(quote),
+                BenefitEvaluationContext.capture(household, deaths, date, YEAR)).receipts().getFirst();
+        var source = IncomeSourceAttribution.conditional(payment);
+        var base = withBenefits("10000", "0", ira("100000"));
+        var assumptions = new BasicStateTaxEstimatorAssumptions(1, base.residence(), n("4"), ZERO,
+                n("100"), n("100"), n("100"), ZERO, false, BasicStateTaxEstimatorAssumptions.Review.ACCEPTED);
+        var income = TaxIncomeAttribution.attach(base.income(), List.of(source), YEAR);
+        var request = new BasicEstimatedTaxFundingCover.Request(base.eligiblePortfolio(), ZERO, base.strategy(),
+                income, base.filingStatus(), rules, assumptions, base.residence(), base.context(), Set.of());
+        var authority = new BoundedNiitAuthority(List.of());
+        var selected = HouseholdSocialSecurityResult.primaryOnly(n("18000"));
+        var result = BasicEstimatedTaxFundingCover.solveIndependent(request, authority, selected);
+        var last = covered(result, "777.78", "671.11");
+        var lower = result.lowerCent().orElseThrow();
+        money("388.89", last.federal().getTaxableSocialSecurity());
+        money("388.885", lower.federal().getTaxableSocialSecurity());
+        for (var trial : List.of(last, lower)) {
+            money("6000", trial.income().getConditionalOrdinaryIncome());
+            money("6000", trial.state().estimate().includedPensionAnnuity());
+            money("0", trial.state().estimate().includedOther());
+            money("0", trial.state().estimate().includedSocialSecurity());
+            assertTrue(trial.federal().niit().isEmpty());
+            assertEquals(List.of(payment), trial.income().getIncomeSources().stream()
+                    .flatMap(s -> s.conditionalBenefit().stream()).toList());
+        }
+        var duplicate = TaxIncomeAttribution.attach(base.income(), List.of(source, source), YEAR);
+        assertEquals(BasicStateTaxEvaluationException.Reason.DUPLICATE_RECEIPT,
+                assertThrows(BasicStateTaxEvaluationException.class, () -> BasicEstimatedTaxFundingCover.solveIndependent(
+                        followOn(request, request.eligiblePortfolio(), duplicate, rules), authority, selected)).reason());
+        var legacy = request(rules, "0", "0", "4", "0", TAXABLE_FIRST, Set.of(), ira("100000"));
+        refusal(BasicEstimatedTaxFundingCover.Reason.UNSUPPORTED_INPUT, followOn(legacy, legacy.eligiblePortfolio(),
+                TaxIncomeAttribution.attach(legacy.income(), List.of(source), YEAR), rules));
     }
 
     @Test

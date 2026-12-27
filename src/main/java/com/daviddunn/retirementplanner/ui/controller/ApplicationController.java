@@ -1253,7 +1253,7 @@ public class ApplicationController {
         if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support Roth conversions or bracket fill.");
         }
-        if (!plan.getConditionalBenefits().isEmpty()) {
+        if (!plan.getConditionalBenefits().isEmpty() && !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support conditional benefits.");
         }
         ProjectionEngine.unsupportedEstimatedAccount(plan).ifPresent(account -> {

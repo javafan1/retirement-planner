@@ -35,7 +35,9 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
         boolean niitMode = policy.independent()
                 .map(p -> p.options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)
                 .orElseGet(() -> plan.getFinancialCalculationMode() != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC);
-        boolean stateEnabled = policy.independent()
+        boolean usesFederalSplit = policy.independent()
+                .map(p -> p.federalOnlyWithoutNiit() || p.estimatorWithoutNiit()).orElse(false);
+        boolean stateEnabled = !usesFederalSplit && policy.independent()
                 .map(p -> p.options().stateMode() != com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF)
                 .orElse(true);
         var identity = existing == null || duplicate ? UUID.randomUUID() : existing.id();
@@ -101,9 +103,9 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
                 if(!qualified.isSelected()) throw new IllegalArgumentException(niitMode
                         ? "Confirm the documented annuity and bounded NIIT assumptions."
                         : "Confirm the documented annuity contract, payment split and remaining investment.");
-                // Renaming a quoted contract under OFF/OFF must not discard existing V1 evidence.
+                // A rename under explicit NIIT OFF preserves existing V1 evidence.
                 boolean retainTerms = !duplicate && existing != null && !contractEdited
-                        && policy.independent().filter(p -> p.federalOnlyWithoutNiit()).isPresent()
+                        && usesFederalSplit
                         && existing.annuityTerms().basisAsOf().equals(plan.getPlanningAssumptions().getProjectionStartDate());
                 var terms=retainTerms ? existing.annuityTerms() : new NonqualifiedAnnuityTerms(read(purchase),read(taxStart),number(excluded),number(original),number(remaining),
                         plan.getPlanningAssumptions().getProjectionStartDate(),

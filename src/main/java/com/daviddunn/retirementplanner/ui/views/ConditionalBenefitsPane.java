@@ -1,6 +1,8 @@
 package com.daviddunn.retirementplanner.ui.views;
 
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission;
+import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefits;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
@@ -117,7 +119,8 @@ public final class ConditionalBenefitsPane extends VBox {
         table.getItems().setAll(value == null ? List.of() : value.getConditionalBenefits());
         if (previous != null) table.getItems().stream().filter(item -> item.id().equals(previous.id()))
                 .findFirst().ifPresent(item -> table.getSelectionModel().select(item));
-        boolean arkansas = value != null && value.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()
+        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(value);
+        boolean arkansas = value != null && !estimator && value.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()
                 == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AR;
         add.setText(arkansas ? "Add Life Insurance Death Benefit" : "Add Conditional Benefit");
         addAnnuity.setVisible(!arkansas);
@@ -134,8 +137,10 @@ public final class ConditionalBenefitsPane extends VBox {
         notice.setText(arkansas && !value.getHousehold().hasSpouse()
                 ? "An Arkansas life insurance death benefit requires another modeled household member as beneficiary." : "");
         if (value != null && !value.getConditionalBenefits().isEmpty()) {
-            try { ConditionalBenefitAdmission.requireDeterministicSupported(value); }
-            catch (UnsupportedOperationException unsupported) {
+            try {
+                if (estimator) NonqualifiedAnnuityAdmission.requireSupported(value, false, false);
+                else ConditionalBenefitAdmission.requireDeterministicSupported(value);
+            } catch (UnsupportedOperationException unsupported) {
                 notice.setText("Definitions are saved. " + unsupported.getMessage());
             }
         }

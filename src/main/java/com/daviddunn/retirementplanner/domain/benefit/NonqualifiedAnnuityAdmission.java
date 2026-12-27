@@ -36,12 +36,12 @@ public final class NonqualifiedAnnuityAdmission {
             requireOpening(opening);
             if (stateTaxEnabled) requireState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
             var policy = plan.getIndependentTaxPolicy();
-            boolean explicitFederalOff = !stateTaxEnabled && !modelsNiit
-                    && policy != null && policy.federalOnlyWithoutNiit();
+            boolean explicitNiitOff = !stateTaxEnabled && !modelsNiit && policy != null
+                    && (policy.federalOnlyWithoutNiit() || policy.estimatorWithoutNiit());
             for (var definition : plan.getConditionalBenefits()) {
                 var terms = definition.annuityTerms();
                 if (terms == null) continue;
-                if (!explicitFederalOff && plan.getFinancialCalculationMode() == null && terms.qualification()
+                if (!explicitNiitOff && plan.getFinancialCalculationMode() == null && terms.qualification()
                         != NonqualifiedAnnuityTerms.Qualification.DOMESTIC_STANDARD_DEDUCTION_GENERAL_RULE_FIXED_SINGLE_LIFE_V1)
                     throw new NiitUnsupportedInputException("Select an explicit calculation mode for the new annuity qualification.");
                 if (!terms.basisAsOf().equals(opening))

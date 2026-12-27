@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.ui.dialogs;
 
+import com.daviddunn.retirementplanner.app.projection.TaxPolicyResolution;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitAdmission;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
@@ -75,7 +76,9 @@ public final class ConditionalBenefitDialog extends Dialog<ConditionalBenefitDef
 
     public ConditionalBenefitDialog(RetirementPlan plan, ConditionalBenefitDefinition existing, boolean duplicate) {
         this.plan = Objects.requireNonNull(plan);
-        boolean arkansas = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() == StateTaxJurisdiction.AR;
+        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(plan);
+        boolean arkansas = !estimator
+                && plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() == StateTaxJurisdiction.AR;
         arkansasLifeForm = arkansas && (existing == null || existing.excludesLifePrincipal());
         identity = existing == null || duplicate ? UUID.randomUUID() : existing.id();
         setTitle(arkansasLifeForm ? (existing == null || duplicate ? "Add Life Insurance Death Benefit"
@@ -142,7 +145,7 @@ public final class ConditionalBenefitDialog extends Dialog<ConditionalBenefitDef
                 stateWarning.setText("This definition can be saved. Arkansas projections require qualifying personal life "
                         + "insurance death principal. This benefit is outside that scope.");
             }
-        } else try {
+        } else if (!estimator) try {
             ConditionalBenefitAdmission.requireDeterministicState(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
         } catch (ConditionalBenefitAdmission.UnsupportedExecutionException unsupported) {
             stateWarning.setText("This definition can be saved, but projections and integrated analyses using conditional benefits are not yet supported for "

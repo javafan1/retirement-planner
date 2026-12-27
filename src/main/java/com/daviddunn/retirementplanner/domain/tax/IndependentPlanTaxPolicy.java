@@ -13,6 +13,10 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
         return options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF;
     }
 
+    public boolean estimatorWithoutNiit() {
+        return options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.OFF;
+    }
+
     public boolean detailedMichiganRequested() {
         return options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && options.niitMode() == NiitCalculationMode.OFF;
     }

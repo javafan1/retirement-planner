@@ -22,6 +22,31 @@ class ConditionalBenefitDialogTest {
     @BeforeAll static void initialize() throws Exception { startFx(); }
 
     @ParameterizedTest
+    @CsvSource({"I03adv-AR-singleCondDate", "I03null-MI-singleCondDate"})
+    void estimatorEditorUsesTheFederalReceiptOptions(String profile, @org.junit.jupiter.api.io.TempDir java.nio.file.Path folder)
+            throws Exception {
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, profile);
+        fx(() -> {
+            var pane = new com.daviddunn.retirementplanner.ui.views.ConditionalBenefitsPane();
+            pane.load(plan);
+            assertTrue(pane.lookup("#conditional-annuity-add").isVisible());
+            assertFalse(pane.lookup("#conditional-benefit-add").isDisabled());
+            assertTrue(((Label) pane.lookup("#conditional-benefits-notice")).getText().isBlank());
+            var dialog = new ConditionalBenefitDialog(plan, null);
+            dialog.show();
+            try {
+                assertTrue(((Label) dialog.getDialogPane().lookup("#cb-state-warning")).getText().isBlank());
+                configure(dialog, TriggerType.FIXED_DATE, PaymentPattern.MONTHLY_RECURRING);
+                save(dialog);
+                assertNotNull(dialog.getResult());
+            } finally {
+                dialog.close();
+            }
+            return null;
+        });
+    }
+
+    @ParameterizedTest
     @CsvSource({"FIXED_DATE,MONTHLY_RECURRING", "AGE,MONTHLY_RECURRING", "DEATH,MONTHLY_RECURRING",
             "FIXED_DATE,ONE_TIME_LUMP_SUM", "AGE,ONE_TIME_LUMP_SUM", "DEATH,ONE_TIME_LUMP_SUM"})
     void createsEverySupportedPaymentAndTrigger(TriggerType trigger, PaymentPattern pattern) throws Exception {

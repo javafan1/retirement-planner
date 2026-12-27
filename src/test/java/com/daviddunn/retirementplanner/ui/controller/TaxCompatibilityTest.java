@@ -100,7 +100,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1615, "EXPECTED_REFUSAL", 1436), totals);
+            assertEquals(Map.of("CALCULATED", 1627, "EXPECTED_REFUSAL", 1424), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -119,7 +119,13 @@ class TaxCompatibilityTest {
             }
             capabilities.verify();
         }
-        // Restore the seven exact funding refusals before reversing earlier account admissions.
+        // Restore the exact conditional admission refusals before reversing earlier admissions.
+        assertEquals("534008ec0d82aca2e6aa7e287486f386b591f456f52a1f4917e93231d0972633",
+                ApprovedAdmissions.reconstructEstimatorFour("compatibility"));
+        assertEquals("ed32feef83190ccc410fa7d8ec8f70853256870161f8ca872f9c66854937a2b6",
+                ApprovedAdmissions.reconstructEstimatorFour("policy"));
+        assertEquals("43de236b8c71d7588f6f84a9a7e19c45f8e9b384a847a5bd4624c431b9a27129",
+                ApprovedAdmissions.reconstructEstimatorFour("capability"));
         assertEquals("24ac8227994ab78171353d45656c6bd89bfba55f3bb0f10834e360c846863f6c",
                 ApprovedAdmissions.reconstructEstimatorThree("compatibility"));
         assertEquals("12a67eaa6e226ef5c51ab169bf398db6892fc16624761f0af0b76e590e8bb488",
@@ -183,12 +189,12 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // EST-RESTORE-4 live streams after the seven reviewed T03 benefit admissions.
-        assertEquals("534008ec0d82aca2e6aa7e287486f386b591f456f52a1f4917e93231d0972633",
+        // EST-RESTORE-5 live streams after three C25 and nine previously C23 admissions.
+        assertEquals("ddc9c5c7615b66c4e7e8df589f2d5e64d32a2b4464caf7a65d1cf008cf1632ff",
                 digest(Files.readString(output)));
-        assertEquals("ed32feef83190ccc410fa7d8ec8f70853256870161f8ca872f9c66854937a2b6",
+        assertEquals("18447dbc639ff7287ffb2eff7debe3f05e8c791f95e8e937a255868e54b5a501",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("43de236b8c71d7588f6f84a9a7e19c45f8e9b384a847a5bd4624c431b9a27129",
+        assertEquals("e3dcbeb81b8f4c15679fd18837b95d7e6f057550abf16cca14096fde161fa489",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 

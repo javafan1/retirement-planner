@@ -14,7 +14,7 @@ class NonqualifiedAnnuityDialogTest {
     static final Path OUTPUT=Path.of("target/phase23d/previews");
     @BeforeAll static void initialize() throws Exception {startFx();Files.createDirectories(OUTPUT);}
     @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"I01null", "I01bas", "I01adv"})
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"I01null", "I01bas", "I01adv", "I03null", "I03bas", "I03adv"})
     void explicitFederalContractNeedsSeparateNiitConsent(String route, @org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, route + "-MI-annuity");

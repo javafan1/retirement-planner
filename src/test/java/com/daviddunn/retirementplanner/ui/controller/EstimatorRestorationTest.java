@@ -118,7 +118,8 @@ class EstimatorRestorationTest {
     @ValueSource(strings = {"I03null-MI-singleRmdPensionSS", "I03adv-MI-coupleSSLatePrimaryDiesNoExposure",
             "I03null-MI-singleRmdEmployer", "I03bas-MI-singleRmdEmployer", "I03adv-MI-singleRmdEmployer",
             "I03null-MI-coupleRmd", "I03bas-MI-couplePrimaryDiesNoExposurePensionSurv",
-            "I03adv-MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv"})
+            "I03adv-MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv",
+            "I03null-MI-singleCondAge", "I03adv-MI-coupleSpouseDiesNoExposureCondLife", "I03bas-MI-annuity"})
     void changedReviewOrCancellationCannotReplaceAcceptedHistory(String id) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var scenario = fixtures.create(id);

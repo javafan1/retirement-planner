@@ -1479,6 +1479,15 @@ class ProjectionPdfExportTest {
         verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-4");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"single", "Primary", "Spouse"})
+    void estimatorConditionalHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = example.equals("single") ? EstimatorConditionalTest.partial(folder, "I03null")
+                : EstimatorConditionalTest.combined(folder, example);
+        verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-5");
+    }
+
     private static void verifyEstimatorHistory(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
             String phase) throws Exception {
@@ -1491,15 +1500,16 @@ class ProjectionPdfExportTest {
         assertEquals(example.equals("joint"), original.appliesTaxableSurvivorship());
         controller.saveAs(folder.resolve("original.json"));
         boolean benefits = phase.equals("est-restore-4");
-        controller.saveCurrentAsBaseline(benefits ? "Original inclusion" : "Without deduction");
+        boolean conditional = phase.equals("est-restore-5");
+        controller.saveCurrentAsBaseline(benefits || conditional ? "Original inclusion" : "Without deduction");
         var review = plan.getBasicStateTaxEstimatorAssumptions();
         controller.applyBasicStateTaxEstimatorAssumptions(plan,
                 new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
                         1, review.jurisdiction(), review.planningRate(),
                         benefits ? BigDecimal.ZERO : review.socialSecurityInclusion(),
-                        review.pensionAnnuityInclusion(), review.pretaxDistributionInclusion(),
-                        review.rothConversionInclusion(), benefits ? BigDecimal.ZERO : new BigDecimal("10000"),
-                        !benefits, review.review()));
+                        conditional ? BigDecimal.ZERO : review.pensionAnnuityInclusion(), review.pretaxDistributionInclusion(),
+                        review.rothConversionInclusion(), benefits || conditional ? BigDecimal.ZERO : new BigDecimal("10000"),
+                        !benefits && !conditional, review.review()));
         assertFalse(controller.currentProjectionDeterministicallyApplicable());
         runIndependentNiit(controller);
         var edited = controller.getAcceptedProjectionSnapshot();
@@ -1537,6 +1547,33 @@ class ProjectionPdfExportTest {
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
+                if (conditional) {
+                    assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                    assertTrue(pdf.contains("CONDITIONAL BENEFITS"), pdf);
+                    if (example.equals("single")) {
+                        var first = projection.getFirstYear();
+                        assertF1Money("10200", first.getGuaranteedIncome());
+                        assertF1Money(expected == original ? "188.70" : "127.50", first.getStateIncomeTax());
+                        assertTrue(pdf.contains("investment recovery $4,320.00"), pdf);
+                        assertTrue(pdf.contains("closing recoverable investment $5,680.00"), pdf);
+                        return;
+                    }
+                    assertTrue(pdf.contains("CONTRACTUAL INSURANCE PREMIUMS"), pdf);
+                    assertTrue(pdf.contains("excluded principal $10,000.00"), pdf);
+                    assertTrue(pdf.contains("investment recovery $1,360.00"), pdf);
+                    assertTrue(pdf.contains("recipient " + (example.equals("Primary") ? "SPOUSE" : "PRIMARY")), pdf);
+                    var event = projection.getYears().get(1);
+                    assertF1Money("58400", event.getGuaranteedIncome());
+                    assertF1Money("44000", event.getHouseholdCashSettlement().ordinaryExpenses());
+                    var estimate = event.basicEstimatedStateTax().orElseThrow().estimate();
+                    assertF1Money("16000", estimate.includedOther());
+                    assertF1Money("13040", estimate.federalIncome().pensionAnnuity());
+                    assertF1Money(expected == original ? "13040" : "0", estimate.includedPensionAnnuity());
+                    assertF1Money("3020", event.getTaxableSocialSecurity());
+                    assertF1Money(expected == original ? "1298.38" : "744.18", event.getStateIncomeTax());
+                    assertTrue(pdf.contains(String.format(java.util.Locale.US, "%,.2f", event.getStateIncomeTax())), pdf);
+                    return;
+                }
                 if (benefits) {
                     assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
                     assertTrue(pdf.contains("Social Security Claiming Age"), pdf);

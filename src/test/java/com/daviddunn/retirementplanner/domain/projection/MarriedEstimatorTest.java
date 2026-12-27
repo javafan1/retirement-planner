@@ -158,10 +158,24 @@ class MarriedEstimatorTest {
 
     @Test
     void existingRestrictionsDoNotDisappearForCouples() throws Exception {
-        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY", "CondToSpouse", "BothConvert")) {
+        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY", "BothConvert")) {
             var plan = fixture(profile);
             assertThrows(IllegalArgumentException.class, () -> project(plan), profile);
         }
+    }
+
+    @Test
+    void conditionalPaymentsKeepTheSpouseRecipientAndLegacyBoundary() throws Exception {
+        var plan = fixture("CondToSpouse");
+        for (var year : project(plan)) {
+            var payment = year.getIncomeSources().stream().filter(s -> s.conditionalBenefit().isPresent())
+                    .findFirst().orElseThrow();
+            assertEquals(SPOUSE, payment.owner().orElseThrow());
+            money("6000", payment.grossAmount());
+            money("6000", year.basicEstimatedStateTax().orElseThrow().estimate().includedOther());
+        }
+        var legacy = CompatibilityFixtures.planForResults(folder, "L02-MI-singleCondDate");
+        assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectBasicEstimated(legacy, rules));
     }
 
     @Test

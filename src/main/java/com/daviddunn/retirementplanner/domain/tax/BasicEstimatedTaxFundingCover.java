@@ -160,10 +160,15 @@ public final class BasicEstimatedTaxFundingCover {
             Optional<HouseholdSocialSecurityResult> selected) {
         Objects.requireNonNull(request);
         var grossBenefits = selected.map(HouseholdSocialSecurityResult::householdBenefit).orElse(BigDecimal.ZERO);
+        var sources = request.income().getIncomeSources();
+        // Only legacy pricing infers NIIT from an annuity. T03 has explicit OFF and no mode receipts.
+        boolean conflictingPolicy = selected.isPresent()
+                ? sources.stream().anyMatch(source -> source.calculationMode().isPresent())
+                : FinancialCalculationPolicy.modelsNiit(sources);
         if (request.rules().getTaxYear() != request.context().taxYear()
                 || request.income().getSocialSecurityIncome().compareTo(grossBenefits) != 0
-                || FinancialCalculationPolicy.modelsNiit(request.income().getIncomeSources())
-                || request.income().getIncomeSources().stream()
+                || conflictingPolicy
+                || sources.stream()
                         .anyMatch(source -> source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING
                                 || source.niit().isPresent())) {
             throw new Refusal(Reason.UNSUPPORTED_INPUT,

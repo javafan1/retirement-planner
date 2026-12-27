@@ -430,8 +430,7 @@ public class ProjectionEngine {
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
         var policy = plan.getIndependentTaxPolicy();
-        return unsupportedEstimatedAccount(plan, policy != null && policy.options().stateMode() == StateIncomeTaxMode.ESTIMATOR
-                && policy.options().niitMode() == NiitCalculationMode.OFF);
+        return unsupportedEstimatedAccount(plan, policy != null && policy.estimatorWithoutNiit());
     }
 
     private static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan, boolean independent) {
@@ -494,8 +493,7 @@ public class ProjectionEngine {
     public static ProjectionExecutionResult projectIndependentEstimated(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
         var policy = java.util.Objects.requireNonNull(plan.getIndependentTaxPolicy());
-        if (policy.options().stateMode() != com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR
-                || policy.options().niitMode() != com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF)
+        if (!policy.estimatorWithoutNiit())
             throw new UnsupportedOperationException("Independent estimator execution requires NIIT off.");
         return projectBasicEstimated(plan, binding, true);
     }
@@ -510,12 +508,12 @@ public class ProjectionEngine {
                         != BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
             throw new IllegalArgumentException("Review and Apply Basic state-tax assumptions for the plan residence.");
         }
-        if ((!independent && plan.getHousehold().hasSpouse()) || !plan.getConditionalBenefits().isEmpty()
+        if ((!independent && (plan.getHousehold().hasSpouse() || !plan.getConditionalBenefits().isEmpty()))
                 || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
                 || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
                 || unsupportedEstimatedAccount(plan, independent).isPresent()) {
             throw new IllegalArgumentException(independent
-                    ? "Estimator requires supported account products, funding order and rule years without conversions or conditional benefits."
+                    ? "Estimator requires supported account products, funding order and rule years without conversions."
                     : "Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
         if (independent) {
