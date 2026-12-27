@@ -1144,7 +1144,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String rothSchedulingDisclosure() {
-        boolean independent = independentTaxPolicy() && federalOnly();
+        boolean independent = independentTaxPolicy() && (federalOnly() || independentEstimator());
         if (!independent && !provenance.startsWith(OFF_KEY) && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
         if (!com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) return "";
@@ -1165,7 +1165,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String rothConversionDisclosure() {
         var schedule = rothSchedulingDisclosure();
-        if (!independentTaxPolicy() || !federalOnly()) return schedule;
+        if (!independentTaxPolicy() || !(federalOnly() || independentEstimator())) return schedule;
         return (schedule + " " + RothConversionReporting.totals(annual)).strip();
     }
 
@@ -1176,10 +1176,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     public String yearlyFederalDisclosure() {
         if (independentEstimator()) {
             var inputs = restoreInputs();
+            String conversion = rothConversionDisclosure();
             if (inputs.getHousehold().hasSpouse()) {
-                return independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE;
+                return (independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE + " " + conversion).strip();
             }
-            return hasFundedBrokerage(inputs) ? independentTaxDisclosure() : "";
+            return hasFundedBrokerage(inputs) || !conversion.isEmpty()
+                    ? (independentTaxDisclosure() + " " + conversion).strip() : "";
         }
         if (!independentTaxPolicy() || !federalOnly()) return "";
         return (independentTaxDisclosure() + " | " + taxableSurvivorshipDisclosure() + " "

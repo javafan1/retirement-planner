@@ -7,6 +7,7 @@ import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions;
 import com.daviddunn.retirementplanner.domain.model.Household;
 import com.daviddunn.retirementplanner.domain.model.PlanningAssumptions;
+import com.daviddunn.retirementplanner.domain.roth.ProjectedRothConversionResult;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.rules.GovernmentRules;
@@ -46,6 +47,15 @@ sealed interface AnnualStateTaxPolicy {
             BigDecimal cashBeforeTaxFunding) {
         public Inputs {
             supplementalSources = List.copyOf(supplementalSources);
+        }
+
+        Inputs afterConversion(ProjectedRothConversionResult result) {
+            if (result.getPortfolio() == portfolio && result.getAllocations().isEmpty()) return this;
+            var sources = new ArrayList<>(result.getIncomeSources(date.getYear()));
+            sources.addAll(supplementalSources);
+            return new Inputs(household, date, planning, filing, annualRules, result.getPortfolio(),
+                    spending, withdrawalStrategy, result.getTotalConversion(), openingRmd, socialSecurity,
+                    availableHouseholdCash, pension, sources, taxContext, attributeWithdrawal, cashBeforeTaxFunding);
         }
     }
 

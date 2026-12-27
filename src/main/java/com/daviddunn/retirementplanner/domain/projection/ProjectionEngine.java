@@ -420,6 +420,16 @@ public class ProjectionEngine {
 
     /** Shared by independent estimator readiness and detached execution, including replay. */
     public static void requireIndependentEstimatedHousehold(RetirementPlan plan) {
+        requireEstimatedOriginalAccounts(plan);
+        var request = plan.getRothConversionRequest();
+        if (request != null && request.isEnabled() && request.getSourcePolicy() != null) {
+            throw new SurvivorIraConversionSources.Unavailable(
+                    "Estimator conversions require original sources without retirement succession.");
+        }
+    }
+
+    /** Setup checks the household separately so an unsupported saved election can be repaired. */
+    public static void requireEstimatedOriginalAccounts(RetirementPlan plan) {
         if (plan.getHousehold().hasSpouse()
                 && getFilingStatus(plan.getPlanningAssumptions()) != FilingStatus.MARRIED_FILING_JOINTLY) {
             throw new IllegalArgumentException("Married estimator plans require Married Filing Jointly through the death year.");
@@ -510,10 +520,10 @@ public class ProjectionEngine {
         }
         if ((!independent && (plan.getHousehold().hasSpouse() || !plan.getConditionalBenefits().isEmpty()))
                 || planning.getProjectionStartDate().getYear() < rules.getTaxYear()
-                || plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
+                || !independent && plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()
                 || unsupportedEstimatedAccount(plan, independent).isPresent()) {
             throw new IllegalArgumentException(independent
-                    ? "Estimator requires supported account products, funding order and rule years without conversions."
+                    ? "Estimator requires supported account products, funding order and rule years."
                     : "Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
         if (independent) {
@@ -528,7 +538,8 @@ public class ProjectionEngine {
         var engine = new ProjectionEngine(funding, null, false, true,
                 false, false, estimatedPolicy.rules().rules(), estimatedPolicy);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
-                planning.getExpectedAnnualInvestmentReturn()), true, null, false, null,
+                planning.getExpectedAnnualInvestmentReturn()), true, null,
+                RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest()), null,
                 false, FrozenEmployerProfile.NONE, engine.pricingFor(plan), independent);
     }
 
@@ -2133,6 +2144,14 @@ public class ProjectionEngine {
         pensionResult.ifPresent(result -> preConversionSources.addAll(result.sources()));
         preConversionSources.addAll(conditionalSources);
 
+        FilingStatus projectionFilingStatus = getProjectionFilingStatus(assumptions, projectionDate, deathView);
+        var annualInputs = new AnnualStateTaxPolicy.Inputs(
+                household, projectionDate, assumptions, projectionFilingStatus, projectedGovernmentRules,
+                portfolioAfterAdditionalWithdrawal, totalWithdrawalBreakdown, withdrawalStrategy, BigDecimal.ZERO,
+                rmdDistributedBeforeProjection, socialSecurityResult, availableHouseholdCashForTaxes,
+                authoritativePensionIncome, preConversionSources, taxContext,
+                survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null, cashBeforeTaxFunding);
+
         BigDecimal rothConversion = BigDecimal.ZERO;
         BigDecimal arkansasTarget = null;
 
@@ -2179,12 +2198,6 @@ public class ProjectionEngine {
 
             } else {
 
-                FilingStatus projectionFilingStatus =
-                        getProjectionFilingStatus(
-                                assumptions,
-                                projectionDate,
-                                deathView);
-
                 BigDecimal targetTaxableIncome;
 
                 if (strategy ==
@@ -2225,6 +2238,11 @@ public class ProjectionEngine {
                  */
                 if (arkansasValidation != null) {
                     arkansasTarget = targetTaxableIncome;
+                } else if (pricing.settlement() instanceof AnnualStateTaxPolicy.Estimated estimator) {
+                    rothConversion = pricing.bracketFill().calculateFundedConversion(
+                            targetTaxableIncome, portfolioAfterAdditionalWithdrawal, conversionOwners, calendarYear,
+                            trial -> estimator.settle(annualInputs.afterConversion(trial))
+                                    .estimated().federal().getTaxableIncome());
                 } else {
                     rothConversion = pricing.bracketFill()
                                 .calculateConversion(
@@ -2262,7 +2280,6 @@ public class ProjectionEngine {
         TaxFundingResult taxFundingResult = null;
         BasicEstimatedTaxFundingCover.Candidate basicFunding = null;
         ArkansasProjectionValidation.Execution arkansas = null;
-        FilingStatus projectionFilingStatus = getProjectionFilingStatus(assumptions, projectionDate, deathView);
         if (arkansasValidation != null) {
             var opening = yearOffset == 0 ? projectionStartDate : LocalDate.of(calendarYear, 1, 1);
             var sources = new java.util.ArrayList<IncomeSourceAttribution>(conditionalSources);
@@ -2310,23 +2327,7 @@ public class ProjectionEngine {
 
             rothConversion = rothConversionResult.getTotalConversion();
 
-            var portfolioAfterConversion = rothConversionResult.getPortfolio();
-
-            List<IncomeSourceAttribution> supplementalIncomeSources = new java.util.ArrayList<>(
-                    rothConversionResult.getIncomeSources(calendarYear));
-            if (openingRmdCalculation != null) {
-                supplementalIncomeSources.addAll(openingRmdCalculation.getIncomeSources());
-            }
-            pensionResult.ifPresent(result -> supplementalIncomeSources.addAll(result.sources()));
-            supplementalIncomeSources.addAll(conditionalSources);
-
-            var settlement = pricing.settlement().settle(new AnnualStateTaxPolicy.Inputs(
-                    household, projectionDate, assumptions,
-                    getProjectionFilingStatus(assumptions, projectionDate, deathView), projectedGovernmentRules,
-                    portfolioAfterConversion, totalWithdrawalBreakdown, withdrawalStrategy, rothConversion,
-                    rmdDistributedBeforeProjection, socialSecurityResult, availableHouseholdCashForTaxes,
-                    authoritativePensionIncome, supplementalIncomeSources, taxContext,
-                    survivorIraPeriod || rothSuccession != null ? attributeWithdrawal : null, cashBeforeTaxFunding));
+            var settlement = pricing.settlement().settle(annualInputs.afterConversion(rothConversionResult));
             taxFundingResult = settlement.ordinary();
             basicFunding = settlement.estimated();
         }

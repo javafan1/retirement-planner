@@ -268,6 +268,53 @@ class FederalRothDesktopTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"I03null,true", "I03adv,false"})
+    void estimatorRequiresConsentBeforePublishingBothOwners(String route, boolean summary) throws Exception {
+        var plan = FederalCombinationHistoryTest.bothAlive(
+                new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan());
+        var accounts = plan.getAccountPortfolio();
+        accounts.getAccounts().stream().filter(RothIRA.class::isInstance).toList().forEach(accounts::removeAccount);
+        if (!summary) {
+            var sample = java.nio.file.Files.createDirectories(Path.of("target", "est-restore-6")).resolve("consent.json");
+            new JsonRetirementPlanRepository().save(plan, sample);
+        }
+        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            fx(() -> {
+                var window = new MainWindow(controller);
+                Object view = field(window, summary ? "resultsSummaryView" : "rothConversionView");
+                Object pending = field(view, summary ? "pendingRothSchedule" : "pendingSchedule");
+                assertTrue(((CheckBox) field(pending, "survivorIra")).isDisabled());
+                ((TextField) field(pending, "endYear")).setText("2036");
+                var before = CompleteProjectionSnapshot.freeze(plan);
+                var revision = controller.getSourcePlanRevision();
+                var prompts = answer("Cancel");
+                apply(window, summary);
+                assertEquals(1, prompts.get());
+                assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+                assertEquals(revision, controller.getSourcePlanRevision());
+                prompts = answer("Create Modeled Account");
+                apply(window, summary);
+                assertEquals(1, prompts.get());
+                assertEquals(revision + 1, controller.getSourcePlanRevision());
+                assertEquals(2, accounts.getAccounts().stream().filter(RothIRA.class::isInstance)
+                        .map(RothIRA.class::cast).filter(RothIRA::isModeledDestination)
+                        .map(RothIRA::getOwnership).distinct().count());
+                assertFalse(controller.isArkansasProjectionRunning());
+                ResultsSummaryView results = field(window, "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+                assertTrue(controller.isArkansasProjectionRunning());
+            });
+            awaitPublication(controller);
+            var snapshot = controller.getAcceptedProjectionSnapshot();
+            assertTrue(snapshot.independentEstimator());
+            assertEquals(List.of(0, 25000, 25000, 0), snapshot.restoreProjection().getYears().stream()
+                    .map(y -> y.getRothConversion().intValueExact()).toList());
+        }
+    }
+
     private static void edit(MainWindow window, boolean summary) throws Exception {
         Object view = field(window, summary ? "resultsSummaryView" : "rothConversionView");
         Object pending = field(view, summary ? "pendingRothSchedule" : "pendingSchedule");

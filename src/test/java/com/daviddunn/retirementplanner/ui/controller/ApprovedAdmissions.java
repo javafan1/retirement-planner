@@ -93,6 +93,25 @@ final class ApprovedAdmissions {
             "independent", "", "", Map.of());
     private static final Map<String, Transition> CONDITIONAL = conditionalAdmissions();
 
+    private static final Map<String, Transition> CONVERSIONS = conversionAdmissions();
+
+    private static Map<String, Transition> conversionAdmissions() {
+        var refusal = new Transition("C24", "",
+                "Basic estimated state tax does not yet support Roth conversions or bracket fill.",
+                "BasicProjectionUnavailable", "independent admission", "TEMPORARY_RESTORATION_BLOCKER",
+                "independent", "", "", Map.of());
+        var changes = new HashMap<String, Transition>();
+        inventory("C24", 16).stream().filter(id -> id.startsWith("I03-"))
+                .forEach(id -> changes.put(id, refusal));
+        assertEquals(5, changes.size());
+        for (var id : List.of("I03-MI-coupleBothConvert", "I03-FL-positive",
+                "I03-FL-positivePension", "I03-MI-positiveClean")) {
+            assertTrue(RESTRICTED.contains(id), id);
+            assertNull(changes.put(id, refusal));
+        }
+        return Map.copyOf(changes);
+    }
+
     private static Map<String, Transition> conditionalAdmissions() {
         var changes = new HashMap<String, Transition>();
         inventory("C25", 16).stream().filter(id -> id.startsWith("I03-"))
@@ -185,12 +204,12 @@ final class ApprovedAdmissions {
 
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
         var account = ESTIMATOR_ACCOUNTS.get(id);
-        boolean conditional = CONDITIONAL.containsKey(id);
-        if (BENEFITS.containsKey(id) || conditional) {
-            var original = conditional ? CONDITIONAL_REFUSAL : account == null ? SS_REFUSAL : account;
+        var admission = CONVERSIONS.getOrDefault(id, CONDITIONAL.getOrDefault(id, BENEFITS.get(id)));
+        if (admission != null) {
+            var original = account == null ? admission : account;
             assertEquals(id, row.get("Scenario ID"));
             assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
-            assertEquals(conditional && RESTRICTED.contains(id) ? SINGLE_ONLY : original.diagnostic(),
+            assertEquals(RESTRICTED.contains(id) ? SINGLE_ONLY : original.diagnostic(),
                     row.get("Refusal message"), id);
             assertEquals(original.exception() + " / " + original.stage(), row.get("Notes"), id);
             assertEquals(original.classification(), row.get("Restriction classification"), id);
@@ -198,7 +217,7 @@ final class ApprovedAdmissions {
             assertEquals(4, result.get("authority"), id);
             assertEquals(21, result.get("schema"), id);
             assertEquals("INDEPENDENT_ESTIMATOR_NIIT_OFF_V1", result.get("stamp"), id);
-            result.put("registerClassification", conditional ? "APPROVED_C25" : "APPROVED_C29");
+            result.put("registerClassification", "APPROVED_" + admission.group());
             return true;
         }
         if (account != null || id.startsWith("I03-") && (HOUSEHOLDS.contains(id) || RESTRICTED.contains(id))) {
@@ -295,8 +314,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "est4-tax-" + stream + ".jsonl");
     }
 
+    private static Path estimatorFive(String stream) {
+        return Path.of("target", "est5-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructEstimatorFive(String stream) throws IOException {
+        var previous = reverse(stream, CONVERSIONS, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(estimatorFive(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorFour(String stream) throws IOException {
-        var previous = reverse(stream, CONDITIONAL, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, CONDITIONAL, estimatorFive(stream));
         Files.writeString(estimatorFour(stream), previous);
         return digest(previous);
     }
@@ -378,7 +407,7 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!REGISTER.containsKey(id) && !Set.of("C23", "C25", "C28", "C29").contains(old.group())) {
+                    } else if (!REGISTER.containsKey(id) && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
                         String reason = switch (old.group()) {
@@ -406,7 +435,7 @@ final class ApprovedAdmissions {
                     }
                     row.put("comparison", SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
-                            : REGISTER.containsKey(id) || Set.of("C23", "C25", "C28").contains(old.group())
+                            : REGISTER.containsKey(id) || Set.of("C23", "C24", "C25", "C28").contains(old.group())
                                     ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");

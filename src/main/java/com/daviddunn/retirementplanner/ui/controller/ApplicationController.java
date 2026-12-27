@@ -1240,17 +1240,15 @@ public class ApplicationController {
                     "Review and Apply Basic state-tax assumptions for the current plan residence.");
             case ACCEPTED -> { }
         }
-        if (plan.getHousehold().hasSpouse()) {
-            if (!TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
-                throw new BasicProjectionUnavailable("Basic estimated state tax currently supports single-person plans only.");
-            }
+        if (TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
             try {
                 ProjectionEngine.requireIndependentEstimatedHousehold(plan);
             } catch (IllegalArgumentException refusal) {
                 throw new BasicProjectionUnavailable(refusal.getMessage());
             }
-        }
-        if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
+        } else if (plan.getHousehold().hasSpouse()) {
+            throw new BasicProjectionUnavailable("Basic estimated state tax currently supports single-person plans only.");
+        } else if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support Roth conversions or bracket fill.");
         }
         if (!plan.getConditionalBenefits().isEmpty() && !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {

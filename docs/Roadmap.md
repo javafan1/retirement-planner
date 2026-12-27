@@ -1,10 +1,14 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-6
+
+**27 December 2026 · [Roth conversion integration](TAX-CONFIG-B2-EST-RESTORE-6-ROTH-CONVERSION-INTEGRATION.md).** Independent T03 supports fixed amounts and standard or custom taxable-income targets from eligible original accounts. Nine permanent fixed requests moved from refusal to calculation (five C24 and four previously blocked by C23). Both checkpoints use the existing estimator settlement and V4/21 history. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-6-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-6-certified`.
+
+**Recommended next increment, subject to approval.** EST-RESTORE-7 should establish exposed retirement succession under T03 in both death directions. Start with Traditional Owner and Beneficiary minima and actual successor payers. Then cover employer rollovers, original and designated Roth, combined accounts, conversion cutoffs and eligible opted-in sourcing. Require identical authority during trials, settlement and replay. Keep standalone inherited accounts, T04, independent setup, analyzers and investment taxation separate. Reserve consolidated bounded regression for estimator certification.
+
 ## Certified checkpoint · EST-RESTORE-5
 
 **27 December 2026 · [Conditional income and annuities](TAX-CONFIG-B2-EST-RESTORE-5-CONDITIONAL-INCOME-AND-ANNUITIES.md).** Independent ESTIMATOR with NIIT OFF accepts ordinary conditional and survivor income, taxable lump sums, qualifying personal life principal and supported single-life annuities with investment recovery alongside contractual premiums. Twelve permanent T03 refusals became calculations. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-5-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-5-certified`.
-
-**Proposed next increment, subject to approval.** Start with fixed Roth conversions. Include bracket fill in the same increment only if every trial can reuse the estimator settlement demonstrated for actual fixed transfers, including funding and Medicare feedback. Keep separate decisions for exposed retirement succession, T04, standalone inherited products, B3, analyzers and investment taxation. Run consolidated bounded regression at estimator certification.
 
 ## Certified checkpoint · EST-RESTORE-4
 

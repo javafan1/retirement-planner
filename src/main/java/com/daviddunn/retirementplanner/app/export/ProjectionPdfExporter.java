@@ -283,7 +283,8 @@ public class ProjectionPdfExporter {
             }
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
-                if (advancedFederalOnly && account != null && source.destination().isPresent()
+                if ((advancedFederalOnly || year.basicEstimatedStateTax().isPresent())
+                        && account != null && source.destination().isPresent()
                         && source.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION) {
                     writeKeyValue(year.getCalendarYear() + " / Roth conversion",
                             com.daviddunn.retirementplanner.app.projection.RothConversionReporting.transfer(source) + ", "

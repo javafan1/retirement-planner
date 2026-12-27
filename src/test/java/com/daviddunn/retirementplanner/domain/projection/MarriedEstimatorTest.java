@@ -158,10 +158,19 @@ class MarriedEstimatorTest {
 
     @Test
     void existingRestrictionsDoNotDisappearForCouples() throws Exception {
-        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY", "BothConvert")) {
+        for (var profile : List.of("fileSINGLE", "fileMARRIED_FILING_SEPARATELY")) {
             var plan = fixture(profile);
             assertThrows(IllegalArgumentException.class, () -> project(plan), profile);
         }
+    }
+
+    @Test
+    void bothOriginalOwnersExecuteThePreviouslyBlockedRequest() throws Exception {
+        var year = project(fixture("BothConvert")).getFirst();
+        money("550000", year.getRothConversion());
+        assertTrue(year.getPrimaryRothConversion().signum() > 0);
+        assertTrue(year.getSpouseRothConversion().signum() > 0);
+        money("550000", year.basicEstimatedStateTax().orElseThrow().estimate().federalIncome().rothConversions());
     }
 
     @Test

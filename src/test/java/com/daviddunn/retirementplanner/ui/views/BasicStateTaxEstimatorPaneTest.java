@@ -67,7 +67,9 @@ class BasicStateTaxEstimatorPaneTest {
             field(pane, "basic-state-social-security").setText("0.00");
             field(pane, "basic-state-pension").setText("100");
             field(pane, "basic-state-pretax").setText("60.500");
-            field(pane, "basic-state-conversion").setText("25");
+            var conversion = field(pane, "basic-state-conversion");
+            assertTrue(conversion.getAccessibleHelp().contains("actually converted to a Roth IRA"));
+            conversion.setText("25");
             assertTrue(((CheckBox) pane.lookup("#basic-state-indexing")).isSelected());
             rate.setText("20.01");
             accept.fire();
@@ -84,6 +86,7 @@ class BasicStateTaxEstimatorPaneTest {
             var reviewed = plan.getBasicStateTaxEstimatorAssumptions();
             assertEquals(Review.ACCEPTED, reviewed.review());
             assertEquals(new BigDecimal("20.000"), reviewed.planningRate());
+            assertEquals(0, new BigDecimal("25").compareTo(reviewed.rothConversionInclusion()));
             assertTrue(((Label) pane.lookup("#basic-state-summary")).getText().contains("60.500%"));
             rate.setText("0");
             assertTrue(status.getText().startsWith("Needs review"));

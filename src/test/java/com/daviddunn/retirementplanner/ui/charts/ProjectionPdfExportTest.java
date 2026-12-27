@@ -1488,6 +1488,18 @@ class ProjectionPdfExportTest {
         verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-5");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"fixed", "custom", "Primary", "Spouse"})
+    void estimatorConversionHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = switch (example) {
+            case "fixed" -> EstimatorRothTest.openingConversion(folder);
+            case "custom" -> EstimatorRothTest.benefitTarget(folder, "18000");
+            default -> EstimatorRothTest.survivorFill(folder, example);
+        };
+        verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-6");
+    }
+
     private static void verifyEstimatorHistory(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
             String phase) throws Exception {
@@ -1501,15 +1513,17 @@ class ProjectionPdfExportTest {
         controller.saveAs(folder.resolve("original.json"));
         boolean benefits = phase.equals("est-restore-4");
         boolean conditional = phase.equals("est-restore-5");
-        controller.saveCurrentAsBaseline(benefits || conditional ? "Original inclusion" : "Without deduction");
+        boolean conversions = phase.equals("est-restore-6");
+        boolean changeInclusion = benefits || conditional || conversions;
+        controller.saveCurrentAsBaseline(changeInclusion ? "Original inclusion" : "Without deduction");
         var review = plan.getBasicStateTaxEstimatorAssumptions();
         controller.applyBasicStateTaxEstimatorAssumptions(plan,
                 new com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions(
                         1, review.jurisdiction(), review.planningRate(),
                         benefits ? BigDecimal.ZERO : review.socialSecurityInclusion(),
                         conditional ? BigDecimal.ZERO : review.pensionAnnuityInclusion(), review.pretaxDistributionInclusion(),
-                        review.rothConversionInclusion(), benefits || conditional ? BigDecimal.ZERO : new BigDecimal("10000"),
-                        !benefits && !conditional, review.review()));
+                        conversions ? BigDecimal.ZERO : review.rothConversionInclusion(),
+                        changeInclusion ? BigDecimal.ZERO : new BigDecimal("10000"), !changeInclusion, review.review()));
         assertFalse(controller.currentProjectionDeterministicallyApplicable());
         runIndependentNiit(controller);
         var edited = controller.getAcceptedProjectionSnapshot();
@@ -1547,6 +1561,43 @@ class ProjectionPdfExportTest {
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
+                if (conversions) {
+                    var first = projection.getFirstYear();
+                    var estimate = first.basicEstimatedStateTax().orElseThrow().estimate();
+                    assertTrue(header.contains("Applied Roth schedule"), header);
+                    var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                    ledger.refreshProjections();
+                    var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");
+                    assertTrue(((javafx.scene.control.Label) technical.getContent()).getText()
+                            .contains(current.rothConversionDisclosure()));
+                    var table = (javafx.scene.control.TableView<?>) ledger.lookup("#ledger-accounts");
+                    table.getSelectionModel().select(0);
+                    var detail = (javafx.scene.control.TextArea) ledger.lookup("#ledger-account-detail");
+                    assertTrue(detail.getText().contains("Original source"), detail::getText);
+                    assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
+                    assertTrue(pdf.contains("Applied Roth schedule") && pdf.contains("Roth End Year"), pdf);
+                    assertTrue(pdf.contains("Original source") && pdf.contains("Roth conversion"), pdf);
+                    assertTrue(pdf.contains(String.format(Locale.US, "%,.2f", first.getStateIncomeTax())), pdf);
+                    assertTrue(first.getRothConversion().signum() > 0);
+                    assertF1Money(expected == original ? first.getRothConversion().toPlainString() : "0",
+                            estimate.includedRothConversions());
+                    if (example.equals("fixed")) {
+                        assertF1Money("1382000", first.getRothConversion());
+                        assertF1Money("118000", first.getRothConversionShortfall());
+                        assertF1Money("924000", first.getPrimaryRothConversion());
+                        assertF1Money("458000", first.getSpouseRothConversion());
+                        assertF1Money(expected == original ? "61285" : "2550", first.getStateIncomeTax());
+                        assertTrue(pdf.contains("1,382,000.00"), pdf);
+                    } else {
+                        if (example.equals("custom") && expected == original) {
+                            assertF1Money("1449.25", first.getStateIncomeTax());
+                        }
+                        var target = new BigDecimal(example.equals("custom") ? "18000" : "100800");
+                        assertTrue(first.getFederalTaxableIncome().subtract(target).abs()
+                                .compareTo(new BigDecimal("0.01")) <= 0);
+                    }
+                    return;
+                }
                 if (conditional) {
                     assertTrue(pdf.contains("NIIT: Not Modeled"), pdf);
                     assertTrue(pdf.contains("CONDITIONAL BENEFITS"), pdf);

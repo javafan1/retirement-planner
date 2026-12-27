@@ -99,13 +99,17 @@ public final class RothConversionConfiguration {
                 draft == null ? null : draft.getStopRule(), draft == null ? RothConversionStrategy.FIXED_AMOUNT : draft.getStrategy(),
                 frequency, draft == null ? null : draft.getCustomTargetTaxableIncome(), schedule);
         try {
-            return federalScheduling(plan, proposed);
+            return independentOrFederalScheduling(plan, proposed);
         } catch (IllegalArgumentException | UnsupportedOperationException refusal) {
             return new Scheduling(false, false, refusal.getMessage());
         }
     }
 
-    private static Scheduling federalScheduling(RetirementPlan plan, RothConversionRequest proposed) {
+    private static Scheduling independentOrFederalScheduling(RetirementPlan plan, RothConversionRequest proposed) {
+        if (plan.getIndependentTaxPolicy() != null && plan.getIndependentTaxPolicy().estimatorWithoutNiit()) {
+            ProjectionEngine.requireEstimatedOriginalAccounts(plan);
+            return new Scheduling(true, false, "");
+        }
         if (plan.getIndependentTaxPolicy() != null
                 && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) {
             return new Scheduling(false, false, "Versioned scheduling is unavailable for this state tax method.");
@@ -118,7 +122,7 @@ public final class RothConversionConfiguration {
         if (proposed == null || !proposed.isEnabled()) return;
         if (plan.getIndependentTaxPolicy() != null) {
             try {
-                var eligibility = federalScheduling(plan, proposed);
+                var eligibility = independentOrFederalScheduling(plan, proposed);
                 if (proposed.getScheduling() != null && !eligibility.supported()) {
                     throw new RothConversionRequest.SchedulingUnavailable(eligibility.guidance());
                 }

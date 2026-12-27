@@ -250,8 +250,10 @@ public final class AccountProjectionLedgerView extends VBox {
                 + "\nFrozen calculation: " + assumptions.getStateTaxAssumptions().jurisdiction() + " / "
                 + (snapshot.independentTaxPolicy() ? snapshot.independentTaxDisclosure()
                         : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen))
+                + (snapshot.independentTaxPolicy() && (snapshot.federalOnly() || snapshot.independentEstimator())
+                        ? "\n" + snapshot.rothConversionDisclosure() : "")
                 + (snapshot.independentTaxPolicy() && snapshot.federalOnly()
-                        ? "\n" + snapshot.rothConversionDisclosure() + "\n" + snapshot.inheritancePlanningDisclosure() : "")
+                        ? "\n" + snapshot.inheritancePlanningDisclosure() : "")
                 + "\nFrozen death scenario: " + death.getDeathScenario()
                 + (death.getDeathYear() == null ? "" : " (" + death.getDeathYear() + ")")
                 + (roth == null ? "" : "\nRoth policy: " + roth.policy())

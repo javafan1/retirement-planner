@@ -84,6 +84,9 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         notice.setWrapText(true);
         status.setWrapText(true);
         summary.setWrapText(true);
+        InputHelp.install(conversion, "For independent ESTIMATOR with NIIT off, enter 0 to 100% of the taxable amount "
+                + "actually converted to a Roth IRA. Tax-funding withdrawals follow their own treatment. "
+                + "Legacy Basic does not support active conversions.");
         var details = new TitledPane("Expanded estimation assumptions", new VBox(8,
                 row("Pension/annuity inclusion (%)", pension, true),
                 row("Traditional retirement distribution inclusion (%)", pretax, true),
@@ -95,7 +98,6 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         InputHelp.install(socialSecurity, "For independent ESTIMATOR with NIIT off, enter 0 to 100% of federally taxable Social Security. A zero inclusion still allows federal tax on benefits. Legacy Basic does not support positive benefits.");
         InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the estimate.");
         InputHelp.install(pretax, "Enter the percentage of taxable traditional retirement distributions, including required minimum distributions.");
-        InputHelp.install(conversion, "This assumption is saved for future use. Active Roth conversions are currently unsupported.");
         InputHelp.install(deduction, "Enter an optional nonnegative annual dollar deduction for the estimate.");
         InputHelp.install(indexed, "Use your plan’s general inflation assumption to adjust the deduction in future years.");
         var apply = new Button("Review and Apply");

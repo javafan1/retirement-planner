@@ -1,8 +1,6 @@
 package com.daviddunn.retirementplanner.domain.roth;
 
-import java.util.Optional;
-import java.util.List;
-import java.util.ArrayList;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.tax.state.michigan.MichiganTaxContext;
 import com.daviddunn.retirementplanner.domain.tax.state.TaxHouseholdContext;
@@ -22,7 +20,13 @@ import com.daviddunn.retirementplanner.domain.withdrawal.WithdrawalStrategy;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 
 public final class RothConversionBracketFillCalculator {
 
@@ -471,14 +475,6 @@ public final class RothConversionBracketFillCalculator {
             return BigDecimal.ZERO;
         }
 
-        /*
-         * Iterate because a tax-deferred tax-funding
-         * withdrawal can itself increase taxable income.
-         */
-
-        BigDecimal previousConversion = null;
-        BigDecimal previousDifference = null;
-
         // KY/GA/OK/AL recipient exclusions and MS source qualification require executable
         // trial attribution. Preserve every other jurisdiction's established path.
         // Phase 6E-L reproduced the unowned residual separately for OK and MS.
@@ -492,15 +488,10 @@ public final class RothConversionBracketFillCalculator {
                 ? conversionAttribution.getMaximumConvertibleAmount(portfolio, conversionOwners, projectionDate.getYear(), successors)
                 : null;
 
-        for (int iteration = 0;
-             iteration < MAX_ITERATIONS;
-             iteration++) {
-
-            if (attributedCapacity != null) rothConversion = rothConversion.min(attributedCapacity);
-
-            var trial = conversionAttribution.convertHousehold(portfolio, rothConversion, conversionOwners, projectionDate.getYear(), successors);
-            if (priceExecutableFunding) rothConversion = trial.getTotalConversion();
-            List<IncomeSourceAttribution> trialSources = new ArrayList<>(supplementalSources);
+        var sources = supplementalSources;
+        return iterate(targetTaxableIncome, rothConversion, attributedCapacity, portfolio, conversionOwners,
+                projectionDate.getYear(), successors, priceExecutableFunding, null, (trial, amount) -> {
+            List<IncomeSourceAttribution> trialSources = new ArrayList<>(sources);
             trialSources.addAll(trial.getIncomeSources(projectionDate.getYear()));
 
             TaxFundingResult taxFundingResult =
@@ -512,7 +503,7 @@ public final class RothConversionBracketFillCalculator {
                             withdrawalStrategy,
                             filingStatus,
                             projectedGovernmentRules,
-                            rothConversion,
+                            amount,
                             taxableInterestIncome,
                             socialSecurityColaRate,
                             deathAssumptions,
@@ -522,10 +513,40 @@ public final class RothConversionBracketFillCalculator {
                             authoritativePensionIncome, trialSources, taxContext, stateTaxAssumptions,
                             null, cashBeforeTaxFunding);
 
-            BigDecimal finalTaxableIncome =
-                    taxFundingResult
-                            .getFederalTaxCalculation()
-                            .getTaxableIncome();
+            return taxFundingResult.getFederalTaxCalculation().getTaxableIncome();
+        });
+    }
+
+    /** The annual settlement worker prices zero and each executable transfer on its resulting portfolio. */
+    public BigDecimal calculateFundedConversion(BigDecimal target, ProjectedPortfolio portfolio,
+            Set<AccountOwnership> owners, int year, Function<ProjectedRothConversionResult, BigDecimal> taxableIncome) {
+        if (Objects.requireNonNull(target).signum() < 0) {
+            throw new IllegalArgumentException("Target taxable income cannot be negative.");
+        }
+        Objects.requireNonNull(taxableIncome);
+        owners = Set.copyOf(owners);
+        var originals = SurvivorIraConversionSources.NONE;
+        var opening = conversionAttribution.convertHousehold(portfolio, BigDecimal.ZERO, owners, year, originals);
+        var room = target.subtract(taxableIncome.apply(opening));
+        if (room.signum() <= 0) return BigDecimal.ZERO;
+        var capacity = conversionAttribution.getMaximumConvertibleAmount(portfolio, owners, year, originals);
+        // Taxable benefits plus the covering debit can more than double the initial increase.
+        // Keep the funded zero point for interpolation on the very first overshoot.
+        return iterate(target, room, capacity, portfolio, owners, year, originals, true, room,
+                (trial, amount) -> taxableIncome.apply(trial));
+    }
+
+    private BigDecimal iterate(BigDecimal targetTaxableIncome, BigDecimal rothConversion, BigDecimal attributedCapacity,
+            ProjectedPortfolio portfolio, Set<AccountOwnership> conversionOwners, int year,
+            SurvivorIraConversionSources successors, boolean priceExecutableFunding,
+            BigDecimal previousDifference, BiFunction<ProjectedRothConversionResult, BigDecimal, BigDecimal> taxableIncome) {
+        BigDecimal previousConversion = previousDifference == null ? null : BigDecimal.ZERO;
+        for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
+            if (attributedCapacity != null) rothConversion = rothConversion.min(attributedCapacity);
+
+            var trial = conversionAttribution.convertHousehold(portfolio, rothConversion, conversionOwners, year, successors);
+            if (priceExecutableFunding) rothConversion = trial.getTotalConversion();
+            BigDecimal finalTaxableIncome = taxableIncome.apply(trial, rothConversion);
 
             BigDecimal difference =
                     targetTaxableIncome.subtract(
