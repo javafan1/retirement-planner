@@ -281,7 +281,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public boolean usesFrozenFederalOwnershipForReporting() {
         // Match the verified V4 worker stamp, including its tax options and actual succession decision.
-        return isFrozenAdvancedIraVersion(version) || version == FROZEN_INDEPENDENT_FEDERAL_VERSION
+        return independentEstimator() && federalSuccessionApplied()
+                || isFrozenAdvancedIraVersion(version) || version == FROZEN_INDEPENDENT_FEDERAL_VERSION
                 || version == INDEPENDENT_FEDERAL_NIIT_VERSION
                     && List.of(ProjectionEngine.FEDERAL_ONLY_POLICY, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY,
                             ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY,
@@ -426,7 +427,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static RetainedProjectionSnapshot captureIndependentAnnual(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.estimator() != null) return RetainedProjectionSnapshot.captureBasicEstimated(completed.projection());
+        if (inputs.estimator() != null) return RetainedProjectionSnapshot.captureIndependentEstimated(completed);
         if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
                 == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF) {
             if (inputs.niitRules() == null && completed.completedYears().stream().flatMap(year -> year.getIncomeSources().stream())
@@ -729,16 +730,36 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 + "/" + decision.election() + "/" + decision.deathYearMinimumPolicy() + scheduleStamp;
     }
 
+    /** A failed comparison, never an alternate way to accept retained evidence. */
+    public static final class FederalMedicareMismatch extends IllegalArgumentException {
+        private FederalMedicareMismatch() {
+            super("Federal-only history differs from independent replay in Medicare MAGI.");
+        }
+    }
+
     private static com.daviddunn.retirementplanner.domain.projection.Projection replayFederalOnly(
             RetirementPlan frozen, RetainedProjectionSnapshot annual, String provenance) {
         boolean ownerAccessible = usesOwnerAccessibleSuccessors(provenance);
         var outcome = historicalEngine(annual, false, ownerAccessible).projectFederalOnly(frozen);
-        if (outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed
-                && (federalOnlyStamp(frozen, completed) + (ownerAccessible ? OWNER_ACCESSIBLE_SUCCESSOR_STAMP : "")).equals(provenance)
-                && RetainedProjectionSnapshot.captureFederalOnly(completed).equals(annual)) {
-            return completed.projection();
+        if (!(outcome instanceof com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed)) {
+            throw new IllegalArgumentException("Federal-only replay did not complete.");
         }
-        throw new IllegalArgumentException("Federal-only history differs from independent replay.");
+        if (!(federalOnlyStamp(frozen, completed) + (ownerAccessible ? OWNER_ACCESSIBLE_SUCCESSOR_STAMP : "")).equals(provenance)) {
+            throw new IllegalArgumentException("Federal-only execution policy differs from independent replay.");
+        }
+        var replayed = RetainedProjectionSnapshot.captureFederalOnly(completed);
+        if (!replayed.equals(annual)) {
+            // Identify a known incompatibility without asserting it is the only difference.
+            if (replayed.years().size() == annual.years().size()) {
+                for (int i = 0; i < annual.years().size(); i++) {
+                    if (!Objects.equals(replayed.years().get(i).medicare().magi(), annual.years().get(i).medicare().magi())) {
+                        throw new FederalMedicareMismatch();
+                    }
+                }
+            }
+            throw new IllegalArgumentException("Federal-only history differs from independent replay.");
+        }
+        return completed.projection();
     }
 
     public boolean federalOnly() {
@@ -1170,7 +1191,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public boolean federalSuccessionApplied() {
-        return federalOnly() && provenance.contains("/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED);
+        return independentEstimator() ? FederalRetirementDecision.exposedDeath(restoreExecutionPlan()).isPresent()
+                : federalOnly() && provenance.contains("/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED);
     }
 
     public String yearlyFederalDisclosure() {
@@ -1178,7 +1200,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             var inputs = restoreInputs();
             String conversion = rothConversionDisclosure();
             if (inputs.getHousehold().hasSpouse()) {
-                return (independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE + " " + conversion).strip();
+                return (independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE
+                        + (federalSuccessionApplied() ? " " + inheritancePlanningDisclosure() : "") + " " + conversion).strip();
             }
             return hasFundedBrokerage(inputs) || !conversion.isEmpty()
                     ? (independentTaxDisclosure() + " " + conversion).strip() : "";
@@ -1290,13 +1313,15 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
         for (var event : evidence.transfers()) {
             description.append("Tax-free Roth rollover from ")
+                    .append(independentEstimator() ? annual.accounts().get(event.source().account()).type() + " " : "")
                     .append(annual.accounts().get(event.source().account()).name()).append(" to ")
                     .append(annual.accounts().get(event.destination().account()).name())
                     .append(" on ").append(event.effectiveDate()).append(" for $")
                     .append(event.amount().stripTrailingZeros().toPlainString()).append(". ");
             if (event.authorization().version()
                     == com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverAuthorization.FEDERAL_ASSUMPTION_VERSION) {
-                description.append("Employer permission is a federal-only planning assumption. ");
+                description.append(independentEstimator() ? "Employer permission is assumed. "
+                        : "Employer permission is a federal-only planning assumption. ");
             }
         }
         return description.append("Following-January succession assumes qualified Roth withdrawals. ")

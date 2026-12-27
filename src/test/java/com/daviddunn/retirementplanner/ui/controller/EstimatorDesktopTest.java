@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.ui.controller;
 
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository;
 import com.daviddunn.retirementplanner.ui.MainWindow;
@@ -118,21 +119,138 @@ class EstimatorDesktopTest {
             var copy = directory.resolve("edited.json");
             controller.saveAs(copy);
             controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, TimeUnit.SECONDS);
-            controller.newPlan();
-            controller.open(copy);
-            controller.getProjectionRestoration().toCompletableFuture().get(30, TimeUnit.SECONDS);
-            assertEquals(edited.id(), controller.getAcceptedProjectionSnapshot().id());
-            for (var expected : java.util.List.of(original, edited)) {
-                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap()
-                        .toCompletableFuture().get(30, TimeUnit.SECONDS)));
-                controller.save();
-                var current = controller.getAcceptedProjectionSnapshot();
-                assertEquals(expected.id(), current.id());
-                assertEquals(expected.annual(), current.annual());
-                assertEquals(expected.restoreExecutionPlan().getBasicStateTaxEstimatorAssumptions(),
-                        controller.getCurrentPlan().getBasicStateTaxEstimatorAssumptions());
-                assertTrue(controller.currentProjectionDeterministicallyApplicable());
-            }
+            reopenAndSwap(controller, copy, original, edited);
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"L02,true,coupleBothPension,3060",
+            "L02,true,couplePrimaryDiesRmdConvertSched,2803.97",
+            "L02,true,couplePrimaryDiesRmdConvertSchedBen,3167.1",
+            "L02adv,false,coupleSpouseDiesRmdConvertSched,2803.97",
+            "L02adv,false,coupleSpouseDiesRmdConvertSchedBen,3211.07"})
+    void legacyHouseholdRequiresExplicitEstimatorApply(String route, boolean preference,
+                                                       String profile, BigDecimal finalTax) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var plan = fixtures.create(route + "-MI-" + profile).plan();
+        var saved = plan.getBasicStateTaxEstimatorAssumptions();
+        var file = directory.resolve("legacy.json");
+        new JsonRetirementPlanRepository().save(plan, file);
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.open(file);
+            controller.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+            var active = controller.getCurrentPlan();
+            var window = new AtomicReference<MainWindow>();
+            fx(() -> {
+                window.set(new MainWindow(controller));
+                window.get().createScene().getRoot().applyCss();
+                AssumptionsView assumptions = field(window.get(), "assumptionsView");
+                var editor = assumptions.planningModeView();
+                assertNull(active.getIndependentTaxPolicy());
+                if (preference) {
+                    assertTrue(controller.selectsFreshBasicEstimate());
+                    assertEquals("Basic estimated state tax currently supports single-person plans only.",
+                            controller.basicProjectionReadinessNotice());
+                }
+                var revision = controller.getSourcePlanRevision();
+                var choice = (CheckBox) editor.lookup("#independent-estimator");
+                assertNotNull(choice);
+                choice.fire();
+                assertNull(active.getIndependentTaxPolicy());
+                ((Button) editor.lookup("#cancel-configuration")).fire();
+                assertFalse(choice.isSelected());
+                assertNull(active.getIndependentTaxPolicy());
+                assertEquals(revision, controller.getSourcePlanRevision());
+                choice.fire();
+                ((Button) editor.lookup("#apply-configuration")).fire();
+                assertTrue(active.getIndependentTaxPolicy().estimatorWithoutNiit());
+                assertFalse(choice.isVisible());
+                assertEquals(plan.getFinancialCalculationMode(), active.getFinancialCalculationMode());
+                assertEquals(preference, controller.stateLocalIncomeTaxesEnabled());
+                assertEquals(saved, active.getBasicStateTaxEstimatorAssumptions());
+                plan.setIndependentTaxPolicy(active.getIndependentTaxPolicy());
+                assertEquals(CompleteProjectionSnapshot.freeze(plan), CompleteProjectionSnapshot.freeze(active));
+                assertFalse(controller.isArkansasProjectionRunning());
+                assertNull(controller.getAcceptedProjectionSnapshot());
+                ResultsSummaryView results = field(window.get(), "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+            });
+            awaitPublication(controller);
+            var original = controller.getAcceptedProjectionSnapshot();
+            assertTrue(original.independentEstimator());
+            assertEquals(0, finalTax.compareTo(original.annual().years().getLast().stateTax()));
+            controller.saveCurrentAsBaseline("Before rate change");
+            fx(() -> {
+                AssumptionsView assumptions = field(window.get(), "assumptionsView");
+                var pane = (TitledPane) assumptions.planningModeView().lookup("#basic-state-estimator");
+                pane.setExpanded(true);
+                ((TextField) pane.getContent().lookup("#basic-state-rate")).setText("3");
+                ((Button) pane.getContent().lookup("#basic-state-accept")).fire();
+                ResultsSummaryView results = field(window.get(), "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+            });
+            awaitPublication(controller);
+            var edited = controller.getAcceptedProjectionSnapshot();
+            assertNotEquals(original.inputDigest(), edited.inputDigest());
+            controller.save();
+            reopenAndSwap(controller, file, original, edited);
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void legacyEstimatorHistoryRetainsV3AcrossPolicyChange() throws Exception {
+        var id = "L02-CA-estCA";
+        var scenario = new CompatibilityFixtures(directory).create(id);
+        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+            var controller = session.controller;
+            session.observe(id, scenario);
+            var legacy = controller.getAcceptedProjectionSnapshot();
+            assertEquals(3, legacy.version());
+            controller.saveCurrentAsBaseline("Legacy estimator");
+            fx(() -> {
+                var window = new MainWindow(controller);
+                window.createScene().getRoot().applyCss();
+                AssumptionsView assumptions = field(window, "assumptionsView");
+                var editor = assumptions.planningModeView();
+                var choice = (CheckBox) editor.lookup("#independent-estimator");
+                choice.fire();
+                assertTrue(assumptions.save(controller.getCurrentPlan()));
+                assertNull(controller.getCurrentPlan().getIndependentTaxPolicy());
+                choice.fire();
+                ((Button) editor.lookup("#apply-configuration")).fire();
+                assertEquals(legacy.id(), controller.getAcceptedProjectionSnapshot().id());
+                assertFalse(controller.currentProjectionDeterministicallyApplicable());
+                ResultsSummaryView results = field(window, "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+            });
+            awaitPublication(controller);
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertTrue(current.independentEstimator());
+            var file = directory.resolve("mixed.json");
+            controller.saveAs(file);
+            controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+            reopenAndSwap(controller, file, legacy, current);
+        }
+    }
+
+    private static void reopenAndSwap(ApplicationController controller, Path file,
+                                      CompleteProjectionSnapshot original, CompleteProjectionSnapshot edited) throws Exception {
+        controller.newPlan();
+        controller.open(file);
+        controller.getProjectionRestoration().toCompletableFuture().get(30, TimeUnit.SECONDS);
+        assertEquals(edited.id(), controller.getAcceptedProjectionSnapshot().id());
+        for (var expected : java.util.List.of(original, edited)) {
+            assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap()
+                    .toCompletableFuture().get(30, TimeUnit.SECONDS)));
+            controller.save();
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertEquals(expected.id(), current.id());
+            assertEquals(expected.annual(), current.annual());
+            assertEquals(expected.restoreExecutionPlan().getBasicStateTaxEstimatorAssumptions(),
+                    controller.getCurrentPlan().getBasicStateTaxEstimatorAssumptions());
+            assertEquals(expected.restoreInputs().getIndependentTaxPolicy(), controller.getCurrentPlan().getIndependentTaxPolicy());
+            assertTrue(controller.currentProjectionDeterministicallyApplicable());
         }
     }
 

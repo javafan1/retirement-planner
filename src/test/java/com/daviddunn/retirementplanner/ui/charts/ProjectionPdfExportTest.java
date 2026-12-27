@@ -1500,6 +1500,22 @@ class ProjectionPdfExportTest {
         verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-6");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Owner", "Beneficiary", "Successor", "Young"})
+    void estimatorSuccessionHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = switch (example) {
+            case "Young" -> EstimatorSuccessionTest.estimate(FederalOnlyExecutionTest.youngSuccessorPlan(
+                    com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_IRA, true, "40000"));
+            case "Successor" -> EstimatorSuccessionTest.fill(false,
+                    com.daviddunn.retirementplanner.domain.model.AccountType.SEP_IRA,
+                    com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET);
+            default -> EstimatorSuccessionTest.estimate(
+                    MixedFederalRestorationTest.mixed(example.equals("Owner"), example.equals("Beneficiary")));
+        };
+        verifyEstimatorHistory(pdfTestController(folder, true), plan, example, folder, "est-restore-7");
+    }
+
     private static void verifyEstimatorHistory(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
             String phase) throws Exception {
@@ -1509,7 +1525,8 @@ class ProjectionPdfExportTest {
         runIndependentNiit(controller);
         var original = controller.getAcceptedProjectionSnapshot();
         assertTrue(original.independentEstimator());
-        assertEquals(example.equals("joint"), original.appliesTaxableSurvivorship());
+        boolean succession = phase.equals("est-restore-7");
+        assertEquals(example.equals("joint") || succession, original.appliesTaxableSurvivorship());
         controller.saveAs(folder.resolve("original.json"));
         boolean benefits = phase.equals("est-restore-4");
         boolean conditional = phase.equals("est-restore-5");
@@ -1529,7 +1546,9 @@ class ProjectionPdfExportTest {
         var edited = controller.getAcceptedProjectionSnapshot();
         assertEquals(original.planDocument(), edited.planDocument());
         assertNotEquals(original.inputDigest(), edited.inputDigest());
-        assertTrue(edited.annual().years().getFirst().stateTax().compareTo(original.annual().years().getFirst().stateTax()) < 0);
+        int changedYear = succession && example.equals("Young") ? 1 : 0;
+        assertTrue(edited.annual().years().get(changedYear).stateTax()
+                .compareTo(original.annual().years().get(changedYear).stateTax()) < 0);
         controller.save();
         var copy = folder.resolve("household.json");
         controller.saveAs(copy);
@@ -1561,6 +1580,40 @@ class ProjectionPdfExportTest {
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
+                if (succession) {
+                    String election = example.equals("Beneficiary") ? "SPOUSE AS BENEFICIARY" : "SPOUSE AS OWNER";
+                    assertTrue(header.contains(election), header);
+                    assertTrue(pdf.contains(election) && pdf.contains("NIIT: Not Modeled"), pdf);
+                    var banner = (javafx.scene.control.Label) summary.lookup("#summary-spousal-inheritance-planning");
+                    assertTrue(banner.getText().contains(election), banner::getText);
+                    var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                    ledger.refreshProjections();
+                    var selector = (ComboBox<?>) ledger.lookup("#ledger-year");
+                    selector.getSelectionModel().selectLast();
+                    var table = (javafx.scene.control.TableView<?>) ledger.lookup("#ledger-accounts");
+                    table.getSelectionModel().select(0);
+                    var detail = ((javafx.scene.control.TextArea) ledger.lookup("#ledger-account-detail")).getText();
+                    String survivor = example.equals("Owner") || example.equals("Young") ? "SPOUSE" : "PRIMARY";
+                    assertTrue(detail.contains("Effective owner / recipient: " + survivor), detail);
+                    var last = projection.getYears().getLast();
+                    if (example.equals("Successor")) {
+                        assertTrue(header.contains("only the survivor's own RMDs"), header);
+                        assertTrue(detail.contains("Successor source") && pdf.contains("Successor source"), detail);
+                        assertTrue(last.getFederalTaxableIncome().subtract(new BigDecimal("120000")).abs()
+                                .compareTo(new BigDecimal(".01")) <= 0);
+                    } else if (example.equals("Young")) {
+                        assertTrue(header.contains("Owner-Accessible V1"), header);
+                        assertTrue(detail.contains("Tax funding") && pdf.contains("Owner-Accessible V1"), detail);
+                    } else {
+                        assertEquals(3, current.annual().rothSuccession().transfers().size());
+                        assertEquals(4, last.beneficiary401kRmds().size());
+                        assertEquals(example.equals("Owner") ? 4 : 0, last.spousal401kRollovers().size());
+                        assertEquals(example.equals("Owner"), pdf.contains("Pretax direct rollover"), pdf);
+                        assertTrue(pdf.contains("Tax-free Roth rollover"), pdf);
+                        assertF1Money(expected == original ? "3600" : "3100", projection.getFirstYear().getStateIncomeTax());
+                    }
+                    return;
+                }
                 if (conversions) {
                     var first = projection.getFirstYear();
                     var estimate = first.basicEstimatedStateTax().orElseThrow().estimate();

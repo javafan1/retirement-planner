@@ -95,6 +95,45 @@ final class ApprovedAdmissions {
 
     private static final Map<String, Transition> CONVERSIONS = conversionAdmissions();
 
+    // Only the 39 reviewed C23 exposures. The ten named refusals retain their financial boundaries.
+    private static final Set<String> SUCCESSION_REFUSALS = Set.of("missingElection", "couplePrimaryDiesOldRmd",
+            "couplePrimaryDiesFullOwner", "coupleSpouseDiesFullBen", "couplePrimaryDiesFullNoBenefitOwner",
+            "couplePrimaryDiesFullNoBenefitNoPenBen", "couplePrimaryDiesRmdConvert", "couplePrimaryDiesRmdConvertBen",
+            "coupleSpouseDiesRmdConvert", "coupleSpouseDiesRmdConvertBen");
+    private static final Map<String, Transition> SUCCESSION = successionTransitions();
+
+    private static Map<String, Transition> successionTransitions() {
+        var changes = new HashMap<String, Transition>();
+        var groups = Map.of(
+                2027, List.of("couplePrimaryDiesYoung", "couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv",
+                        "coupleSpouseDiesBothPensionSurv", "couplePrimaryDiesCondDeath", "coupleSpouseDiesCondDeathLump",
+                        "couplePrimaryDiesCondLife", "couplePrimaryDiesCondDate", "couplePrimaryDiesOldRmd", "couplePrimaryDiesBroker"),
+                2033, List.of("reportedOwner", "reportedBen", "missingElection"),
+                2035, List.of("couplePrimaryDiesRmd", "couplePrimaryDiesFullOwner", "coupleSpouseDiesFullBen",
+                        "coupleSpouseDiesRmdBen", "couplePrimaryDiesRmdBen", "couplePrimaryDiesRmdConvert",
+                        "couplePrimaryDiesRmdConvertBen", "coupleSpouseDiesRmdConvertBen", "coupleSpouseDiesRmdConvert",
+                        "couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
+                        "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen",
+                        "couplePrimaryDiesFullNoBenefitOwner", "couplePrimaryDiesFullNoBenefitNoPenBen",
+                        "couplePrimaryDiesFullNoBenefitSchedOwner", "coupleSpouseDiesFullNoBenefitSchedBen",
+                        "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "coupleSpouseDiesFullNoBenefitNoPenSchedBen",
+                        "couplePrimaryDiesFullSchedOwner", "coupleSpouseDiesFullSchedBen"),
+                2036, List.of("coupleSpouseDiesRmdPost"),
+                2040, List.of("all18Owner", "all18Ben", "scheduledOwner", "scheduledBen"));
+        groups.forEach((year, profiles) -> profiles.forEach(profile -> {
+            String id = "I03-MI-" + profile;
+            assertTrue(RESTRICTED.contains(id), id);
+            String detail = profile.equals("missingElection") ? "Review the spousal inheritance election."
+                    : "The selected inheritance route does not support this account family.";
+            assertNull(changes.put(id, new Transition("C23", "",
+                    "Spousal IRA RMD treatment unavailable (" + year + "). A deceased-owned Traditional IRA requires "
+                            + "certified retirement treatment. " + detail, "BasicProjectionUnavailable",
+                    "independent admission", "TEMPORARY_RESTORATION_BLOCKER", "independent", "", "", Map.of())));
+        }));
+        assertEquals(39, changes.size());
+        return Map.copyOf(changes);
+    }
+
     private static Map<String, Transition> conversionAdmissions() {
         var refusal = new Transition("C24", "",
                 "Basic estimated state tax does not yet support Roth conversions or bracket fill.",
@@ -205,6 +244,19 @@ final class ApprovedAdmissions {
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
         var account = ESTIMATOR_ACCOUNTS.get(id);
         var admission = CONVERSIONS.getOrDefault(id, CONDITIONAL.getOrDefault(id, BENEFITS.get(id)));
+        if (SUCCESSION.containsKey(id)) {
+            String profile = id.substring("I03-MI-".length());
+            if (SUCCESSION_REFUSALS.contains(profile)) {
+                String reason = switch (profile) {
+                    case "missingElection" -> "Review the spousal inheritance election.";
+                    case "couplePrimaryDiesOldRmd" -> "1960-or-later cohort";
+                    default -> "supported version-1 schedule";
+                };
+                assertTrue(result.get("msg").toString().contains(reason), id);
+            } else {
+                admission = SUCCESSION.get(id);
+            }
+        }
         if (admission != null) {
             var original = account == null ? admission : account;
             assertEquals(id, row.get("Scenario ID"));
@@ -318,8 +370,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "est5-tax-" + stream + ".jsonl");
     }
 
+    private static Path estimatorSix(String stream) {
+        return Path.of("target", "est6-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructEstimatorSix(String stream) throws IOException {
+        var previous = reverse(stream, SUCCESSION, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(estimatorSix(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorFive(String stream) throws IOException {
-        var previous = reverse(stream, CONVERSIONS, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, CONVERSIONS, estimatorSix(stream));
         Files.writeString(estimatorFive(stream), previous);
         return digest(previous);
     }

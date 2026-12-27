@@ -28,6 +28,8 @@ public final class PlanningModeView extends VBox {
             "Advanced financial calculations, including supported Net Investment Income Tax (NIIT) treatment.");
     private final Button establish = new Button("Use Selected Mode Explicitly");
     private final ComboBox<String> treatment = new ComboBox<>();
+    private final CheckBox independentEstimator = new CheckBox("Use independent State Estimator (NIIT OFF)");
+    private final VBox estimatorChoice;
     private final Label explanation = text("");
     private final Label retained = text("Your state of residence is retained, but state and local income taxes are not calculated.");
     private final Label summary = text("");
@@ -47,7 +49,7 @@ public final class PlanningModeView extends VBox {
     PlanningModeView(ComboBox<StateTaxJurisdiction> residence, Node residenceRow,
                      Node arkansas, Node pensionNotice, Node stateRate, Node localRate,
                      BasicStateTaxEstimatorPane estimator, Button originalApply, Button originalCancel, Label status,
-                     Runnable modeEdited, Consumer<Boolean> preferenceEdited) {
+                     Runnable modeEdited, Consumer<Boolean> preferenceEdited, Runnable applyIndependentEstimator) {
         this.residence = residence;
         this.estimator = estimator;
         setId("planning-mode-editor");
@@ -89,7 +91,19 @@ public final class PlanningModeView extends VBox {
         var selected = new VBox(10, heading, summary,
                 text("Editor selections only. Results and history reflect the configuration used when calculated."));
         selected.getStyleClass().add("assumptions-card");
-        var left = new VBox(14, modeCard, preference);
+        independentEstimator.setId("independent-estimator");
+        independentEstimator.setWrapText(true);
+        independentEstimator.disableProperty().bind(originalApply.disableProperty().not());
+        independentEstimator.disableProperty().addListener((o, old, disabled) -> {
+            if (disabled) independentEstimator.setSelected(false);
+        });
+        estimatorChoice = card("Estimator for this plan", independentEstimator,
+                text("Supports married households. Apply or cancel other edits first. Apply Configuration replaces "
+                        + "legacy routing for this plan only. This editor cannot switch it back. "
+                        + "Saved estimator assumptions are retained. Recalculate separately."));
+        independentEstimator.selectedProperty().addListener((o, old, selectedEstimator) -> render());
+        treatment.disableProperty().bind(independentEstimator.selectedProperty());
+        var left = new VBox(14, estimatorChoice, modeCard, preference);
         var right = new VBox(14, location, selected, details);
         var columns = new GridPane();
         columns.setHgap(16);
@@ -127,10 +141,16 @@ public final class PlanningModeView extends VBox {
         apply.setId("apply-configuration");
         var cancel = new Button("Cancel");
         cancel.setId("cancel-configuration");
-        apply.disableProperty().bind(originalApply.disableProperty());
-        apply.setOnAction(event -> originalApply.fire());
-        cancel.disableProperty().bind(originalCancel.disableProperty());
-        cancel.setOnAction(event -> originalCancel.fire());
+        apply.disableProperty().bind(originalApply.disableProperty().and(independentEstimator.selectedProperty().not()));
+        apply.setOnAction(event -> {
+            if (independentEstimator.isSelected()) applyIndependentEstimator.run();
+            else originalApply.fire();
+        });
+        cancel.disableProperty().bind(originalCancel.disableProperty().and(independentEstimator.selectedProperty().not()));
+        cancel.setOnAction(event -> {
+            independentEstimator.setSelected(false);
+            originalCancel.fire();
+        });
         var message = text("");
         message.textProperty().bind(status.textProperty());
         var footer = new VBox(6, new FlowPane(10, 6, apply, cancel,
@@ -178,6 +198,9 @@ public final class PlanningModeView extends VBox {
         savedPreference = enabled;
         updating = true;
         boolean independent = plan.getIndependentTaxPolicy() != null;
+        independentEstimator.setSelected(false);
+        show(independentEstimator, !independent);
+        show(estimatorChoice, !independent);
         introduction.setText(independent
                 ? "Review this plan's independent tax policy and state of residence."
                 : "Configure the financial calculation mode and state income tax treatment for this plan.");
@@ -237,7 +260,15 @@ public final class PlanningModeView extends VBox {
         String route;
         String niit;
         String prefix;
-        if (independent) {
+        boolean pendingEstimator = independentEstimator.isSelected();
+        modeCard.setDisable(independent || pendingEstimator);
+        if (pendingEstimator) {
+            heading.setText("Proposed Independent Tax Policy");
+            route = BASIC;
+            niit = "OFF";
+            prefix = "Apply Configuration to use the independent estimator for this plan.";
+            explanation.setText("The legacy preference will stay unchanged.");
+        } else if (independent) {
             heading.setText("Independent Tax Policy");
             route = switch (policy.options().stateMode()) {
                 case OFF -> OFF;
@@ -259,7 +290,8 @@ public final class PlanningModeView extends VBox {
             explanation.setText(switch (route) {
                 case OFF -> "State and local income tax calculations are bypassed. Available in both Basic and Advanced modes.";
                 case ON -> "The existing legacy calculation route is preserved. An implicit Basic mode does not select the Basic State Estimator.";
-                case BASIC -> "Uses the existing simplified state income tax estimator. Available in Basic mode. NIIT is not modeled in Basic mode.";
+                case BASIC -> "The legacy estimator supports single-person plans only. For married households, "
+                        + "use the independent State Estimator above. Both estimators exclude NIIT.";
                 default -> "Uses the existing individual state income tax calculator for the selected state, where supported. Available in Advanced mode.\n\n"
                         + "Some account types, income sources and spousal succession scenarios remain subject to existing state-specific calculation restrictions.";
             });
@@ -273,8 +305,9 @@ public final class PlanningModeView extends VBox {
         estimator.setVisible(estimate);
         boolean needsBasic = !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
                 && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC;
-        boolean pending = needsBasic || plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() != state;
-        estimatorNotice.setText(independent && needsBasic
+        boolean pending = pendingEstimator || needsBasic || plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() != state;
+        estimatorNotice.setText(pendingEstimator ? "Apply Configuration before reviewing the estimator."
+                : independent && needsBasic
                 ? "The saved estimator can be viewed here. Editing is unavailable under the existing plan restrictions."
                 : independent ? "Apply the residence first. Then review the estimator for the saved residence."
                 : "Apply the mode and residence first. Then review the estimator for the saved residence.");

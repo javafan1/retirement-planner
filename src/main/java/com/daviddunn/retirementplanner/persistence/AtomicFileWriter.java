@@ -79,10 +79,16 @@ final class AtomicFileWriter {
 
     List<String> write(Path selected, byte[] bytes, Verification verify, boolean planBackup,
             Verification commitGuard, PlanSaveDiagnostics diagnostics) throws IOException {
+        return write(selected, bytes, verify, planBackup, commitGuard, diagnostics, false);
+    }
+
+    List<String> write(Path selected, byte[] bytes, Verification verify, boolean planBackup,
+            Verification commitGuard, PlanSaveDiagnostics diagnostics, boolean createOnly) throws IOException {
         synchronized (SAVE_LOCK) {
             Path target = selected.toAbsolutePath().normalize();
             stage(diagnostics, PlanSaveDiagnostics.Stage.DESTINATION_CHECK);
             regularOrMissing(target);
+            if (createOnly) requireNewDestination(target);
             if (Files.exists(target)) {
                 if (!Files.isWritable(target)
                         || (Files.getFileAttributeView(target, java.nio.file.attribute.DosFileAttributeView.class) != null
@@ -102,7 +108,7 @@ final class AtomicFileWriter {
                 faults.before(Stage.VERIFY, prepared);
                 verify.verify(prepared);
                 commitGuard.verify(target);
-                if (planBackup && Files.exists(target)) {
+                if (!createOnly && planBackup && Files.exists(target)) {
                     stage(diagnostics, PlanSaveDiagnostics.Stage.BACKUP_VERIFICATION);
                     // Verification of the old destination precedes ANY backup change.
                     verify.verify(target);
@@ -130,8 +136,15 @@ final class AtomicFileWriter {
                 stage(diagnostics, PlanSaveDiagnostics.Stage.ATOMIC_TARGET_REPLACEMENT);
                 faults.before(Stage.REPLACE, target);
                 commitGuard.verify(target);
-                if (diagnostics != null) diagnostics.atomicReplacementAttemptedNow();
-                Files.move(prepared, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (createOnly) {
+                    // ATOMIC_MOVE can replace a concurrently created target even without REPLACE_EXISTING.
+                    // Link the verified, forced sibling atomically, or fail closed on unsupported volumes.
+                    requireNewDestination(target);
+                    Files.createLink(target, prepared);
+                } else {
+                    if (diagnostics != null) diagnostics.atomicReplacementAttemptedNow();
+                    Files.move(prepared, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                }
                 committed = true;
                 return warnings;
             } catch (IOException | RuntimeException failure) {
@@ -162,6 +175,14 @@ final class AtomicFileWriter {
                     }
                 }
             }
+        }
+    }
+
+    static void requireNewDestination(Path target) throws IOException {
+        if (!Files.notExists(target, LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(backup(target), LinkOption.NOFOLLOW_LINKS)
+                || !Files.notExists(owner(target), LinkOption.NOFOLLOW_LINKS)) {
+            throw new FileAlreadyExistsException("Choose a new filename without an existing plan or backup.");
         }
     }
 

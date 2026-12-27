@@ -24,6 +24,7 @@ import com.daviddunn.retirementplanner.domain.projection.summary.ProjectionSumma
 import com.daviddunn.retirementplanner.persistence.JsonApplicationSettingsRepository;
 import com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository;
 import com.daviddunn.retirementplanner.persistence.PlanSaveDiagnostics;
+import com.daviddunn.retirementplanner.persistence.ProjectionHistoryRecovery;
 import com.daviddunn.retirementplanner.persistence.RetirementPlanRepository;
 import com.daviddunn.retirementplanner.domain.noninvestable.NonInvestableAssetProjection;
 import com.daviddunn.retirementplanner.domain.noninvestable.NonInvestableAssetProjectionService;
@@ -175,6 +176,10 @@ public class ApplicationController {
     public boolean isRestoredProjectionMode() { return restoredProjectionMode; }
     public String getProjectionSnapshotNotice() {
         var accepted = getAcceptedProjectionSnapshot();
+        if (accepted == null && restoredProjectionMode && currentPlan != null
+                && currentPlan.getProjectionState() != null && currentPlan.getProjectionState().current() != null) {
+            return projectionSnapshotNotice;
+        }
         var policy = currentPlan == null ? null : currentPlan.getIndependentTaxPolicy();
         boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan);
         if (estimator || policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
@@ -699,13 +704,38 @@ public class ApplicationController {
     }
     private synchronized void endPlanFile() { planFileBusy = false; }
 
+    private record RecoveryOffer(ProjectionRoleManifest manifest, Path source, long revision, long epoch,
+                                 ProjectionHistoryRecovery review) { }
+    private volatile RecoveryOffer recoveryOffer;
+
+    public synchronized Optional<ProjectionHistoryRecovery> projectionRecoveryOffer() {
+        var offer = recoveryOffer;
+        if (offer == null || currentPlan == null || planFileBusy || swapPreparing
+                || currentPlan.getProjectionState() != offer.manifest()
+                || !java.util.Objects.equals(currentFile, offer.source())
+                || offer.revision() != sourcePlanRevision || offer.epoch() != projectionEpoch.get()
+                || !currentProjectionInputsMatch()) return Optional.empty();
+        return Optional.of(offer.review());
+    }
+
+    /** Only called after the user confirms the specific exclusions in the failed Save review. */
+    public synchronized CompletionStage<PlanSave> prepareRecoveredCopy(Path destination, ProjectionHistoryRecovery consent) {
+        if (consent == null || projectionRecoveryOffer().orElse(null) != consent) {
+            throw new IllegalStateException("Repeat Save to review the current history before recovery.");
+        }
+        return preparePlanSave(destination, true, consent);
+    }
+
     public static final class PlanSave {
         private final ProjectionSwapSave capture;
         private final Path destination;
         private final boolean fork;
         private final List<String> warnings;
         private final long sequence;
-        private PlanSave(ProjectionSwapSave capture, Path destination, boolean fork, List<String> warnings, long sequence) {
+        private final ProjectionHistoryRecovery recovery;
+        private PlanSave(ProjectionSwapSave capture, Path destination, boolean fork, List<String> warnings, long sequence,
+                         ProjectionHistoryRecovery recovery) {
+            this.recovery = recovery;
             this.capture = capture; this.destination = destination; this.fork = fork; this.warnings = warnings;
             this.sequence = sequence;
         }
@@ -713,10 +743,15 @@ public class ApplicationController {
 
     /** Capture only immutable documents/maps on the owner thread; no live graph reaches the writer. */
     public synchronized java.util.concurrent.CompletionStage<PlanSave> preparePlanSave(Path destination, boolean saveAs) {
-        var diagnostics = new PlanSaveDiagnostics(saveAs
+        return preparePlanSave(destination, saveAs, null);
+    }
+
+    private CompletionStage<PlanSave> preparePlanSave(Path destination, boolean saveAs, ProjectionHistoryRecovery recovery) {
+        var diagnostics = new PlanSaveDiagnostics(recovery != null ? PlanSaveDiagnostics.Operation.SAVE_RECOVERED_COPY : saveAs
                 ? PlanSaveDiagnostics.Operation.SAVE_AS : PlanSaveDiagnostics.Operation.SAVE);
         planSaveDiagnostics = diagnostics;
         beginPlanFile();
+        if (recovery == null) recoveryOffer = null;
         long sequence = planFileSequence;
         try {
             if (destination == null) throw new IllegalStateException("No file selected.");
@@ -734,6 +769,7 @@ public class ApplicationController {
             var source = owner.getProjectionComponentSource(); var identity = owner.getPlanId();
             Path identitySource = file != null ? file : recoveredOriginalPath;
             boolean fork = saveAs && identitySource != null && !identitySource.toAbsolutePath().normalize().equals(destination.toAbsolutePath().normalize());
+            if (recovery != null && !fork) throw new IllegalStateException("Recovery requires a new destination.");
             var proposed = fork || identity == null ? java.util.UUID.randomUUID() : RetirementPlan.validatedPlanId(identity);
             boolean sameActiveFile = !fork && file != null && file.toAbsolutePath().normalize().equals(destination.toAbsolutePath().normalize());
             Runnable parameterFence = repository instanceof JsonRetirementPlanRepository json
@@ -745,21 +781,40 @@ public class ApplicationController {
                     var copy = new RetirementPlan(roots.getHousehold(), roots.getAccountPortfolio(), roots.getPlanningAssumptions(),
                             roots.getRothConversionRequest(), roots.getNonInvestableAssets(), identity, roots.getConditionalBenefits());
                     copy.setBasicStateTaxEstimatorAssumptions(basicEstimator);
-            if (roots.getFinancialCalculationMode() != null) copy.setFinancialCalculationMode(roots.getFinancialCalculationMode());
-            if (roots.getIndependentTaxPolicy() != null) copy.setIndependentTaxPolicy(roots.getIndependentTaxPolicy());
+                    if (roots.getFinancialCalculationMode() != null) copy.setFinancialCalculationMode(roots.getFinancialCalculationMode());
+                    if (roots.getIndependentTaxPolicy() != null) copy.setIndependentTaxPolicy(roots.getIndependentTaxPolicy());
                     if (baseline != null) copy.setBaseline(new ProjectionBaseline(CompleteProjectionSnapshot.restoreInputs(baselineInputs),
                             baseline.getSavedAt(), baseline.getDescription(), baseline.getProjectionSnapshotId()));
                     if (configurations != null) copy.setAnalyzerConfigurations(configurations);
                     copy.setProjectionState(manifest); copy.installProjectionComponents(components); copy.installPendingAnalyzerAssociations(pending);
                     copy.installPendingPinnedProjections(pinned); copy.installAssociatedAnalyzerResults(analyzers); copy.setProjectionComponentSource(source);
-                    if (repository instanceof JsonRetirementPlanRepository json)
-                        json.saveWithIdentity(copy, destination, proposed, parameterFence, diagnostics);
-                    else { copy.assignPlanId(proposed); repository.save(copy, destination); }
+                    if (repository instanceof JsonRetirementPlanRepository json) {
+                        if (recovery != null) {
+                            if (!inputs.equals(CompleteProjectionSnapshot.freeze(copy))) throw new IOException("Recovery inputs changed.");
+                            json.saveRecoveredCopy(copy, destination, proposed, parameterFence, diagnostics, recovery);
+                        } else {
+                            try {
+                                json.saveWithIdentity(copy, destination, proposed, parameterFence, diagnostics);
+                            } catch (com.fasterxml.jackson.databind.exc.ValueInstantiationException failure) {
+                                if (diagnostics.stage() == PlanSaveDiagnostics.Stage.PROJECTION_COMPONENT_PREPARATION
+                                        && failure.getCause() instanceof CompleteProjectionSnapshot.FederalMedicareMismatch
+                                        && source != null && manifest != null && manifest.current() != null) {
+                                    try {
+                                        recoveryOffer = new RecoveryOffer(manifest, file, revision, epoch,
+                                                ProjectionHistoryRecovery.inspect(copy));
+                                    } catch (IOException | RuntimeException ineligible) {
+                                        failure.addSuppressed(ineligible);
+                                    }
+                                }
+                                throw failure;
+                            }
+                        }
+                    } else { copy.assignPlanId(proposed); repository.save(copy, destination); }
                     diagnostics.stage(PlanSaveDiagnostics.Stage.COMPLETE);
                     var warnings = new java.util.ArrayList<String>();
                     if (repository instanceof JsonRetirementPlanRepository json) warnings.addAll(json.takeWarnings());
                     return new PlanSave(new ProjectionSwapSave(owner, copy, file, revision, epoch, inputs, identity,
-                            manifest, baseline, configurations), destination, fork, List.copyOf(warnings), sequence);
+                            manifest, baseline, configurations), destination, fork, List.copyOf(warnings), sequence, recovery);
                 } catch (IOException failure) { throw new java.util.concurrent.CompletionException(failure); }
             }, planFiles).whenComplete((saved, failure) -> { if (failure != null) endPlanFile(); });
         } catch (RuntimeException failure) { endPlanFile(); throw failure; }
@@ -787,9 +842,32 @@ public class ApplicationController {
                 throw new IllegalStateException("The captured copy was saved, but newer active changes prevented activating Save As. Retry Save As.");
             }
             var committed = saved.committed;
+            if (receipt.recovery != null) {
+                currentPlan = committed;
+                recoveryOffer = null;
+                analyzerAdmissions.clear();
+                cachedBaselineIdentity = null;
+                baselineProjection = null;
+                baselineNonInvestableAssetProjections = null;
+                baselineProjectionAssumptions = null;
+                baselineDetailsInputs = null;
+                baselineDetailsChart = null;
+                detailsComparison = null;
+                detailsComparisonOwner = null;
+                detailsComparisonBaseline = null;
+                detailsComparisonCurrent = null;
+                projectionSnapshotNotice = "Recovered copy saved with the validated Current projection.";
+            }
             currentPlan.assignPlanId(RetirementPlan.validatedPlanId(committed.getPlanId()));
             currentFile = receipt.destination;
-            if (metadataMatches) {
+            if (receipt.recovery != null) {
+                sourcePlanChanged();
+                if (currentDetailsContext != null) {
+                    currentDetailsContext = new com.daviddunn.retirementplanner.app.baseline.BaselineDetailsSession.Accepted(
+                            currentDetailsContext.inputs(), currentDetailsContext.runId(), committed.getPlanId(),
+                            currentDetailsContext.completedAt(), sourcePlanRevision);
+                }
+            } else if (metadataMatches) {
                 currentPlan.setProjectionState(committed.getProjectionState()); currentPlan.installProjectionComponents(committed.getProjectionComponents());
                 currentPlan.installPendingAnalyzerAssociations(committed.getPendingAnalyzerAssociations());
                 currentPlan.installPendingPinnedProjections(committed.getPendingPinnedProjections());
@@ -806,7 +884,8 @@ public class ApplicationController {
                 try {
                     var isolated = new com.daviddunn.retirementplanner.app.socialsecurity.RetirementPlanScenarioCopyService().copy(currentPlan);
                     snapshotCopy = analysisResults.cloneSnapshots(RetirementPlan.validatedPlanId(saved.planId),
-                            RetirementPlan.validatedPlanId(currentPlan.getPlanId()), currentFile, isolated);
+                            RetirementPlan.validatedPlanId(currentPlan.getPlanId()), currentFile, isolated,
+                            receipt.recovery == null ? java.util.Set.of() : receipt.recovery.excludedRuns());
                 } catch (RuntimeException unavailable) {
                     var warning = "The new plan was saved, but historical analysis copying could not start.";
                     persistenceWarnings.add(warning);
@@ -1071,8 +1150,21 @@ public class ApplicationController {
                     snapshot.restoreBreakEvenAssumptions());
         }
     }
-    private record RestoredComponents(java.util.Map<java.util.UUID, CompleteProjectionSnapshot> objects,
-            RestoredProjection current, RestoredProjection baseline) { }
+    private record RoleRead(RestoredProjection result, String rejection) { }
+    private record RestoredComponents(RoleRead current, RoleRead baseline) { }
+
+    private static RoleRead restoreRole(
+            com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents store,
+            Path source, UUID owner, ProjectionRoleManifest.Reference reference) {
+        if (reference == null) return new RoleRead(null, null);
+        try {
+            return new RoleRead(RestoredProjection.prepare(store.read(source, owner, reference)), null);
+        } catch (IOException | IllegalArgumentException invalid) {
+            // A referenced but unavailable role is reported below. Keep its manifest reference
+            // so Save must still validate the original bytes, including any analyzer pins.
+            return new RoleRead(null, PlanSaveDiagnostics.failureReason(invalid));
+        }
+    }
 
     private synchronized void restoreProjectionSnapshots() {
         var owner = currentPlan;
@@ -1092,22 +1184,32 @@ public class ApplicationController {
         projectionRestoration = ready;
         projectionSnapshotNotice = "Loading original projection results…";
         analysisResults.background(() -> {
-            var objects = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents().load(source, manifest);
-            if (manifest.baseline() != null && (selectedBaseline == null
+            var store = new com.daviddunn.retirementplanner.persistence.ProjectionSnapshotComponents();
+            var current = restoreRole(store, source, manifest.owner(), manifest.current());
+            var baseline = java.util.Objects.equals(manifest.current(), manifest.baseline())
+                    ? current : restoreRole(store, source, manifest.owner(), manifest.baseline());
+            if (baseline.result() != null && (selectedBaseline == null
                     || !manifest.baseline().id().equals(selectedBaseline.getProjectionSnapshotId())
-                    || !objects.get(manifest.baseline().id()).planDocument().equals(baselineInputs)))
+                    || !baseline.result().snapshot().planDocument().equals(baselineInputs)))
                 throw new IllegalArgumentException("Baseline input/result association is inconsistent.");
-            return new RestoredComponents(objects,
-                    RestoredProjection.prepare(manifest.current() == null ? null : objects.get(manifest.current().id())),
-                    RestoredProjection.prepare(manifest.baseline() == null ? null : objects.get(manifest.baseline().id())));
+            return new RestoredComponents(current, baseline);
         }).whenComplete((prepared, failure) -> {
                     try {
                         synchronized (this) {
                             if (currentPlan != owner || owner.getProjectionState() != manifest
-                                    || owner.getBaseline() != selectedBaseline || projectionEpoch.get() != epoch) return;
+                                    || owner.getBaseline() != selectedBaseline) return;
+                            boolean edited = projectionEpoch.get() != epoch;
+                            if (edited && (failure != null || prepared.baseline().result() == null
+                                    || !baselineInputs.equals(CompleteProjectionSnapshot.freeze(selectedBaseline.getSnapshot())))) return;
                             if (failure != null) { projectionSnapshotNotice = "Original projection results are unavailable: component validation failed. Saved references were preserved."; return; }
-                            owner.installProjectionComponents(prepared.objects());
-                            var baseline = prepared.baseline();
+                            var baseline = prepared.baseline().result();
+                            // An edit can invalidate Current while Open is pending. Only the unchanged
+                            // frozen Baseline may still be installed for the next explicit calculation.
+                            var current = edited ? null : prepared.current().result();
+                            var objects = new java.util.LinkedHashMap<UUID, CompleteProjectionSnapshot>();
+                            if (current != null) objects.put(current.snapshot().id(), current.snapshot());
+                            if (baseline != null) objects.put(baseline.snapshot().id(), baseline.snapshot());
+                            owner.installProjectionComponents(objects);
                             if (baseline != null) {
                                 cachedBaselineIdentity = selectedBaseline;
                                 baselineProjection = baseline.projection();
@@ -1116,7 +1218,7 @@ public class ApplicationController {
                                 baselineDetailsInputs = baseline.inputs();
                                 baselineDetailsChart = baseline.chart();
                             }
-                            var current = prepared.current();
+                            if (edited) return;
                             if (current != null) {
                                 currentProjectionSummary = current.summary();
                                 currentNonInvestableAssetProjections = current.nonInvestable();
@@ -1126,6 +1228,14 @@ public class ApplicationController {
                                         current.inputs(), current.snapshot().id(), current.snapshot().owner().toString(),
                                         current.snapshot().acceptedAt(), sourcePlanRevision);
                                 currentProjection = current.projection();
+                            }
+                            if (prepared.current().rejection() != null || prepared.baseline().rejection() != null) {
+                                var rejected = new java.util.ArrayList<String>();
+                                if (prepared.current().rejection() != null) rejected.add("Current (" + prepared.current().rejection() + ")");
+                                if (prepared.baseline().rejection() != null) rejected.add("Baseline (" + prepared.baseline().rejection() + ")");
+                                projectionSnapshotNotice = String.join(" and ", rejected)
+                                        + " unavailable. Component validation failed. Saved references were preserved.";
+                                return;
                             }
                             projectionSnapshotNotice = current == null ? "Original current projection results were not recorded."
                                     : current.snapshot().matchesDeterministicInputs(owner) ? "Original projection restored from saved results."

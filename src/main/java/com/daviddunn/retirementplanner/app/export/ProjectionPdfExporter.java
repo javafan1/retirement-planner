@@ -204,7 +204,7 @@ public class ProjectionPdfExporter {
                             + " (original owner: " + account.getOwnership() + ")", GRAY);
                 }
             }
-            writeRetirementSuccessionReceipts(projection, firstYear.stateLocalTaxesDisabled()
+            writeRetirementSuccessionReceipts(projection, firstYear.basicEstimatedStateTax().isPresent() || firstYear.stateLocalTaxesDisabled()
                     && (!report.independentTaxDisclosure().isEmpty() || plan.getFinancialCalculationMode()
                             == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED));
             if (!report.independentTaxDisclosure().isEmpty()) {
@@ -263,16 +263,16 @@ public class ProjectionPdfExporter {
         }
     }
 
-    private void writeRetirementSuccessionReceipts(Projection projection, boolean advancedFederalOnly) throws IOException {
+    private void writeRetirementSuccessionReceipts(Projection projection, boolean includeAllReceipts) throws IOException {
         var deathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_401K_V1;
         var iraDeathYear = com.daviddunn.retirementplanner.domain.retirementownership.RetirementOwnershipDisposition.Treatment.MODELED_SPOUSAL_DEATH_YEAR_IRA_V1;
         var treatments = projection.getYears().stream().flatMap(year -> year.getIncomeSources().stream())
                 .flatMap(source -> source.successorRmd().stream()).map(receipt -> receipt.treatment()).toList();
         boolean combinedDeathYear = treatments.contains(deathYear) && treatments.contains(iraDeathYear);
-        boolean advancedEmployerSuccession = advancedFederalOnly && projection.getYears().stream()
+        boolean showEmployerRollovers = includeAllReceipts && projection.getYears().stream()
                 .anyMatch(year -> !year.spousal401kRollovers().isEmpty() || !year.beneficiary401kRmds().isEmpty());
         for (var year : projection.getYears()) {
-            if (advancedEmployerSuccession) {
+            if (showEmployerRollovers) {
                 for (var rollover : year.spousal401kRollovers()) {
                     var original = rollover.source();
                     writeKeyValue(year.getCalendarYear() + " / Pretax direct rollover",
@@ -283,7 +283,7 @@ public class ProjectionPdfExporter {
             }
             for (var source : year.getIncomeSources()) {
                 var account = source.account().orElse(null);
-                if ((advancedFederalOnly || year.basicEstimatedStateTax().isPresent())
+                if (includeAllReceipts
                         && account != null && source.destination().isPresent()
                         && source.kind() == com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind.ROTH_CONVERSION) {
                     writeKeyValue(year.getCalendarYear() + " / Roth conversion",
@@ -291,7 +291,7 @@ public class ProjectionPdfExporter {
                                     + conditionalMoney(source.grossAmount()), GRAY);
                     continue;
                 }
-                if (account == null || (!advancedFederalOnly && !combinedDeathYear
+                if (account == null || (!includeAllReceipts && !combinedDeathYear
                         && account.type() != com.daviddunn.retirementplanner.domain.model.AccountType.ROLLOVER_IRA
                         && !account.type().isSepOrSimpleIra()
                         && !account.type().requiresExpandedEmployerFederalProfile()
@@ -299,7 +299,9 @@ public class ProjectionPdfExporter {
                             && account.type() == com.daviddunn.retirementplanner.domain.model.AccountType.TRADITIONAL_403B))
                         || (source.successorRmd().isEmpty() && source.successorOrdinary().isEmpty()
                             && source.successorConversion().isEmpty())) continue;
-                writeKeyValue(year.getCalendarYear() + " / " + account.type() + " " + source.kind().name().replace('_', ' '),
+                String label = year.basicEstimatedStateTax().isPresent() && source.successorOrdinary().isPresent()
+                        ? source.purpose().name().replace('_', ' ') : source.kind().name().replace('_', ' ');
+                writeKeyValue(year.getCalendarYear() + " / " + account.type() + " " + label,
                         account.name() + " (" + account.owner() + ") to " + source.owner().orElseThrow()
                                 + ", " + conditionalMoney(source.grossAmount()), GRAY);
             }

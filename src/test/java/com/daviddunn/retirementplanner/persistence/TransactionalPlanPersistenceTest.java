@@ -44,6 +44,22 @@ class TransactionalPlanPersistenceTest {
         assertNoTemps();
     }
 
+    @Test void recoveryNeverReplacesAConcurrentDestinationOrPublishesAFailedWrite() throws Exception {
+        for (var fault : java.util.List.of(AtomicFileWriter.Stage.WRITE, AtomicFileWriter.Stage.REPLACE)) {
+            var destination = directory.resolve(fault + ".json");
+            var writer = new AtomicFileWriter((stage, target) -> {
+                if (stage != fault) return;
+                if (stage == AtomicFileWriter.Stage.WRITE) throw new IOException("Injected recovery write failure");
+                Files.writeString(destination, "concurrent owner", StandardOpenOption.CREATE_NEW);
+            });
+            assertThrows(IOException.class, () -> writer.write(destination, new byte[]{1}, path -> { },
+                    true, path -> { }, new PlanSaveDiagnostics(PlanSaveDiagnostics.Operation.SAVE_RECOVERED_COPY), true));
+            if (fault == AtomicFileWriter.Stage.REPLACE) assertEquals("concurrent owner", Files.readString(destination));
+            else assertFalse(Files.exists(destination));
+            assertFalse(Files.exists(AtomicFileWriter.backup(destination)));
+        }
+    }
+
     @ParameterizedTest
     @EnumSource(value = AtomicFileWriter.Stage.class, names = {"CREATE", "WRITE", "FORCE", "CLOSE", "VERIFY", "BACKUP", "REPLACE"})
     void failedStagePreservesBothOriginalAndBackup(AtomicFileWriter.Stage stage) throws Exception {

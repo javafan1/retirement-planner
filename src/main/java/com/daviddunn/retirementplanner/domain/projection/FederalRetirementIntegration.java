@@ -96,9 +96,9 @@ public final class FederalRetirementIntegration {
     }
 
     private static boolean supportsConditionalSources(RetirementPlan plan) {
-        // Explicit federal OFF already binds ordinary owner access on execution and replay.
+        // Both independent NIIT-off workers bind ordinary owner access on execution and replay.
         var policy = plan.getIndependentTaxPolicy();
-        if (policy != null && !policy.federalOnlyWithoutNiit()
+        if (policy != null && !policy.federalOnlyWithoutNiit() && !policy.estimatorWithoutNiit()
                 && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)) return false;
         boolean modeled = plan.getIndependentTaxPolicy() == null ? FinancialCalculationPolicy.modelsNiit(plan)
                 : plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON;
@@ -211,10 +211,13 @@ public final class FederalRetirementIntegration {
     static void requireFederalSuccessionSources(RetirementPlan plan, FederalRetirementDecision decision) {
         var request = plan.getRothConversionRequest();
         boolean scheduled = supportedSchedule(plan);
+        var policy = plan.getIndependentTaxPolicy();
+        boolean estimated = policy != null && policy.estimatorWithoutNiit();
         if (!plan.getConditionalBenefits().isEmpty()
-                && (!scheduled || !ordinaryIraSources(plan) || !supportsConditionalSources(plan))) {
+                && (!scheduled && !estimated || !ordinaryIraSources(plan) || !supportsConditionalSources(plan))) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.TAX_SOURCE_ATTRIBUTION_UNSUPPORTED,
-                    "Federal-only survivor succession does not support conditional benefits.");
+                    estimated ? "This combination of conditional benefits and retirement succession is unsupported."
+                            : "Federal-only survivor succession does not support conditional benefits.");
         }
         if (!scheduled) {
             throw new SpousalIraRmdUnavailable(decision.year(), Reason.ROTH_CONVERSION_SCHEDULE_REQUIRED,

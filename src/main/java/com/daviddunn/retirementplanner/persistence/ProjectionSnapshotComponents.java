@@ -18,6 +18,15 @@ public final class ProjectionSnapshotComponents {
             });
     private final AnalysisSnapshotCodec documents = new AnalysisSnapshotCodec();
     private final AtomicFileWriter writer = new AtomicFileWriter();
+    private final PlanSaveDiagnostics diagnostics;
+
+    public ProjectionSnapshotComponents() {
+        this(null);
+    }
+
+    ProjectionSnapshotComponents(PlanSaveDiagnostics diagnostics) {
+        this.diagnostics = diagnostics;
+    }
     /** Pure bounded encoding validation for an accepted component not yet written by ordinary Save. */
     public void validatePendingProjection(CompleteProjectionSnapshot snapshot) throws IOException {
         documents.encodeProjectionDocument(java.util.Objects.requireNonNull(snapshot));
@@ -43,7 +52,7 @@ public final class ProjectionSnapshotComponents {
     }
     public CompleteProjectionSnapshot read(Path file, UUID owner, ProjectionRoleManifest.Reference ref) throws IOException {
         byte[] bytes = verifiedProjectionBytes(file, owner, ref);
-        var result = documents.decodeDocument(bytes, CompleteProjectionSnapshot.class);
+        var result = documents.decodeDocument(bytes, CompleteProjectionSnapshot.class, diagnostics);
         if (!result.id().equals(ref.id()) || !result.owner().equals(owner)) throw new IOException("Projection component ownership mismatch.");
         result.restoreInputs(); result.summary().restore(result.restoreProjection());
         return result;
@@ -56,7 +65,7 @@ public final class ProjectionSnapshotComponents {
             throw new IOException("Applied projection differs from its certified component.");
         }
     }
-    private byte[] verifiedProjectionBytes(Path file, UUID owner, ProjectionRoleManifest.Reference ref) throws IOException {
+    byte[] verifiedProjectionBytes(Path file, UUID owner, ProjectionRoleManifest.Reference ref) throws IOException {
         Path source = path(file, owner, ref.id());
         verifyBinding(file, source.getParent());
         AtomicFileWriter.regularOrMissing(source);
@@ -100,10 +109,16 @@ public final class ProjectionSnapshotComponents {
                 .anyMatch(association -> association.alternativeProjectionId() != null && association.references(state.baseline().id()))) {
             allReferences.putIfAbsent(state.baseline().id(), state.baseline());
         }
-        for (var reference : allReferences.values()) {
+        // Check unloaded history before staging a new Current in the source component directory.
+        var ordered = allReferences.values().stream().sorted(Comparator.comparing(reference ->
+                plan.getProjectionComponents().containsKey(reference.id())
+                        || plan.getPendingPinnedProjections().containsKey(reference.id()))).toList();
+        for (var reference : ordered) {
+            if (diagnostics != null) diagnostics.selectProjection(reference.equals(state.current()), reference.equals(baseline));
             var snapshot = plan.getProjectionComponents().get(reference.id());
             if (snapshot == null) snapshot = plan.getPendingPinnedProjections().get(reference.id());
             if (snapshot == null) snapshot = read(sourceFile, state.owner(), reference);
+            if (diagnostics != null) diagnostics.projectionVersion(snapshot.version(), snapshot.annual().schemaVersion(), snapshot.provenance());
             if (!snapshot.id().equals(reference.id()) || !snapshot.owner().equals(state.owner()))
                 throw new IOException("In-memory projection binding mismatch.");
             if (baseline != null && baseline.id().equals(reference.id())
@@ -129,7 +144,7 @@ public final class ProjectionSnapshotComponents {
                     if (total + bytes.length > 128L * 1024 * 1024) throw new IOException("Projection storage budget exceeded.");
                 }
                 writer.write(destination, bytes, candidate -> {
-                    var decoded = documents.decodeDocument(Files.readAllBytes(candidate), CompleteProjectionSnapshot.class);
+                    var decoded = documents.decodeDocument(Files.readAllBytes(candidate), CompleteProjectionSnapshot.class, diagnostics);
                     if (!decoded.equals(rebound)) throw new IOException("Projection verification failed.");
                     decoded.restoreProjection(); decoded.restoreInputs();
                 }, false);
@@ -140,6 +155,7 @@ public final class ProjectionSnapshotComponents {
             if (state.current() != null && ref.id().equals(state.current().id()) || baseline != null && ref.id().equals(baseline.id()))
                 completed.put(rebound.id(), rebound);
         }
+        if (diagnostics != null) diagnostics.clearProjection();
         var kept = retainedRoles.associations();
         var associations = new ArrayList<AnalyzerAssociation>();
         for (var reference : kept) {

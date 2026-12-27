@@ -5,7 +5,10 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 
 import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
+import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
 import com.daviddunn.retirementplanner.domain.tax.state.AlabamaPensionPreflight;
 import com.daviddunn.retirementplanner.ui.controls.AlabamaPensionNotice;
 
@@ -725,7 +728,7 @@ public class AssumptionsView extends VBox {
                 }, enabled -> {
                     populateResidenceChoices(enabled);
                     updateDirty();
-                });
+                }, this::applyIndependentEstimator);
         VBox tax = section(original, "Income Tax Assumptions", filingStatusComboBox,
                 federalBracketGrowthField, standardDeductionGrowthField);
         VBox adjustment = new VBox(8, inputRow(original, futureFederalMarginalRateAdjustmentField),
@@ -1369,7 +1372,10 @@ public class AssumptionsView extends VBox {
     private void updateHouseholdPresentation() {
         boolean couple = currentPlan.getHousehold().hasSpouse();
         var policy = currentPlan.getIndependentTaxPolicy();
-        inheritanceNotice.setText(policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF
+        inheritanceNotice.setText(policy != null && policy.estimatorWithoutNiit()
+                ? "The estimator uses this election for eligible pretax accounts. Roth succession uses Spouse as Owner. "
+                    + "Review the applied minimums, transfers and account owners in Results."
+                : policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF
                 ? "The federal projection applies the selected treatment to eligible accounts. "
                     + "Review Results for the applied ownership, required distributions and rollovers."
                 : SpousalInheritancePlanningEvidence.EDITOR_NOTICE);
@@ -1474,6 +1480,17 @@ public class AssumptionsView extends VBox {
             exception.control.requestFocus();
             return false;
         }
+    }
+
+    // Only the explicit Planning Mode Apply action may change routes. Save also calls applyChanges().
+    private void applyIndependentEstimator() {
+        if (currentPlan == null || isDirty() || currentPlan.getIndependentTaxPolicy() != null) return;
+        currentPlan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
+                new TaxCalculationOptions(StateIncomeTaxMode.ESTIMATOR, NiitCalculationMode.OFF)));
+        lastApplyChangedCalculationMode = false;
+        load(currentPlan);
+        notifyPlanChanged();
+        statusLabel.setText("Independent estimator applied with NIIT OFF. Review assumptions before recalculating.");
     }
 
     public boolean applyChanges() {

@@ -137,7 +137,7 @@ final class SpousalIraRmdPolicy {
         var independent = plan.getIndependentTaxPolicy();
         // A Roth-only succession can coexist with the survivor's own Traditional IRA.
         // Keep deceased Traditional positions on their existing admission path.
-        if (independent != null && (independent.options().stateMode() != StateIncomeTaxMode.OFF
+        if (independent != null && (independent.options().stateMode() != StateIncomeTaxMode.OFF && !independent.estimatorWithoutNiit()
                 || requestFailure(plan, AccountType.TRADITIONAL_IRA, election, true)
                         != SpousalInheritanceAdmission.Prerequisite.NO_MATCHING_DECEASED_SOURCE)) return false;
         return FederalRetirementIntegration.supportsTaxSources(plan)

@@ -486,7 +486,6 @@ public class ResultsSummaryView extends BorderPane {
         });
 
         createProjectionColumns();
-        setupProjectionSelection();
         if (!projectionTable
                 .getItems()
                 .isEmpty()) {
@@ -2259,21 +2258,6 @@ public class ResultsSummaryView extends BorderPane {
         return column;
     }
 
-    private void setupProjectionSelection() {
-
-        projectionTable
-                .getSelectionModel()
-                .selectedItemProperty()
-                .addListener(
-                        (observable,
-                         oldYear,
-                         selectedYear) -> {
-
-                            if (selectedYear != null) {
-                                updateBaselineComparison();
-                            }
-                        });
-    }
     private void updateBaselineComparison() {
 
         pdfBaselineComparison = null;
@@ -2281,6 +2265,8 @@ public class ResultsSummaryView extends BorderPane {
 
         if (currentPlan == null
                 || currentProjection == null
+                || currentPlan != controller.getCurrentPlan()
+                || currentProjection != controller.peekCurrentProjection()
                 || currentPlan.getBaseline() == null) {
 
             baselineComparisonBox.setVisible(false);
@@ -2289,18 +2275,21 @@ public class ResultsSummaryView extends BorderPane {
             return;
         }
 
+        if (!controller.getProjectionRestoration().toCompletableFuture().isDone()) {
+            showComparisonNotice("Loading saved projections…", false);
+            return;
+        }
+        if (controller.getBaselineProjection() == null) {
+            showComparisonNotice(currentPlan.getBaseline().getProjectionSnapshotId() == null
+                    ? "This baseline has inputs only. No frozen result is available for comparison."
+                    : "Saved baseline results are unavailable. Comparison and Swap require a validated baseline.", false);
+            return;
+        }
         ProjectionComparison comparison;
-        try { comparison = controller.compareProjections(); }
-        catch (UnsupportedOperationException mismatch) {
-            comparisonModeText.setText(mismatch.getMessage());
-            for(var node:baselineComparisonBox.getChildren()) {
-                boolean inspectable = node == comparisonModeNotice || node instanceof FlowPane;
-                node.setVisible(inspectable); node.setManaged(inspectable);
-            }
-            baselineDetailsButton.setDisable(!controller.canViewBaselineDetails(currentProjection));
-            breakEvenButton.setDisable(!controller.canRequestBreakEven());
-            calculateCommonMode.setVisible(true); calculateCommonMode.setManaged(true);
-            baselineComparisonBox.setVisible(true); baselineComparisonBox.setManaged(true);
+        try {
+            comparison = controller.compareProjections();
+        } catch (UnsupportedOperationException mismatch) {
+            showComparisonNotice(mismatch.getMessage(), !controller.blocksFreshBasicAnalysis());
             return;
         }
         for(var node:baselineComparisonBox.getChildren()) { node.setVisible(true); node.setManaged(true); }
@@ -2314,6 +2303,21 @@ public class ResultsSummaryView extends BorderPane {
 
         updateBaselineComparisonValues(
                 comparison);
+    }
+
+    private void showComparisonNotice(String message, boolean allowCommonMode) {
+        comparisonModeText.setText(message);
+        for (var node : baselineComparisonBox.getChildren()) {
+            boolean inspectable = node == comparisonModeNotice || node instanceof FlowPane;
+            node.setVisible(inspectable);
+            node.setManaged(inspectable);
+        }
+        refreshProjectionActions();
+        breakEvenButton.setDisable(!controller.canRequestBreakEven());
+        calculateCommonMode.setVisible(allowCommonMode);
+        calculateCommonMode.setManaged(allowCommonMode);
+        baselineComparisonBox.setVisible(true);
+        baselineComparisonBox.setManaged(true);
     }
 
     private void updateBaselineComparisonValues(
@@ -2801,6 +2805,8 @@ public class ResultsSummaryView extends BorderPane {
         projectionTable
                 .getSelectionModel()
                 .selectLast();
+        // Comparison uses the complete horizons and is independent of the selected year.
+        updateBaselineComparison();
     }
 
     public void setBreakEvenAnalysis(BreakEvenAnalysisResult analysis) {

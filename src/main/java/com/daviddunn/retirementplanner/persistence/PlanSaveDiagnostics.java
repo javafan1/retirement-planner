@@ -1,6 +1,9 @@
 package com.daviddunn.retirementplanner.persistence;
 
 import com.daviddunn.retirementplanner.application.branding.ApplicationVersion;
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -25,7 +28,7 @@ public final class PlanSaveDiagnostics {
     private static final long MAX_LOG_BYTES = 256 * 1024;
     private static final Object FILE_LOCK = new Object();
 
-    public enum Operation { SAVE, SAVE_AS }
+    public enum Operation { SAVE, SAVE_AS, SAVE_RECOVERED_COPY }
 
     public enum Stage {
         OWNER_CAPTURE,
@@ -55,6 +58,75 @@ public final class PlanSaveDiagnostics {
     private volatile Stage stage = Stage.OWNER_CAPTURE;
     private volatile boolean fileWritingStarted;
     private volatile boolean atomicReplacementAttempted;
+    private volatile String projectionRole;
+    private volatile String projectionVersion;
+
+    void selectProjection(boolean current, boolean baseline) {
+        projectionRole = current ? (baseline ? "CURRENT_AND_BASELINE" : "CURRENT")
+                : baseline ? "BASELINE" : "PINNED";
+        projectionVersion = null;
+    }
+
+    void clearProjection() {
+        projectionRole = null;
+        projectionVersion = null;
+    }
+
+    void projectionVersion(int version, int schema, String provenance) {
+        // These fields can come from a rejected document. Never copy its provenance or any IDs.
+        String authority = "UNKNOWN";
+        if (version == CompleteProjectionSnapshot.VERSION || version == CompleteProjectionSnapshot.TAXABLE_SURVIVORSHIP_VERSION) {
+            authority = RetainedProjectionSnapshot.isFederalOnlySchema(schema) ? "LEGACY_FEDERAL_ONLY" : "LEGACY";
+        } else if (version == CompleteProjectionSnapshot.BASIC_ESTIMATED_VERSION) {
+            authority = "BASIC_ESTIMATED";
+        } else if (CompleteProjectionSnapshot.isIndependentVersion(version)) {
+            authority = "INDEPENDENT";
+        } else if (CompleteProjectionSnapshot.isFrozenAdvancedIraVersion(version)) {
+            authority = "FROZEN_ADVANCED";
+        }
+        projectionVersion = ", authority=" + authority
+                + ", completeVersion=" + (authority.equals("UNKNOWN") ? "unknown" : version)
+                + ", annualSchema=" + (schema >= 1 && schema <= RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA ? schema : "unknown");
+        if (authority.equals("LEGACY_FEDERAL_ONLY") && provenance != null) {
+            for (String worker : java.util.List.of(ProjectionEngine.FEDERAL_ONLY_POLICY,
+                    ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY, ProjectionEngine.FEDERAL_ONLY_SURVIVOR_CONVERSION_POLICY,
+                    ProjectionEngine.FEDERAL_ONLY_ROLLOVER_IRAS_POLICY, ProjectionEngine.FEDERAL_ONLY_ROLLOVER_CONVERSION_POLICY,
+                    ProjectionEngine.FEDERAL_ONLY_EMPLOYER_POLICY, ProjectionEngine.FEDERAL_ONLY_403B_POLICY,
+                    ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY, ProjectionEngine.FEDERAL_ONLY_EXPANDED_EMPLOYER_POLICY)) {
+                if (provenance.startsWith("federal-only=" + worker + "/")) {
+                    projectionVersion += ", worker=" + worker;
+                    break;
+                }
+            }
+        }
+    }
+
+    public String projectionContext() {
+        return projectionRole == null ? "" : ", componentRole=" + projectionRole
+                + (projectionVersion == null ? "" : projectionVersion);
+    }
+
+    /** Match exact application-owned literals only. Never interpolate an exception message. */
+    public static String failureReason(Throwable failure) {
+        var seen = new IdentityHashMap<Throwable, Boolean>();
+        Throwable root = failure;
+        while (root.getCause() != null && seen.size() < MAX_CAUSES && seen.put(root, Boolean.TRUE) == null) {
+            root = root.getCause();
+        }
+        return switch (root.getMessage()) {
+            case "Federal-only history differs from independent replay in Medicare MAGI." -> "FEDERAL_REPLAY_MEDICARE_MAGI";
+            case "Federal-only history differs from independent replay." -> "FEDERAL_REPLAY_ANNUAL_EVIDENCE";
+            case "Federal-only execution policy differs from independent replay." -> "FEDERAL_REPLAY_POLICY";
+            case "Federal-only replay did not complete." -> "FEDERAL_REPLAY_INCOMPLETE";
+            case "Federal-only projection reporting differs from independent replay." -> "FEDERAL_REPLAY_REPORTING";
+            case "Independent tax projection differs from frozen economic replay." -> "INDEPENDENT_REPLAY_EVIDENCE";
+            case "Basic estimated history differs from independent economic replay." -> "BASIC_REPLAY_EVIDENCE";
+            case "Projection component checksum mismatch." -> "COMPONENT_CHECKSUM";
+            case "Projection component ownership mismatch." -> "COMPONENT_OWNERSHIP";
+            case "Baseline inputs and original results do not belong together." -> "BASELINE_INPUTS";
+            case null, default -> "UNCLASSIFIED";
+        };
+    }
 
     public PlanSaveDiagnostics(Operation operation) {
         this.operation = Objects.requireNonNull(operation);
@@ -128,16 +200,22 @@ public final class PlanSaveDiagnostics {
         var frames = new ArrayList<String>();
         var seen = new IdentityHashMap<Throwable, Boolean>();
         Throwable current = failure;
+        var chain = new ArrayList<Throwable>();
         while (current != null && causes.size() < MAX_CAUSES && seen.put(current, Boolean.TRUE) == null) {
             causes.add(safeClassName(current.getClass().getName()));
+            chain.add(current);
+            current = current.getCause();
+        }
+        // Preserve the throw site even if async wrappers have many application frames.
+        for (var cause : chain.reversed()) {
             if (frames.size() < MAX_FRAMES) {
-                for (var frame : current.getStackTrace()) {
+                for (var frame : cause.getStackTrace()) {
                     if (!frame.getClassName().startsWith("com.daviddunn.retirementplanner.")) continue;
-                    frames.add(safeToken(frame.getClassName()) + "#" + safeToken(frame.getMethodName()));
+                    frames.add(safeToken(frame.getClassName()) + "#" + safeToken(frame.getMethodName())
+                            + (frame.getLineNumber() > 0 ? ":" + frame.getLineNumber() : ""));
                     if (frames.size() == MAX_FRAMES) break;
                 }
             }
-            current = current.getCause();
         }
         String version;
         try { version = ApplicationVersion.current().productVersion(); }
@@ -147,6 +225,8 @@ public final class PlanSaveDiagnostics {
                 + ", stage=" + diagnostics.stage()
                 + ", fileWritingStarted=" + diagnostics.fileWritingStarted()
                 + ", atomicReplacementAttempted=" + diagnostics.atomicReplacementAttempted()
+                + diagnostics.projectionContext()
+                + ", reason=" + failureReason(failure)
                 + ", exceptionClasses=" + causes
                 + ", applicationFrames=" + frames;
     }

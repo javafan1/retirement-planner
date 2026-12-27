@@ -219,10 +219,19 @@ public final class AnalysisSnapshotCodec {
         return compress(raw);
     }
     <T> T decodeDocument(byte[] compressed, Class<T> explicitlyAllowedType) throws IOException {
+        return decodeDocument(compressed, explicitlyAllowedType, null);
+    }
+
+    <T> T decodeDocument(byte[] compressed, Class<T> explicitlyAllowedType, PlanSaveDiagnostics diagnostics) throws IOException {
         var raw = readDocument(compressed);
         if (explicitlyAllowedType == com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.class) {
             var root = exactTrees.readTree(raw);
             int version = root.path("version").isIntegralNumber() ? root.path("version").intValue() : 0;
+            if (diagnostics != null) {
+                var schema = root.path("annual").path("schemaVersion");
+                diagnostics.projectionVersion(version, schema.isIntegralNumber() ? schema.intValue() : 0,
+                        root.path("provenance").textValue());
+            }
             if (com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot.isFrozenAdvancedIraVersion(version)) {
                 var input = root.path("inputsDocument");
                 var digest = root.path("inputDigest");
@@ -282,6 +291,11 @@ public final class AnalysisSnapshotCodec {
         byte[] raw = readDocument(compressed);
         return decodeSnapshot(raw);
     }
+    /** For identification only after strict document decoding has rejected the component. */
+    JsonNode rejectedProjectionDocument(byte[] compressed) throws IOException {
+        return exactTrees.readTree(readDocument(compressed));
+    }
+
     private byte[] readDocument(byte[] compressed) throws IOException {
         if (compressed.length > MAX_COMPRESSED_BYTES) throw new IOException("Compressed snapshot is too large.");
         byte[] raw;

@@ -519,20 +519,21 @@ public final class RothConversionBracketFillCalculator {
 
     /** The annual settlement worker prices zero and each executable transfer on its resulting portfolio. */
     public BigDecimal calculateFundedConversion(BigDecimal target, ProjectedPortfolio portfolio,
-            Set<AccountOwnership> owners, int year, Function<ProjectedRothConversionResult, BigDecimal> taxableIncome) {
+            Set<AccountOwnership> owners, int year, SurvivorIraConversionSources successors,
+            Function<ProjectedRothConversionResult, BigDecimal> taxableIncome) {
         if (Objects.requireNonNull(target).signum() < 0) {
             throw new IllegalArgumentException("Target taxable income cannot be negative.");
         }
         Objects.requireNonNull(taxableIncome);
         owners = Set.copyOf(owners);
-        var originals = SurvivorIraConversionSources.NONE;
-        var opening = conversionAttribution.convertHousehold(portfolio, BigDecimal.ZERO, owners, year, originals);
+        Objects.requireNonNull(successors);
+        var opening = conversionAttribution.convertHousehold(portfolio, BigDecimal.ZERO, owners, year, successors);
         var room = target.subtract(taxableIncome.apply(opening));
         if (room.signum() <= 0) return BigDecimal.ZERO;
-        var capacity = conversionAttribution.getMaximumConvertibleAmount(portfolio, owners, year, originals);
+        var capacity = conversionAttribution.getMaximumConvertibleAmount(portfolio, owners, year, successors);
         // Taxable benefits plus the covering debit can more than double the initial increase.
         // Keep the funded zero point for interpolation on the very first overshoot.
-        return iterate(target, room, capacity, portfolio, owners, year, originals, true, room,
+        return iterate(target, room, capacity, portfolio, owners, year, successors, true, room,
                 (trial, amount) -> taxableIncome.apply(trial));
     }
 

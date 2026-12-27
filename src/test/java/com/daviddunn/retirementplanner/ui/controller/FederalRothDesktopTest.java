@@ -170,9 +170,26 @@ class FederalRothDesktopTest {
         }
     }
 
+    @Test
+    void estimatorShortfallRemainsAnAllocationFailure() throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I03bas-MI-coupleSpouseDiesRmdConvertSched").plan();
+        com.daviddunn.retirementplanner.domain.projection.FederalOnlyExecutionTest.replaceIraProduct(plan, 1, AccountType.SIMPLE_IRA);
+        var portfolio = plan.getAccountPortfolio();
+        portfolio.getAccounts().stream().filter(RothIRA.class::isInstance).toList().forEach(portfolio::removeAccount);
+        new com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService()
+                .apply(plan, FederalRothAuthoringTest.extend(plan, true));
+        var result = com.daviddunn.retirementplanner.domain.projection.ProjectionEngine.projectIndependentEstimated(
+                plan, com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules.captureBundled());
+        var failure = assertInstanceOf(com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult
+                .InsufficientFunds.class, result).fundingFailure();
+        assertEquals(2060, failure.calendarYear());
+        assertEquals("WITHDRAWAL_ALLOCATION", failure.stage().name());
+        assertEquals(0, new BigDecimal("1836.1568").compareTo(failure.shortfallAmount()));
+    }
+
     @ParameterizedTest
     @CsvSource({"I01null,true,TRADITIONAL_IRA", "I02adv,false,TRADITIONAL_IRA",
-            "I02bas,true,SEP_IRA", "I02null,false,ROLLOVER_IRA"})
+            "I02bas,true,SEP_IRA", "I02null,false,ROLLOVER_IRA", "I03bas,true,SIMPLE_IRA", "I03adv,false,SEP_IRA"})
     void destinationConsentIsAtomicAndSurvivorSpecific(String route, boolean summary, AccountType product) throws Exception {
         var plan = new CompatibilityFixtures(directory).create(route + "-MI-coupleSpouseDiesRmdConvertSched").plan();
         if (product != AccountType.TRADITIONAL_IRA) {
@@ -180,6 +197,9 @@ class FederalRothDesktopTest {
         }
         FederalRothAuthoringTest.extend(plan, true);
         var accounts = plan.getAccountPortfolio();
+        if (route.startsWith("I03")) {
+            accounts.getAccounts().get(1).setCurrentBalance(new BigDecimal("550000"));
+        }
         accounts.getAccounts().stream().filter(RothIRA.class::isInstance).toList().forEach(accounts::removeAccount);
         try (var session = new TaxCompatibilityTest.Session(directory, true)) {
             var controller = session.controller;
@@ -204,10 +224,19 @@ class FederalRothDesktopTest {
                 assertTrue(created.isModeledDestination());
                 assertEquals(BigDecimal.ZERO, created.getCurrentBalance());
                 assertEquals(com.daviddunn.retirementplanner.domain.model.AccountOwnership.PRIMARY, created.getOwnership());
+                if (route.startsWith("I03")) {
+                    assertFalse(controller.isArkansasProjectionRunning());
+                    ResultsSummaryView results = field(window, "resultsSummaryView");
+                    ((Button) results.lookup("#recalculate-projection")).fire();
+                    assertTrue(controller.isArkansasProjectionRunning());
+                }
             });
             awaitPublication(controller);
             var snapshot = controller.getAcceptedProjectionSnapshot();
-            if (product != AccountType.TRADITIONAL_IRA) {
+            if (route.startsWith("I03")) {
+                assertTrue(snapshot.independentEstimator());
+                assertTrue(snapshot.rothSchedulingDisclosure().contains("survivor-owned"));
+            } else if (product != AccountType.TRADITIONAL_IRA) {
                 assertTrue(snapshot.provenance().contains("/STRICT_SUCCESSOR/"));
                 assertEquals(product, snapshot.annual().accounts().get(1).type());
                 assertTrue(snapshot.rothSchedulingDisclosure().contains("survivor-owned"));
@@ -219,9 +248,10 @@ class FederalRothDesktopTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"false,false", "true,false", "true,true"})
-    void recalculateReusesBoundedWorkerAndOnlyCreatesAfterConsent(boolean preference, boolean missing) throws Exception {
-        var plan = new CompatibilityFixtures(directory).create("I02bas-FL-all18Owner").plan();
+    @CsvSource({"false,false,false", "true,false,false", "true,true,false", "false,true,true", "true,false,true"})
+    void recalculateRequiresConsentForMissingRolloverDestination(boolean preference, boolean missing, boolean estimated)
+            throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(estimated ? "I03bas-MI-all18Owner" : "I02bas-FL-all18Owner").plan();
         var portfolio = plan.getAccountPortfolio();
         if (missing) {
             for (var account : portfolio.getAccounts()) {
@@ -233,6 +263,10 @@ class FederalRothDesktopTest {
                                     account.getType(), account.getName(), account.getOwnership(), account.getCurrentBalance()));
                 }
             }
+        }
+        if (estimated && missing) {
+            var folder = java.nio.file.Files.createDirectories(Path.of("target", "est-restore-7"));
+            new JsonRetirementPlanRepository().save(plan, folder.resolve("Consent.json"));
         }
         try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
             var controller = session.controller;
@@ -255,7 +289,9 @@ class FederalRothDesktopTest {
             });
             awaitPublication(controller);
             var result = controller.getAcceptedProjectionSnapshot();
-            assertEquals(10, result.version());
+            assertEquals(estimated ? 4 : 10, result.version());
+            if (estimated) com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.verifySuccession(result);
+            assertEquals(estimated, result.independentEstimator());
             var year = result.restoreProjection().getFirstYear();
             assertEquals(0, new BigDecimal("72000").compareTo(year.getRequiredMinimumDistribution()));
             assertEquals(0, new BigDecimal("4280").compareTo(year.getFederalIncomeTax()));

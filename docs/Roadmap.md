@@ -1,10 +1,14 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-7
+
+**27 December 2026 · [EST-RESTORE-7](TAX-CONFIG-B2-EST-RESTORE-7-SPOUSAL-RETIREMENT-SUCCESSION.md) spousal retirement succession.** Independent T03 now uses the certified federal succession workers for both deaths and both traditional elections. All 11 retirement products, mixed portfolios and eligible survivor conversions passed the three internal checkpoints. The permanent comparison adds 29 calculations and identifies the specific reasons for ten continuing refusals. The owner confirmed all [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-7-NATIVE-WINDOWS-ACCEPTANCE.md) passed, including 7A–7C succession, R1 and R2 lifecycle checks and successful R3 personal plan recovery. Certification reuses 263 passing R3 focused tests and 3,095 passing permanent comparison attempts with unchanged protected fingerprints. Tag `aledrix-tax-config-b2-est-restore-7-certified`.
+
+Before estimator certification, reconcile remaining admission restrictions and evaluate strict NIIT separately. T04 needs source classification, combined pricing through conversion and Medicare retries, and reproducible selected results. Consolidated bounded regression remains due at estimator certification.
+
 ## Certified checkpoint · EST-RESTORE-6
 
 **27 December 2026 · [Roth conversion integration](TAX-CONFIG-B2-EST-RESTORE-6-ROTH-CONVERSION-INTEGRATION.md).** Independent T03 supports fixed amounts and standard or custom taxable-income targets from eligible original accounts. Nine permanent fixed requests moved from refusal to calculation (five C24 and four previously blocked by C23). Both checkpoints use the existing estimator settlement and V4/21 history. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-6-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Tag `aledrix-tax-config-b2-est-restore-6-certified`.
-
-**Recommended next increment, subject to approval.** EST-RESTORE-7 should establish exposed retirement succession under T03 in both death directions. Start with Traditional Owner and Beneficiary minima and actual successor payers. Then cover employer rollovers, original and designated Roth, combined accounts, conversion cutoffs and eligible opted-in sourcing. Require identical authority during trials, settlement and replay. Keep standalone inherited accounts, T04, independent setup, analyzers and investment taxation separate. Reserve consolidated bounded regression for estimator certification.
 
 ## Certified checkpoint · EST-RESTORE-5
 

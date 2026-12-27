@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.persistence;
 
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
@@ -69,10 +70,34 @@ public class JsonRetirementPlanRepository
     }
 
     public void saveWithIdentity(RetirementPlan plan, Path file, java.util.UUID identity, Runnable acceptanceFence) throws IOException {
-        PlanSaveDiagnostics diagnostics = ACTIVE_SAVE_DIAGNOSTICS.get();
+        publish(plan, file, identity, acceptanceFence, ACTIVE_SAVE_DIAGNOSTICS.get(), false);
+    }
+
+    public void saveRecoveredCopy(RetirementPlan detached, Path destination, java.util.UUID identity,
+            Runnable acceptanceFence, PlanSaveDiagnostics diagnostics, ProjectionHistoryRecovery consent) throws IOException {
+        diagnostics.stage(PlanSaveDiagnostics.Stage.DESTINATION_CHECK);
+        var target = destination.toAbsolutePath().normalize();
+        if (target.equals(detached.getProjectionComponentSource().toAbsolutePath().normalize())
+                || identity.equals(detached.getProjectionState().owner())
+                || !target.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json")) {
+            throw new IOException("Choose a new JSON plan destination.");
+        }
+        for (Path part : target) {
+            if (part.toString().equalsIgnoreCase(".retirement-planner-projections"))
+                throw new IOException("Choose a location outside projection storage.");
+        }
+        AtomicFileWriter.requireNewDestination(target);
+        diagnostics.stage(PlanSaveDiagnostics.Stage.PROJECTION_COMPONENT_PREPARATION);
+        consent.applyToCopy(detached);
+        publish(detached, target, identity, acceptanceFence, diagnostics, true);
+    }
+
+    private void publish(RetirementPlan plan, Path file, java.util.UUID identity, Runnable acceptanceFence,
+                         PlanSaveDiagnostics diagnostics, boolean createOnly) throws IOException {
         stage(diagnostics, PlanSaveDiagnostics.Stage.DESTINATION_CHECK);
         synchronized (AtomicFileWriter.SAVE_LOCK) {
             file = file.toAbsolutePath().normalize();
+            if (createOnly) AtomicFileWriter.requireNewDestination(file);
             AtomicFileWriter.regularOrMissing(file);
             try (var lock = PlanConfigurationTransaction.lock(file)) {
                 String expected = durableStates.get(file);
@@ -89,7 +114,7 @@ public class JsonRetirementPlanRepository
                 stage(diagnostics, PlanSaveDiagnostics.Stage.PLAN_VALIDATION);
                 plan.validateHouseholdReferences();
                 stage(diagnostics, PlanSaveDiagnostics.Stage.PROJECTION_COMPONENT_PREPARATION);
-                var projectionObjects = new ProjectionSnapshotComponents().prepare(plan,
+                var projectionObjects = new ProjectionSnapshotComponents(diagnostics).prepare(plan,
                         plan.getProjectionComponentSource() == null ? file : plan.getProjectionComponentSource(), file, identity);
                 stage(diagnostics, PlanSaveDiagnostics.Stage.JSON_SERIALIZATION);
                 byte[] original = mapper.writeValueAsBytes(plan);
@@ -132,10 +157,19 @@ public class JsonRetirementPlanRepository
                     captured = output.toByteArray();
                 }
                 stage(diagnostics, PlanSaveDiagnostics.Stage.JSON_ROUND_TRIP_VERIFICATION);
-                var committedParameters = readBytes(captured).getAnalyzerConfigurations();
+                var verified = readBytes(captured);
+                var committedParameters = verified.getAnalyzerConfigurations();
+                if (createOnly && (!identity.toString().equals(verified.getPlanId())
+                        || !projectionObjects.manifest().equals(verified.getProjectionState())
+                        || !CompleteProjectionSnapshot.freeze(plan).equals(CompleteProjectionSnapshot.freeze(verified))
+                        || !projectionObjects.components().get(projectionObjects.manifest().current().id()).matches(verified)
+                        || !java.util.Objects.equals(plan.getBasicStateTaxEstimatorAssumptions(),
+                                verified.getBasicStateTaxEstimatorAssumptions()))) {
+                    throw new IOException("Recovery verification failed.");
+                }
                 warnings = writer.write(file, captured, this::verify, true, path -> {
                     checkState(path, expectedState); acceptanceFence.run();
-                }, diagnostics);
+                }, diagnostics, createOnly);
                 stage(diagnostics, PlanSaveDiagnostics.Stage.PLAN_FILE_COMMITTED);
                 plan.assignPlanId(identity);
                 if (projectionObjects.manifest() != null) {

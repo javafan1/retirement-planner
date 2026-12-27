@@ -148,6 +148,7 @@ final class AccountProjectionLedger {
             for (var event : annual.spousal401kRollovers()) {
                 if (event.source().account() == index && year.year() >= event.effectiveDate().getYear()) {
                     String detail = annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_EXPANDED_EMPLOYER_SCHEMA
+                            || annual.schemaVersion() == RetainedProjectionSnapshot.BASIC_ESTIMATED_SCHEMA
                             ? "Virtual successor IRA in the original " + annual.accounts().get(index).type() + " occurrence effective "
                             : annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_ONLY_403B_SCHEMA
                             ? "Virtual successor IRA in the original employer occurrence effective "

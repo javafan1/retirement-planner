@@ -125,7 +125,8 @@ sealed interface AnnualStateTaxPolicy {
                     planning.getWithdrawalAssumptions().getWithdrawalStrategyType(), income, in.filing(),
                     in.annualRules(), assumptions, planning.getStateTaxAssumptions().jurisdiction(), context, qualifiedRoth);
             var result = independent
-                    ? BasicEstimatedTaxFundingCover.solveIndependent(request, brokerage, in.socialSecurity())
+                    ? BasicEstimatedTaxFundingCover.solveIndependent(request, brokerage, in.socialSecurity(),
+                            in.withdrawalStrategy(), in.attributeWithdrawal())
                     : BasicEstimatedTaxFundingCover.solve(request, brokerage);
             return new Settlement(null, result.finalCandidate());
         }

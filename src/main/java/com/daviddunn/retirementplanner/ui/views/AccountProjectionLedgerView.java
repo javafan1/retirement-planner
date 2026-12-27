@@ -252,7 +252,7 @@ public final class AccountProjectionLedgerView extends VBox {
                         : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen))
                 + (snapshot.independentTaxPolicy() && (snapshot.federalOnly() || snapshot.independentEstimator())
                         ? "\n" + snapshot.rothConversionDisclosure() : "")
-                + (snapshot.independentTaxPolicy() && snapshot.federalOnly()
+                + (snapshot.independentTaxPolicy() && (snapshot.federalOnly() || snapshot.federalSuccessionApplied())
                         ? "\n" + snapshot.inheritancePlanningDisclosure() : "")
                 + "\nFrozen death scenario: " + death.getDeathScenario()
                 + (death.getDeathYear() == null ? "" : " (" + death.getDeathYear() + ")")

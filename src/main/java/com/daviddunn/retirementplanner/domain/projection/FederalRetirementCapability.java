@@ -123,6 +123,9 @@ public record FederalRetirementCapability(
         var policy = inputs.getIndependentTaxPolicy();
         if (policy != null) {
             plan.setIndependentTaxPolicy(policy);
+            if (policy.estimatorWithoutNiit()) {
+                return setup(plan, ProjectionEngine.requireIndependentEstimatedHousehold(plan));
+            }
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
                 throw new IllegalArgumentException("Federal rollover and scheduling require state tax OFF.");
             }
@@ -146,7 +149,11 @@ public record FederalRetirementCapability(
                     ? FinancialCalculationPolicy.modelsNiit(plan)
                     : policy.options().niitMode() == NiitCalculationMode.ON);
         }
-        boolean survivorIra = !ordinary && decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
+        return setup(plan, decision);
+    }
+
+    private static Setup setup(RetirementPlan plan, FederalRetirementDecision decision) {
+        boolean survivorIra = decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_OWNER
                 && SpousalInheritanceAdmission.hasDeceasedIra(plan, decision.year());
         return new Setup(decision, survivorIra);
     }

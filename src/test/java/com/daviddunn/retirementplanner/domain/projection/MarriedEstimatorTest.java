@@ -79,7 +79,7 @@ class MarriedEstimatorTest {
 
     @ParameterizedTest
     @EnumSource(value = AccountOwnership.class, names = {"PRIMARY", "SPOUSE"})
-    void cashAndTaxPayersFollowSurvivorWhileRetirementExposureStillRefuses(AccountOwnership deceased) throws Exception {
+    void cashAndTaxPayersFollowSurvivorAndOnlyT03AdmitsRetirementExposure(AccountOwnership deceased) throws Exception {
         var profile = (deceased == PRIMARY ? "Primary" : "Spouse") + "Dies";
         var survivor = deceased == PRIMARY ? SPOUSE : PRIMARY;
         for (var owner : AccountOwnership.values()) {
@@ -102,7 +102,13 @@ class MarriedEstimatorTest {
             }
         }
         var exposed = fixture(profile);
-        assertThrows(SpousalIraRmdUnavailable.class, () -> project(exposed));
+        var years = project(exposed);
+        assertEquals(4, years.size());
+        assertTrue(years.get(1).getIncomeSources().stream().filter(s -> s.account().isPresent())
+                .allMatch(s -> s.account().orElseThrow().owner() == survivor));
+        assertTrue(years.getLast().getIncomeSources().stream().anyMatch(s -> s.owner().orElse(null) == survivor
+                && s.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING));
+        assertThrows(IllegalArgumentException.class, () -> ProjectionEngine.projectBasicEstimated(exposed, rules));
     }
 
     @Test

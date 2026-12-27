@@ -17,6 +17,7 @@ import com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationServ
 import com.daviddunn.retirementplanner.ui.charts.PortfolioChartView;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
 import com.daviddunn.retirementplanner.persistence.PlanSaveDiagnostics;
+import com.daviddunn.retirementplanner.persistence.ProjectionHistoryRecovery;
 import com.daviddunn.retirementplanner.ui.views.RothConversionView;
 import com.daviddunn.retirementplanner.ui.socialsecurity.SocialSecurityStrategyAnalyzerDialog;
 
@@ -33,6 +34,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.ScrollPane;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.control.ToggleGroup;
@@ -808,7 +810,8 @@ public class MainWindow {
             statusLabel.setText(
                     "Save failed.");
 
-            if (durable) showSavedEarlierSnapshotNotice(); else showSaveFailure();
+            if (!durable) return showSaveFailure();
+            showSavedEarlierSnapshotNotice();
             return false;
         }
         return !controller.isModified();
@@ -847,11 +850,7 @@ public class MainWindow {
             controller.markPlanSaveDiagnosticStage(PlanSaveDiagnostics.Stage.PREFERENCE_WRITE);
             awaitPlanFile(controller.getPlanPreferenceWrite(), "Updating application preferences…");
             controller.markPlanSaveDiagnosticStage(PlanSaveDiagnostics.Stage.COMPLETE);
-            controller.getSnapshotCopyCompletion().thenAccept(warnings -> {
-                if (!warnings.isEmpty()) javafx.application.Platform.runLater(() -> {
-                    if (stage != null && stage.isShowing()) showPersistenceWarnings();
-                });
-            });
+            observeSnapshotCopyWarnings();
 
             statusLabel.setText(controller.isModified() ? "Captured plan saved; newer changes remain unsaved." : "Plan saved.");
 
@@ -864,7 +863,8 @@ public class MainWindow {
 
             statusLabel.setText("Save failed.");
 
-            if (durable) showSavedEarlierSnapshotNotice(); else showSaveFailure();
+            if (!durable) return showSaveFailure();
+            showSavedEarlierSnapshotNotice();
             return false;
         }
         return !controller.isModified();
@@ -972,12 +972,91 @@ public class MainWindow {
         return true;
     }
 
-    private void showSaveFailure() {
+    private boolean showSaveFailure() {
+        var review = controller.projectionRecoveryOffer();
+        if (review.isPresent()) return offerRecoveredCopy(review.orElseThrow());
         Alert alert = new Alert(Alert.AlertType.ERROR);
         alert.setTitle("Unable to save plan");
         alert.setHeaderText("The plan was not saved.");
-        alert.setContentText("Existing plan data was preserved. Check folder permissions, read-only or locked files, available space and adjacent backup ownership. The location must support atomic replacement. If the existing file is damaged, use Open to review its backup, or Save As to a different filename.");
+        var diagnostics = controller.getPlanSaveDiagnostics();
+        if (diagnostics != null && diagnostics.stage() == PlanSaveDiagnostics.Stage.PROJECTION_COMPONENT_PREPARATION) {
+            alert.setContentText("The application could not prepare saved projection history. "
+                    + "The plan and backup were preserved. Save As also requires valid history. "
+                    + "Keep the original files and review the plan save diagnostics.");
+        } else {
+            alert.setContentText("Existing plan data was preserved. Check folder permissions, read-only or locked files, available space and adjacent backup ownership. The location must support atomic replacement. If the existing file is damaged, use Open to review its backup, or Save As to a different filename.");
+        }
         alert.showAndWait();
+        return false;
+    }
+
+    private void observeSnapshotCopyWarnings() {
+        controller.getSnapshotCopyCompletion().thenAccept(warnings -> {
+            if (!warnings.isEmpty()) javafx.application.Platform.runLater(() -> {
+                if (stage != null && stage.isShowing()) showPersistenceWarnings();
+            });
+        });
+    }
+
+    private boolean offerRecoveredCopy(ProjectionHistoryRecovery review) {
+        var saveCopy = new ButtonType("Save Recovered Copy…", ButtonBar.ButtonData.OTHER);
+        var prompt = new Alert(Alert.AlertType.CONFIRMATION, "", ButtonType.CANCEL, saveCopy);
+        if (stage != null) prompt.initOwner(stage);
+        prompt.setTitle("Save Recovered Copy");
+        prompt.setHeaderText("Save failed because older Medicare income differs from replay.");
+        var text = new StringBuilder("Save a new plan with all editable financial inputs, the validated Current projection "
+                + "and compatible history. The original plan and backup will stay unchanged.\n\n"
+                + "The copy will exclude the following history\n");
+        if (review.excludesBaseline()) text.append("• The saved Baseline and its frozen inputs\n");
+        text.append("• Incompatible federal-only projections (V2, annual schema 16) — ")
+                .append(review.rejectedCount()).append("\n");
+        if (review.excludedPinCount() > 0) text.append("• Historical pins removed, including any left without a result — ")
+                .append(review.excludedPinCount()).append("\n");
+        var links = review.dependentAssociations();
+        text.append("• Dependent analyzer results and links — ").append(links.size());
+        for (var link : links) {
+            text.append("\n    ").append(link.kind().name().replace('_', ' ')).append(" · ").append(link.acceptedAt());
+        }
+        text.append("\n\nChoose Save Recovered Copy to accept these exclusions, then choose an unused JSON filename. "
+                + "The copy opens after saving.");
+        if (review.excludesBaseline()) text.append(" You can then use Save Current as Baseline.");
+        var disclosure = new Label(text.toString());
+        disclosure.setWrapText(true);
+        disclosure.setPrefWidth(490);
+        var scroll = new ScrollPane(disclosure);
+        scroll.setFitToWidth(true);
+        scroll.setPrefViewportWidth(510);
+        scroll.setPrefViewportHeight(300);
+        prompt.getDialogPane().setContent(scroll);
+        if (prompt.showAndWait().orElse(ButtonType.CANCEL) != saveCopy) return false;
+        File destination = choosePlanSaveFile();
+        if (destination == null) return false;
+
+        boolean published = false;
+        try {
+            var receipt = awaitPlanFile(controller.prepareRecoveredCopy(destination.toPath(), review),
+                    "Validating and saving recovered copy…");
+            published = true;
+            controller.finishPlanSave(receipt);
+        } catch (Exception failure) {
+            PlanSaveDiagnostics.logFailure(controller.getPlanSaveDiagnostics(), failure);
+            if (published) showSavedEarlierSnapshotNotice();
+            else {
+                var warning = new Alert(Alert.AlertType.ERROR,
+                        "The recovered copy could not be saved. The original plan is unchanged. "
+                                + "Use a new JSON filename on a writable local volume that supports hard links. "
+                                + "If the problem continues, review the save diagnostics.", ButtonType.OK);
+                if (stage != null) warning.initOwner(stage);
+                warning.showAndWait();
+            }
+            return false;
+        }
+        loadCurrentPlan(false);
+        awaitPlanFile(controller.getPlanPreferenceWrite(), "Updating application preferences…");
+        observeSnapshotCopyWarnings();
+        statusLabel.setText("Recovered copy saved. The original plan and backup are unchanged.");
+        showPersistenceWarnings();
+        return true;
     }
 
     private void showSavedEarlierSnapshotNotice() {
@@ -1174,16 +1253,33 @@ public class MainWindow {
         runControlledTaxProjection(false);
     }
 
+    private boolean prepareRothRollovers(RetirementPlan plan) {
+        var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
+        if (!RothDestinationCreationDialog.confirm(stage, owners, true)) {
+            statusLabel.setText("A designated Roth employer plan rollover needs a survivor Roth IRA. Recalculate to create one.");
+            return false;
+        }
+        if (rothDestinationService.applyRolloverDestinations(plan)) {
+            controller.markModified();
+            accountsView.load(plan);
+            updateWindowTitle();
+        }
+        return true;
+    }
+
     private void runControlledTaxProjection(boolean basic) {
         dismissArkansasProgress();
         dismissProjectionFailureWarning();
         boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null;
         boolean independentFederal = independent && controller.federalOnlyForFreshProjection();
         String name = independentFederal ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
-        var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
-        arkansasProgress = feedback;
-        int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
         try {
+            var plan = controller.getCurrentPlan();
+            if (basic && independent && plan.getIndependentTaxPolicy().estimatorWithoutNiit()
+                    && !prepareRothRollovers(plan)) return;
+            var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
+            arkansasProgress = feedback;
+            int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
             var run = independentFederal || basic && independent ? controller.beginIndependentTaxProjection()
                     : basic ? controller.beginBasicProjection() : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress == feedback && controller.isArkansasProjectionRunning()) {
@@ -1475,16 +1571,7 @@ public class MainWindow {
                 if (independentFederal) {
                     SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
                 }
-                var owners = rothDestinationService.ownersRequiringRolloverDestination(plan);
-                if (!RothDestinationCreationDialog.confirm(stage, owners, true)) {
-                    statusLabel.setText("A designated Roth employer plan rollover needs a survivor Roth IRA. Recalculate to create one.");
-                    return;
-                }
-                if (rothDestinationService.applyRolloverDestinations(plan)) {
-                    controller.markModified();
-                    accountsView.load(plan);
-                    updateWindowTitle();
-                }
+                if (!prepareRothRollovers(plan)) return;
                 if (independentFederal && controller.isCurrentPlanReadyForProjection()) {
                     runControlledTaxProjection(false);
                     return;

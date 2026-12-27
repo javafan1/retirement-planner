@@ -29,7 +29,8 @@ class PlanSaveDiagnosticsTest {
         assertTrue(result.contains("operation=SAVE_AS"));
         assertTrue(result.contains("java.util.concurrent.CompletionException"));
         assertTrue(result.contains("java.io.IOException"));
-        assertTrue(result.contains("MainWindow#onSave"));
+        assertTrue(result.contains("MainWindow#onSave:700"));
+        assertTrue(result.contains("reason=UNCLASSIFIED"));
         assertFalse(result.contains("java.nio.file.Files"));
         assertFalse(result.contains(sensitive));
         assertFalse(result.contains("account"));
@@ -40,6 +41,26 @@ class PlanSaveDiagnosticsTest {
         assertTrue(stored.contains("java.io.IOException"));
         assertFalse(stored.contains("PrivateName"));
         assertFalse(stored.contains("987654"));
+    }
+
+    @Test
+    void rejectedProjectionCannotInjectProvenanceOrExceptionText() {
+        var context = new PlanSaveDiagnostics(PlanSaveDiagnostics.Operation.SAVE);
+        context.selectProjection(false, true);
+        context.projectionVersion(2, 16, "federal-only=FEDERAL-ONLY-STATE-LOCAL-OFF-V1/private-inputs");
+        var failure = new IllegalArgumentException("Federal-only history differs from independent replay. private-inputs");
+        var output = PlanSaveDiagnostics.format(context, failure);
+        assertTrue(output.contains("worker=FEDERAL-ONLY-STATE-LOCAL-OFF-V1"));
+        assertTrue(output.contains("componentRole=BASELINE"));
+        assertTrue(output.contains("reason=UNCLASSIFIED"));
+        assertFalse(output.contains("private-inputs"));
+        context.selectProjection(false, false);
+        context.projectionVersion(123456, 987654, "private-inputs");
+        output = PlanSaveDiagnostics.format(context, failure);
+        assertTrue(output.contains("componentRole=PINNED"));
+        assertFalse(output.contains("worker="));
+        assertFalse(output.contains("123456"));
+        assertFalse(output.contains("987654"));
     }
 
     @Test

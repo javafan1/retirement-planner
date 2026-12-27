@@ -23,6 +23,7 @@ import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /** Bounded estimator pricing. The caller owns account eligibility and household settlement. */
 public final class BasicEstimatedTaxFundingCover {
@@ -106,17 +107,32 @@ public final class BasicEstimatedTaxFundingCover {
 
     private static Result solve(Request request, BoundedNiitAuthority brokerage,
             Optional<HouseholdSocialSecurityResult> selected) {
+        return solve(request, brokerage, selected, WithdrawalStrategyFactory.create(request.strategy()), null);
+    }
+
+    /** Carry the annual survivor restrictions and attribution through every trial, including the cent proof. */
+    public static Result solveIndependent(Request request, BoundedNiitAuthority brokerage,
+            HouseholdSocialSecurityResult selected, WithdrawalStrategy strategy,
+            UnaryOperator<IncomeSourceAttribution> attribute) {
+        return solve(request, brokerage, Optional.of(selected), strategy, attribute);
+    }
+
+    private static Result solve(Request request, BoundedNiitAuthority brokerage,
+            Optional<HouseholdSocialSecurityResult> selected, WithdrawalStrategy strategy,
+            UnaryOperator<IncomeSourceAttribution> attribute) {
         validate(request, Objects.requireNonNull(brokerage), selected);
-        var strategy = WithdrawalStrategyFactory.create(request.strategy());
-        var capacity = request.eligiblePortfolio().getTotalBalance();
+        var portfolio = request.eligiblePortfolio();
+        var capacity = attribute == null ? portfolio.getTotalBalance()
+                : strategy.orderAccounts(portfolio).stream().map(position -> position.getBalance())
+                        .reduce(portfolio.getRetainedNonQualifiedAssets(), BigDecimal::add);
         var debit = BigDecimal.ZERO.setScale(2);
         for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-            var candidate = price(request, strategy, debit);
+            var candidate = price(request, strategy, attribute, debit);
             if (candidate.covers()) {
                 // Independently allocate and reprice the final and adjacent debits.
-                var last = price(request, strategy, debit);
+                var last = price(request, strategy, attribute, debit);
                 var lower = debit.signum() == 0 ? Optional.<Candidate>empty()
-                        : Optional.of(price(request, strategy, debit.subtract(CENT)));
+                        : Optional.of(price(request, strategy, attribute, debit.subtract(CENT)));
                 if (!last.covers() || lower.filter(Candidate::covers).isPresent()) {
                     throw new Refusal(Reason.ALLOCATION_MISMATCH,
                             "Final Basic funding coverage or minimum debit could not be verified.");
@@ -136,10 +152,15 @@ public final class BasicEstimatedTaxFundingCover {
         throw new Refusal(Reason.SEARCH_LIMIT, "A covering Basic tax-funding debit could not be proven within 100 trials.");
     }
 
-    private static Candidate price(Request request, WithdrawalStrategy strategy, BigDecimal debit) {
+    private static Candidate price(Request request, WithdrawalStrategy strategy,
+            UnaryOperator<IncomeSourceAttribution> attribute, BigDecimal debit) {
         var portfolio = request.eligiblePortfolio();
         var allocation = new ProjectedWithdrawalAllocator().allocateTaxFundingWithdrawal(portfolio, debit, strategy);
         var breakdown = allocation.getWithdrawalBreakdown();
+        if (attribute != null) {
+            breakdown = breakdown.withIncomeSources(breakdown.getIncomeSources().stream().map(attribute).toList());
+            allocation = new ProjectedWithdrawalAllocation(allocation.getPortfolio(), breakdown);
+        }
         if (breakdown.getTotalWithdrawal().compareTo(debit) != 0
                 || portfolio.getTotalBalance().subtract(allocation.getPortfolio().getTotalBalance()).compareTo(debit) != 0) {
             throw new Refusal(Reason.ALLOCATION_MISMATCH, "Basic tax funding differs from the executed account debits.");

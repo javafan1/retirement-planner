@@ -204,6 +204,11 @@ public final class AnalysisResultStore {
     }
     public synchronized CompletableFuture<List<String>> cloneSnapshots(UUID source, UUID target, Path targetFile,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan isolatedNewPlan) {
+        return cloneSnapshots(source, target, targetFile, isolatedNewPlan, Set.of());
+    }
+    public synchronized CompletableFuture<List<String>> cloneSnapshots(UUID source, UUID target, Path targetFile,
+            com.daviddunn.retirementplanner.domain.model.RetirementPlan isolatedNewPlan, Set<UUID> excludedRuns) {
+        var excluded = Set.copyOf(excludedRuns);
         if (!accepting) throw new IllegalStateException("Storage is draining.");
         var result = new CompletableFuture<List<String>>();
         try { executor.execute(() -> {
@@ -212,7 +217,7 @@ public final class AnalysisResultStore {
                 for (AnalysisKind kind : AnalysisKind.values()) {
                     try {
                         var original = repository.load(source, kind);
-                        if (original.isPresent()) {
+                        if (original.isPresent() && !excluded.contains(original.orElseThrow().runId())) {
                             repository.claimPlan(target, targetFile);
                             var clone = original.orElseThrow().clonedTo(target);
                             boolean copied = repository.saveIfAbsent(clone);
