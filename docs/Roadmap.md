@@ -1,8 +1,18 @@
 # Aledrix restoration and development roadmap
 
+## Certified · EST-RESTORE-9 and R1
+
+**28 December 2026 · EST-RESTORE-9 and R1 certified together.** The owner confirmed all eight [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-9-NATIVE-WINDOWS-ACCEPTANCE.md) passed. Certification reuses the passing focused tests and all three protected fingerprints across 3,095 attempts. Tag `aledrix-tax-config-b2-est-restore-9-certified`.
+
+**Next · PENSION-NIIT-RESTORE.** The [PENSION-NIIT-RESTORE-A audit](PENSION-NIIT-RESTORE-A.md) is complete. The owner authorized the temporary independent T02/T04 direction for ordinary pensions and survivor payments. Include taxable payments in MAGI and exclude them from net investment income. Preserve legacy and detailed state behavior. Implementation awaits owner direction. EST-RESTORE-10 consolidated certification remains pending.
+
+**28 December 2026 · [EST-RESTORE-9-R1](TAX-CONFIG-B2-EST-RESTORE-9-BOUNDED-NIIT.md#independent-niit-selector-r1) · Certified with EST-RESTORE-9.** Planning Mode & State Taxes can change Federal NIIT on explicit T01–T04 plans. Apply Configuration preserves the state method and requires a separate recalculation. Detailed state editing and the full B3 redesign remain deferred. [Windows checks](TAX-CONFIG-B2-EST-RESTORE-9-NATIVE-WINDOWS-ACCEPTANCE.md) cover both phases. EST-RESTORE-10 has not started.
+
+**27 December 2026 · [EST-RESTORE-9](TAX-CONFIG-B2-EST-RESTORE-9-BOUNDED-NIIT.md) implemented. Certified with R1 on 28 December 2026.** Independent ESTIMATOR with NIIT ON calculates 59 of 103 primary scenarios. The 45 certified strict cases retain their scope. Fourteen bounded cases use the existing federal source checks and combined estimator settlement. The other 44 still refuse. No change to the tax base, federal V10, estimator V4 or annual schema 21. Consolidated regression remains deferred to EST-RESTORE-10.
+
 ## Certified checkpoint · EST-RESTORE-8
 
-**27 December 2026 · [EST-RESTORE-8](TAX-CONFIG-B2-EST-RESTORE-8-STRICT-NIIT.md) certified for strict T04. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-8-NATIVE-WINDOWS-ACCEPTANCE.md) passed.** Certification reuses 757 passing focused cases and 3,095 permanent comparison attempts with 45 new primary T04 admissions and successful reconstruction of protected historical fingerprints. Tag `aledrix-tax-config-b2-est-restore-8-certified`. Explicit ESTIMATOR with NIIT ON uses the intersection of T03 and strict T02. Combined funding, conversions and Medicare retries use frozen NIIT pricing. V4/schema 21 retains the calculation even for zero NIIT. Generic pensions and unclassified sources still refuse. Bounded T04 remains deferred to EST-RESTORE-9. Consolidated regression is planned for EST-RESTORE-10.
+**27 December 2026 · [EST-RESTORE-8](TAX-CONFIG-B2-EST-RESTORE-8-STRICT-NIIT.md) certified for strict T04. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-8-NATIVE-WINDOWS-ACCEPTANCE.md) passed.** Certification reuses 757 passing focused cases and 3,095 permanent comparison attempts with 45 new primary T04 admissions and successful reconstruction of protected historical fingerprints. Tag `aledrix-tax-config-b2-est-restore-8-certified`. Explicit ESTIMATOR with NIIT ON uses the intersection of T03 and strict T02. Combined funding, conversions and Medicare retries use frozen NIIT pricing. V4/schema 21 retains the calculation even for zero NIIT. Generic pensions and unclassified sources still refuse. This certification covers strict T04 only.
 
 ## Certified checkpoint · EST-RESTORE-7
 
@@ -107,16 +117,27 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 2 | TAX-CONFIG-B | Implement the approved independently configurable tax policy and integrate fresh desktop projection execution. |
 | 3 | FED-COMPAT | Complete ordinary federal retirement compatibility. |
 | 4 | NIIT-RESTORE | Complete functional integration of bounded NIIT. |
-| 5 | EST-RESTORE | T03 certified through EST-RESTORE-7. EST-RESTORE-8 certifies strict T04. Bounded T04 and estimator certification remain open. |
+| 5 | EST-RESTORE | T03 certified through EST-RESTORE-7. EST-RESTORE-8 certifies strict T04. EST-RESTORE-9 and R1 certify bounded T04 and the independent NIIT selector. Consolidated estimator certification remains open. |
 | 6 | STATE-RESTORE | Restore applicable existing detailed state calculators. |
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |
 | 9 | MC-RESTORE | Restore the Monte Carlo analyzer and complete integrated analyzer certification before financial enhancements. |
-| 10 | PRE-BASIS | Consolidate certification of existing functionality across all six tax configurations, both state methods and both analyzers. |
-| 11 | BASIS | Track aggregate Brokerage cost basis, including applicable spousal basis adjustments. Tax proportional realized gains and losses on withdrawals and integrate them into NIIT. |
-| 12 | INVEST-INCOME | Classify annual investment income and growth, including interest, qualified and nonqualified dividends, realized long-term gains and unrealized appreciation. Model taxation, reinvestment and basis adjustments. Complete NIIT coverage for supported investment income categories. |
-| 13 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
-| 14 | STATE-EXPANSION | Add further detailed state calculators. |
+| 10 | MC-PERF-BASELINE | Benchmark restored Monte Carlo workloads and profile the production execution path before cleanup. Freeze inputs and financial outputs. |
+| 11 | LEGACY-CLEANUP-A | Audit historical dependencies, active consumers, replay contracts, test coverage and measured costs. Identify candidates and risks without retiring anything. |
+| 12 | LEGACY-CLEANUP-B | Retire only items specifically approved by the owner after the audit. Preserve active workers and current-version functionality. |
+| 13 | LEGACY-CLEANUP-C | Consolidate financial and lifecycle certification after cleanup. Repeat the baseline to isolate cleanup effects. |
+| 14 | MC-PERF-OPTIMIZATION | Optimize measured bottlenecks and compare each change to the baseline and post-cleanup results. |
+| 15 | PRE-BASIS | Certify financial correctness and performance across all six tax configurations, both state methods and both analyzers before BASIS. |
+| 16 | BASIS | Track aggregate Brokerage cost basis, including applicable spousal basis adjustments. Tax proportional realized gains and losses on withdrawals and integrate them into NIIT. |
+| 17 | INVEST-INCOME | Classify annual investment income and growth, including interest, qualified and nonqualified dividends, realized long-term gains and unrealized appreciation. Model taxation, reinvestment and basis adjustments. Complete NIIT coverage for supported investment income categories. |
+| 18 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
+| 19 | STATE-EXPANSION | Add further detailed state calculators. |
+
+**Deferred after analyzer restoration · PENSION-QUALIFICATION.** After ANALYZER-CORE, SS-RESTORE and MC-RESTORE, separately scope explicit pension qualification and classification for ordinary and survivor payments. Address unknown origin, employer arrangements and separate contract evidence, preserve historical assumptions and review future detailed state use. Planning only, subject to owner approval.
+
+**Performance and financial preservation after MC-RESTORE.** This sequence is approved for planning only. Historical retirement requires specific owner approval following LEGACY-CLEANUP-A. Record the build, hardware, JDK, JVM settings, concurrency, warm-up and repeated timings on representative single and married plans. Hold seeds, trial counts, horizons, rules and financial inputs fixed. Report elapsed time, throughput, variability, memory, allocations and garbage collection. Profile CPU and allocation hot spots separately from timed runs. Compare the same workloads before cleanup, after cleanup and after optimization.
+
+Preserve per-trial outcomes, aggregate statistics, reproducibility, admission and refusal behavior, saved results and retained replay contracts. Check the protected financial comparison and applicable regression suites. Investigate any discrepancy before proceeding. Performance improvements cannot rely on fewer trials, shorter horizons, approximate calculations, skipped financial work or weakened assertions.
 
 Use one investment income classification across federal tax, state tax, MAGI and NIIT. Complete both analyzer restorations before PRE-BASIS and BASIS. These milestones authorize planning only.
 

@@ -1535,6 +1535,22 @@ class ProjectionPdfExportTest {
         verifyEstimatorHistory(pdfTestController(folder, !example.equals("Positive")), plan, example, folder, "est-restore-8");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Positive", "Owner", "Beneficiary", "Successor"})
+    void boundedEstimatorHistoryAndResultsPdf(String example, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = switch (example) {
+            case "Positive" -> com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
+                    .planForResults(folder, "I04-MI-positive");
+            case "Successor" -> EstimatorSuccessionTest.fill(false, AccountType.SEP_IRA,
+                    RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET);
+            default -> EstimatorSuccessionTest.estimate(
+                    MixedFederalRestorationTest.mixed(example.equals("Owner"), example.equals("Beneficiary")));
+        };
+        StrictEstimatorTest.strict(plan);
+        verifyEstimatorHistory(pdfTestController(folder, !example.equals("Positive")), plan, example, folder, "est-restore-9");
+    }
+
     private static void verifyEstimatorHistory(ApplicationController controller,
             com.daviddunn.retirementplanner.domain.model.RetirementPlan plan, String example, Path folder,
             String phase) throws Exception {
@@ -1545,8 +1561,10 @@ class ProjectionPdfExportTest {
         var original = controller.getAcceptedProjectionSnapshot();
         assertTrue(original.independentEstimator());
         boolean strict = phase.equals("est-restore-8");
-        boolean succession = phase.equals("est-restore-7") || strict && !example.equals("Positive");
-        if (strict) {
+        boolean bounded = phase.equals("est-restore-9");
+        boolean modeled = strict || bounded;
+        boolean succession = phase.equals("est-restore-7") || modeled && !example.equals("Positive");
+        if (modeled) {
             assertTamperedIndependentInputsRefused(original);
             assertThrows(IllegalArgumentException.class, original.annual()::restoreProjection);
             assertEquals(succession, original.federalSuccessionApplied());
@@ -1606,8 +1624,13 @@ class ProjectionPdfExportTest {
                 var pdf = runResultsPdf(summary, folder, true);
                 assertEquals(pdf, runResultsPdf(summary, folder, false));
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
-                if (strict) {
+                if (modeled) {
                     assertTrue(header.contains("NIIT: CALCULATED"), header);
+                    assertEquals(bounded, header.contains("limited scope"), header);
+                    assertEquals(bounded, pdf.contains("Limited-scope NIIT"), pdf);
+                    if (bounded && !example.equals("Successor")) {
+                        assertTrue(pdf.contains("Brokerage income and gains"), pdf);
+                    }
                     assertTrue(pdf.contains("NIIT: CALCULATED") && !pdf.contains("NIIT: Not Modeled"), pdf);
                     var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
                     ledger.refreshProjections();
@@ -1623,7 +1646,7 @@ class ProjectionPdfExportTest {
                         return;
                     }
                     assertTrue(pdf.contains("Federal NIIT $0.00"), pdf);
-                    if (example.equals("Beneficiary")) {
+                    if (strict && example.equals("Beneficiary")) {
                         assertTrue(header.contains("SPOUSE AS BENEFICIARY") && pdf.contains("SPOUSE AS BENEFICIARY"), pdf);
                         assertNotNull(projection.getYears().getLast().beneficiaryIraRmd());
                         return;
@@ -1632,7 +1655,7 @@ class ProjectionPdfExportTest {
                 if (succession) {
                     String election = example.equals("Beneficiary") ? "SPOUSE AS BENEFICIARY" : "SPOUSE AS OWNER";
                     assertTrue(header.contains(election), header);
-                    assertTrue(pdf.contains(election) && pdf.contains(strict ? "NIIT: CALCULATED" : "NIIT: Not Modeled"), pdf);
+                    assertTrue(pdf.contains(election) && pdf.contains(modeled ? "NIIT: CALCULATED" : "NIIT: Not Modeled"), pdf);
                     var banner = (javafx.scene.control.Label) summary.lookup("#summary-spousal-inheritance-planning");
                     assertTrue(banner.getText().contains(election), banner::getText);
                     var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);

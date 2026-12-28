@@ -1,8 +1,10 @@
 package com.daviddunn.retirementplanner.ui.controller;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.model.MortalityCategory;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.ui.MainWindow;
 import com.daviddunn.retirementplanner.ui.views.AssumptionsView;
 import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
@@ -39,7 +41,10 @@ class EstimatorDesktopTest {
             "I03null,true,MI-coupleBothPensionBrokerRothEmployerReserve,3060.00",
             "I04null,true,MI-positiveClean,17821.38", "I04null,false,MI-positiveClean,17821.38",
             "I04bas,true,MI-positiveClean,17821.38", "I04bas,false,MI-positiveClean,17821.38",
-            "I04adv,true,MI-positiveClean,17821.38", "I04adv,false,MI-positiveClean,17821.38"})
+            "I04adv,true,MI-positiveClean,17821.38", "I04adv,false,MI-positiveClean,17821.38",
+            "I04null,true,MI-positive,12750.00", "I04null,false,MI-positive,12750.00",
+            "I04bas,true,MI-positive,12750.00", "I04bas,false,MI-positive,12750.00",
+            "I04adv,true,MI-positive,12750.00", "I04adv,false,MI-positive,12750.00"})
     void reviewAndRecalculateFromResults(String route, boolean preference, String profile, String stateTax) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var plan = fixtures.create(route + "-" + profile).plan();
@@ -103,8 +108,15 @@ class EstimatorDesktopTest {
                 if (route.startsWith("I04")) {
                     assertTrue(range.getText().contains("NIIT: CALCULATED"), range::getText);
                     var year = controller.peekCurrentProjection().getFirstYear();
-                    assertEquals(new BigDecimal("218.88"), year.getIncomeSources().stream()
-                            .flatMap(source -> source.niit().stream()).findFirst().orElseThrow().tax());
+                    var evidence = year.getIncomeSources().stream()
+                            .flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+                    assertEquals(new BigDecimal("218.88"), evidence.tax());
+                    assertEquals(profile.equals("MI-positive"), evidence.boundedExclusions() != null);
+                    assertEquals(profile.equals("MI-positive"), range.getText().contains("limited scope"));
+                    assertTrue(range.getText().contains("State income tax: ESTIMATOR"), range::getText);
+                    if (evidence.boundedExclusions() != null) {
+                        assertEquals(evidence.boundedExclusions().disclosure(), range.getTooltip().getText());
+                    }
                 }
                 controller.saveCurrentAsBaseline("Reviewed " + saved.planningRate() + "%");
                 AssumptionsView assumptions = field(window.get(), "assumptionsView");
@@ -243,8 +255,171 @@ class EstimatorDesktopTest {
         }
     }
 
+    @org.junit.jupiter.api.Test
+    void retainedGrowthCannotTriggerABoundedRetry() throws Exception {
+        var id = "I04-MI-singleSurplusGrowBroker";
+        var scenario = new CompatibilityFixtures(directory).create(id);
+        var sample = Files.createDirectories(Path.of("target", "est-restore-9")).resolve("Retained.json");
+        new JsonRetirementPlanRepository().save(scenario.plan(), sample);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            assertEquals("CALCULATED", session.observe(id, scenario).get("outcome"));
+            var controller = session.controller;
+            var original = controller.getAcceptedProjectionSnapshot();
+            var plan = controller.getCurrentPlan();
+            var brokerage = plan.getAccountPortfolio().getAccounts().getLast();
+            var opening = brokerage.getCurrentBalance();
+            brokerage.setCurrentBalance(BigDecimal.ZERO);
+            controller.markModified();
+            var run = controller.beginIndependentTaxProjection();
+            run.completion().handle((value, failure) -> null).toCompletableFuture().get(30, TimeUnit.SECONDS);
+            var failure = assertThrows(java.util.concurrent.CompletionException.class,
+                    () -> controller.finishControlledArkansasProjection(run));
+            var refusal = assertInstanceOf(com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException.class,
+                    failure.getCause());
+            assertTrue(refusal.getMessage().contains("retained-asset growth"));
+            assertEquals(original.id(), controller.getAcceptedProjectionSnapshot().id());
+            assertFalse(controller.currentProjectionDeterministicallyApplicable());
+            brokerage.setCurrentBalance(opening);
+            controller.markModified();
+            var recovery = controller.beginIndependentTaxProjection();
+            recovery.completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+            assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED,
+                    controller.finishControlledArkansasProjection(recovery));
+            assertEquals(original.annual(), controller.getAcceptedProjectionSnapshot().annual());
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"I01bas-MI-positiveClean,true,strict", "I03adv-MI-positive,false,bounded",
+            "I03null-MI-single,true,zero", "I03bas-MI-coupleBothPension,false,refusal"})
+    void independentNiitSelection(String id, boolean preference, String outcome) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(id).plan();
+        // File Save validates household fields that the calculation-only fixtures can omit.
+        var household = plan.getHousehold();
+        household.getPrimaryPerson().setMortalityCategory(MortalityCategory.MALE);
+        if (household.hasSpouse()) household.getSpouse().setMortalityCategory(MortalityCategory.FEMALE);
+        var policy = plan.getIndependentTaxPolicy();
+        var file = directory.resolve("off.json");
+        var repository = new JsonRetirementPlanRepository();
+        repository.save(plan, file);
+        try (var session = new TaxCompatibilityTest.Session(directory, preference)) {
+            var controller = session.controller;
+            controller.open(file);
+            controller.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
+            var active = controller.getCurrentPlan();
+            var window = new MainWindow[1];
+            fx(() -> {
+                window[0] = new MainWindow(controller);
+                window[0].createScene().getRoot().applyCss();
+                ResultsSummaryView results = field(window[0], "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+            });
+            awaitPublication(controller);
+            var off = controller.getAcceptedProjectionSnapshot();
+            fx(() -> {
+                controller.saveCurrentAsBaseline("NIIT off");
+                var baseline = active.getBaseline().getProjectionSnapshotId();
+                long revision = controller.getSourcePlanRevision();
+                AssumptionsView view = field(window[0], "assumptionsView");
+                var editor = view.planningModeView();
+                ComboBox<NiitCalculationMode> selector = field(editor, "niitChoice");
+                var apply = (Button) editor.lookup("#apply-configuration");
+                var cancel = (Button) editor.lookup("#cancel-configuration");
+                assertEquals(NiitCalculationMode.OFF, selector.getValue());
+                Label disclosure = field(editor, "disclosure");
+                assertEquals("Net Investment Income Tax is not modeled.", disclosure.getText());
+                ResultsSummaryView initial = field(window[0], "resultsSummaryView");
+                Label initialRange = field(initial, "projectionRangeLabel");
+                assertTrue(initialRange.getText().contains("NIIT: Not Modeled"), initialRange::getText);
+                if (policy.estimatorRequested()) {
+                    var estimator = (TitledPane) editor.lookup("#basic-state-estimator");
+                    assertEquals("State Tax Estimator", estimator.getText());
+                    estimator.setExpanded(true);
+                    Label guidance = field(estimator, "referenceGuidance");
+                    assertTrue(guidance.getText().contains("estimated state taxable income"), guidance::getText);
+                    assertFalse(guidance.getText().contains("Basic"));
+                }
+                selector.setValue(NiitCalculationMode.ON);
+                assertEquals("Net Investment Income Tax is calculated within supported modeling boundaries.",
+                        disclosure.getText());
+                cancel.fire();
+                assertEquals(NiitCalculationMode.OFF, selector.getValue());
+                selector.setValue(NiitCalculationMode.ON);
+                selector.setValue(NiitCalculationMode.OFF);
+                assertTrue(apply.isDisabled());
+                selector.setValue(NiitCalculationMode.ON);
+                var save = MainWindow.class.getDeclaredMethod("onSave");
+                save.setAccessible(true);
+                Label saveStatus = field(window[0], "statusLabel");
+                Label validation = field(view, "statusLabel");
+                assertEquals(true, save.invoke(window[0]), () -> saveStatus.getText() + " " + validation.getText());
+                assertEquals(policy, repository.load(file).getIndependentTaxPolicy());
+                assertEquals(revision, controller.getSourcePlanRevision());
+                assertTrue(controller.currentProjectionDeterministicallyApplicable());
+                selector.setValue(NiitCalculationMode.ON);
+                apply.fire();
+                assertEquals(NiitCalculationMode.ON, active.getIndependentTaxPolicy().options().niitMode());
+                assertEquals(policy.options().stateMode(), active.getIndependentTaxPolicy().options().stateMode());
+                assertEquals(plan.getFinancialCalculationMode(), active.getFinancialCalculationMode());
+                assertEquals(plan.getBasicStateTaxEstimatorAssumptions(), active.getBasicStateTaxEstimatorAssumptions());
+                assertEquals(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction(),
+                        active.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+                assertEquals(preference, controller.stateLocalIncomeTaxesEnabled());
+                assertEquals(baseline, active.getBaseline().getProjectionSnapshotId());
+                assertEquals(off.id(), controller.getAcceptedProjectionSnapshot().id());
+                assertFalse(controller.currentProjectionDeterministicallyApplicable());
+                assertFalse(controller.isArkansasProjectionRunning());
+                ResultsSummaryView results = field(window[0], "resultsSummaryView");
+                ((Button) results.lookup("#recalculate-projection")).fire();
+                if (outcome.equals("refusal")) {
+                    Label status = field(window[0], "statusLabel");
+                    assertTrue(status.getText().contains("Generic pension"), status::getText);
+                    assertEquals(off.id(), controller.getAcceptedProjectionSnapshot().id());
+                    assertEquals(NiitCalculationMode.ON, active.getIndependentTaxPolicy().options().niitMode());
+                    assertFalse(controller.isArkansasProjectionRunning());
+                }
+            });
+            if (outcome.equals("refusal")) return;
+            awaitPublication(controller);
+            var on = controller.getAcceptedProjectionSnapshot();
+            fx(() -> {
+                ResultsSummaryView results = field(window[0], "resultsSummaryView");
+                Label range = field(results, "projectionRangeLabel");
+                assertTrue(range.getText().contains("NIIT: CALCULATED"), range::getText);
+                assertEquals(outcome.equals("bounded"), range.getText().contains("limited scope"));
+                var receipt = controller.peekCurrentProjection().getFirstYear().getIncomeSources().stream()
+                        .flatMap(source -> source.niit().stream()).findFirst().orElseThrow();
+                assertEquals(0, receipt.tax().compareTo(outcome.equals("zero") ? BigDecimal.ZERO : new BigDecimal("218.88")));
+            });
+            var copy = directory.resolve("on.json");
+            controller.saveAs(copy);
+            reopenAndSwap(controller, copy, off, on, window[0]);
+            fx(() -> {
+                AssumptionsView view = field(window[0], "assumptionsView");
+                view.load(controller.getCurrentPlan());
+                var editor = view.planningModeView();
+                ComboBox<NiitCalculationMode> selector = field(editor, "niitChoice");
+                assertEquals(NiitCalculationMode.ON, selector.getValue());
+                selector.setValue(NiitCalculationMode.OFF);
+                ((Button) editor.lookup("#apply-configuration")).fire();
+                assertEquals(policy, controller.getCurrentPlan().getIndependentTaxPolicy());
+                assertFalse(controller.isArkansasProjectionRunning());
+                assertEquals(on.id(), controller.getAcceptedProjectionSnapshot().id());
+                assertFalse(controller.currentProjectionDeterministicallyApplicable());
+            });
+            controller.save();
+            assertEquals(policy, repository.load(copy).getIndependentTaxPolicy());
+        }
+    }
+
     private static void reopenAndSwap(ApplicationController controller, Path file,
                                       CompleteProjectionSnapshot original, CompleteProjectionSnapshot edited) throws Exception {
+        reopenAndSwap(controller, file, original, edited, null);
+    }
+
+    private static void reopenAndSwap(ApplicationController controller, Path file,
+                                      CompleteProjectionSnapshot original, CompleteProjectionSnapshot edited,
+                                      MainWindow window) throws Exception {
         controller.newPlan();
         controller.open(file);
         controller.getProjectionRestoration().toCompletableFuture().get(30, TimeUnit.SECONDS);
@@ -256,6 +431,18 @@ class EstimatorDesktopTest {
             var current = controller.getAcceptedProjectionSnapshot();
             assertEquals(expected.id(), current.id());
             assertEquals(expected.annual(), current.annual());
+            if (window != null) {
+                fx(() -> {
+                    ResultsSummaryView results = field(window, "resultsSummaryView");
+                    results.load(controller.getCurrentPlan(), controller.peekCurrentProjection(),
+                            controller.getCurrentNonInvestableAssetProjections());
+                    Label range = field(results, "projectionRangeLabel");
+                    assertTrue(range.getText().contains(expected == original
+                            ? "NIIT: Not Modeled" : "NIIT: CALCULATED"), range::getText);
+                    assertEquals(expected.independentTaxDisclosure().contains("limited scope"),
+                            range.getText().contains("limited scope"));
+                });
+            }
             assertEquals(expected.restoreExecutionPlan().getBasicStateTaxEstimatorAssumptions(),
                     controller.getCurrentPlan().getBasicStateTaxEstimatorAssumptions());
             assertEquals(expected.restoreInputs().getIndependentTaxPolicy(), controller.getCurrentPlan().getIndependentTaxPolicy());

@@ -158,19 +158,20 @@ public record FederalRetirementCapability(
         return new Setup(decision, survivorIra);
     }
 
-    static void requireStrictEstimatorSources(RetirementPlan plan, GovernmentRules rules,
-            FederalRetirementDecision retirement) {
-        NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
-        var scope = IndependentTaxProjection.niitScope(plan);
-        if (scope.orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED) {
-            throw new NiitUnsupportedInputException("This portfolio requires bounded NIIT, unavailable with the estimator.");
+    static void requireEstimatorSources(RetirementPlan plan, GovernmentRules rules,
+            FederalRetirementDecision retirement, IndependentTaxProjection.FederalScope scope) {
+        boolean bounded = scope == IndependentTaxProjection.FederalScope.BOUNDED;
+        if (bounded) {
+            NonqualifiedAnnuityAdmission.requireBoundedFederalSupported(plan);
+        } else {
+            NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
         }
         if (retirement.status() == NO_FEDERAL_SUCCESSION_REQUIRED) {
             ProjectionEngine.requireOrdinaryFederalSchedule(plan);
         }
-        var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(new TaxFundingCalculator(), rules);
-        requireSources(plan, strictIndependentProfile(plan, engine, () -> retirement), retirement,
-                scope.orElse(null) == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
+        var profile = bounded ? Profile.BOUNDED_NIIT : strictIndependentProfile(plan,
+                ProjectionEngine.forFrozenIndependentTaxPolicy(new TaxFundingCalculator(), rules), () -> retirement);
+        requireSources(plan, profile, retirement, scope == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
     }
 
     private static void requireSources(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement) {

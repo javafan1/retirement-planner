@@ -7,6 +7,8 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
 import com.daviddunn.retirementplanner.domain.tax.LegacyTaxPolicyCompatibility;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
+import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.geometry.Insets;
 import javafx.scene.Node;
 import javafx.scene.control.*;
@@ -18,6 +20,12 @@ import java.util.function.Consumer;
 public final class PlanningModeView extends VBox {
     private static final String OFF = "State Taxes OFF";
     private static final String BASIC = "Basic State Estimator";
+    private static final String ESTIMATOR = "State Tax Estimator";
+
+    private final ComboBox<NiitCalculationMode> niitChoice = new ComboBox<>();
+    private final SimpleBooleanProperty niitChanged = new SimpleBooleanProperty();
+    private final Label disclosure = text("");
+    private final VBox niitEditor;
     private static final String DETAILED = "Detailed State Calculations";
     private static final String ON = "State Taxes ON";
 
@@ -28,7 +36,7 @@ public final class PlanningModeView extends VBox {
             "Advanced financial calculations, including supported Net Investment Income Tax (NIIT) treatment.");
     private final Button establish = new Button("Use Selected Mode Explicitly");
     private final ComboBox<String> treatment = new ComboBox<>();
-    private final CheckBox independentEstimator = new CheckBox("Use independent State Estimator (NIIT OFF)");
+    private final CheckBox independentEstimator = new CheckBox("Use independent State Tax Estimator (NIIT OFF)");
     private final VBox estimatorChoice;
     private final Label explanation = text("");
     private final Label retained = text("Your state of residence is retained, but state and local income taxes are not calculated.");
@@ -49,7 +57,8 @@ public final class PlanningModeView extends VBox {
     PlanningModeView(ComboBox<StateTaxJurisdiction> residence, Node residenceRow,
                      Node arkansas, Node pensionNotice, Node stateRate, Node localRate,
                      BasicStateTaxEstimatorPane estimator, Button originalApply, Button originalCancel, Label status,
-                     Runnable modeEdited, Consumer<Boolean> preferenceEdited, Runnable applyIndependentEstimator) {
+                     Runnable modeEdited, Consumer<Boolean> preferenceEdited, Runnable applyIndependentEstimator,
+                     Consumer<NiitCalculationMode> applyNiit) {
         this.residence = residence;
         this.estimator = estimator;
         setId("planning-mode-editor");
@@ -81,14 +90,20 @@ public final class PlanningModeView extends VBox {
             }
         });
         var preference = card("State Tax Configuration", preferenceLabel, treatment,
-                text("Application-wide preference for new projections of this and other legacy plans. "
+                text("Application-wide preference for new projections of legacy plans. "
                         + "Independent tax policies and saved results keep their own treatment."), explanation);
         var location = card("State of Residence", residenceRow, retained);
         details = card("Detailed State Settings", arkansas, pensionNotice, stateRate, localRate);
         details.setId("detailed-state-settings");
         heading.getStyleClass().add("assumptions-section-heading");
         summary.setId("selected-configuration");
-        var selected = new VBox(10, heading, summary,
+        niitChoice.setId("federal-niit");
+        niitChoice.getItems().setAll(NiitCalculationMode.OFF, NiitCalculationMode.ON);
+        niitChoice.valueProperty().addListener((o, old, next) -> render());
+        var niitLabel = text("Federal NIIT");
+        niitLabel.setLabelFor(niitChoice);
+        niitEditor = new VBox(6, niitLabel, niitChoice, disclosure);
+        var selected = new VBox(10, heading, summary, niitEditor,
                 text("Editor selections only. Results and history reflect the configuration used when calculated."));
         selected.getStyleClass().add("assumptions-card");
         independentEstimator.setId("independent-estimator");
@@ -141,14 +156,16 @@ public final class PlanningModeView extends VBox {
         apply.setId("apply-configuration");
         var cancel = new Button("Cancel");
         cancel.setId("cancel-configuration");
-        apply.disableProperty().bind(originalApply.disableProperty().and(independentEstimator.selectedProperty().not()));
+        apply.disableProperty().bind(originalApply.disableProperty().and(independentEstimator.selectedProperty().not()).and(niitChanged.not()));
         apply.setOnAction(event -> {
             if (independentEstimator.isSelected()) applyIndependentEstimator.run();
+            else if (niitChanged.get()) applyNiit.accept(niitChoice.getValue());
             else originalApply.fire();
         });
-        cancel.disableProperty().bind(originalCancel.disableProperty().and(independentEstimator.selectedProperty().not()));
+        cancel.disableProperty().bind(originalCancel.disableProperty().and(independentEstimator.selectedProperty().not()).and(niitChanged.not()));
         cancel.setOnAction(event -> {
             independentEstimator.setSelected(false);
+            if (niitChanged.get()) niitChoice.setValue(plan.getIndependentTaxPolicy().options().niitMode());
             originalCancel.fire();
         });
         var message = text("");
@@ -199,10 +216,15 @@ public final class PlanningModeView extends VBox {
         updating = true;
         boolean independent = plan.getIndependentTaxPolicy() != null;
         independentEstimator.setSelected(false);
+        boolean editable = independent && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.FIFTY_STATES;
+        show(niitEditor, editable);
+        show(niitChoice, editable);
+        niitChoice.setDisable(!editable);
+        niitChoice.setValue(editable ? plan.getIndependentTaxPolicy().options().niitMode() : null);
         show(independentEstimator, !independent);
         show(estimatorChoice, !independent);
         introduction.setText(independent
-                ? "Review this plan's independent tax policy and state of residence."
+                ? "Apply Configuration to accept changes to this plan. Then select Recalculate Projection in Results."
                 : "Configure the financial calculation mode and state income tax treatment for this plan.");
         show(modeCard, !independent);
         modeCard.setDisable(independent);
@@ -226,7 +248,8 @@ public final class PlanningModeView extends VBox {
         var intent = LegacyTaxPolicyCompatibility.interpret(
                 LegacyTaxPolicyCompatibility.Source.FRESH_CONFIGURATION,
                 establish.isVisible() ? null : mode(), true);
-        String active = intent instanceof LegacyTaxPolicyCompatibility.ConfiguredIntent configured
+        String active = plan.getIndependentTaxPolicy() != null ? ON
+                : intent instanceof LegacyTaxPolicyCompatibility.ConfiguredIntent configured
                 ? configured.options().stateMode() == StateIncomeTaxMode.ESTIMATOR ? BASIC : DETAILED
                 : ON;
         treatment.getSelectionModel().clearSelection();
@@ -261,10 +284,15 @@ public final class PlanningModeView extends VBox {
         String niit;
         String prefix;
         boolean pendingEstimator = independentEstimator.isSelected();
+        var selection = niitChoice.getValue();
+        niitChanged.set(independent && niitEditor.isVisible() && selection != null && selection != policy.options().niitMode());
+        disclosure.setText(selection == NiitCalculationMode.ON
+                ? "Net Investment Income Tax is calculated within supported modeling boundaries."
+                : "Net Investment Income Tax is not modeled.");
         modeCard.setDisable(independent || pendingEstimator);
         if (pendingEstimator) {
             heading.setText("Proposed Independent Tax Policy");
-            route = BASIC;
+            route = ESTIMATOR;
             niit = "OFF";
             prefix = "Apply Configuration to use the independent estimator for this plan.";
             explanation.setText("The legacy preference will stay unchanged.");
@@ -272,11 +300,11 @@ public final class PlanningModeView extends VBox {
             heading.setText("Independent Tax Policy");
             route = switch (policy.options().stateMode()) {
                 case OFF -> OFF;
-                case ESTIMATOR -> BASIC;
+                case ESTIMATOR -> ESTIMATOR;
                 case FIFTY_STATES -> DETAILED;
             };
             niit = policy.options().niitMode().name();
-            prefix = "Saved policy v" + policy.version() + " governs this plan independently of the application preference.";
+            prefix = "Saved plan policy" + (niitChanged.get() ? " (NIIT change pending)" : "");
             explanation.setText("Changing this preference does not change this plan’s independent tax policy.");
         } else {
             heading.setText("Selected Calculation Configuration");
@@ -291,17 +319,17 @@ public final class PlanningModeView extends VBox {
                 case OFF -> "State and local income tax calculations are bypassed. Available in both Basic and Advanced modes.";
                 case ON -> "The existing legacy calculation route is preserved. An implicit Basic mode does not select the Basic State Estimator.";
                 case BASIC -> "The legacy estimator supports single-person plans only. For married households, "
-                        + "use the independent State Estimator above. This choice keeps NIIT off.";
+                        + "use the independent State Tax Estimator above. This choice keeps NIIT off.";
                 default -> "Uses the existing individual state income tax calculator for the selected state, where supported. Available in Advanced mode.\n\n"
                         + "Some account types, income sources and spousal succession scenarios remain subject to existing state-specific calculation restrictions.";
             });
         }
-        summary.setText(prefix + "\n\nState Tax Treatment    " + route
+        summary.setText(prefix + "\n\nState Tax Method    " + route
                 + "\nState of Residence    " + (state == null ? "Select a state" : state.displayName())
-                + "\nFederal NIIT Treatment    " + niit);
+                + (niitEditor.isVisible() ? "\nSaved Federal NIIT    " : "\nFederal NIIT    ") + niit);
         show(retained, OFF.equals(route));
         show(details, DETAILED.equals(route) || ON.equals(route));
-        boolean estimate = BASIC.equals(route);
+        boolean estimate = BASIC.equals(route) || ESTIMATOR.equals(route);
         estimator.setVisible(estimate);
         boolean needsBasic = !TaxPolicyResolution.independentEstimator(plan)
                 && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC;

@@ -241,6 +241,13 @@ final class ApprovedAdmissions {
         return Collections.unmodifiableMap(result);
     }
 
+    static final Set<String> BOUNDED_ESTIMATOR = Set.of(
+            "I04-FL-positive", "I04-FL-positiveBelow", "I04-MI-all18Owner", "I04-MI-all18Ben",
+            "I04-MI-singleBroker", "I04-MI-singleCashGrow", "I04-MI-singleRmdBroker",
+            "I04-MI-singleRmdConvertBroker", "I04-MI-couplePrimaryDiesBroker", "I04-MI-singleSurplusGrowBroker",
+            "I04-MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "I04-MI-coupleSpouseDiesFullNoBenefitNoPenSchedBen",
+            "I04-MI-singleBrokerGrow", "I04-MI-product-BROKERAGE-PRIMARY");
+
     private static final Transition STRICT_ESTIMATOR = new Transition("EST8", "",
             "The state tax estimator with NIIT on is not supported.", "UnsupportedOperationException",
             "independent admission", "PERSISTENCE_ONLY_CONFIGURATION", "independent", "V4", "21", Map.of());
@@ -255,7 +262,8 @@ final class ApprovedAdmissions {
                 assertEquals(4, result.get("authority"), id);
                 assertEquals(21, result.get("schema"), id);
                 assertEquals("INDEPENDENT_ESTIMATOR_NIIT_ON_V1", result.get("stamp"), id);
-                result.put("registerClassification", "APPROVED_EST8_STRICT");
+                result.put("registerClassification", BOUNDED_ESTIMATOR.contains(id)
+                        ? "APPROVED_EST9_BOUNDED" : "APPROVED_EST8_STRICT");
             } else {
                 assertEquals("EXPECTED_REFUSAL", result.get("outcome"), id);
                 assertNotEquals(STRICT_ESTIMATOR.diagnostic(), result.get("msg"), id);
@@ -399,8 +407,29 @@ final class ApprovedAdmissions {
         return Path.of("target", "est7-tax-" + stream + ".jsonl");
     }
 
+    private static Path estimatorEight(String stream) {
+        return Path.of("target", "est8-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructEstimatorEight(String stream) throws IOException {
+        var changes = new HashMap<String, Transition>();
+        for (String id : BOUNDED_ESTIMATOR) {
+            String reason = id.equals("I04-MI-singleCashGrow")
+                    ? "This portfolio requires bounded NIIT, unavailable with the estimator."
+                    : "Brokerage assets have no supported realized-gain/basis attribution in this annuity release.";
+            changes.put(id, new Transition("EST9", "",
+                    "This annuity-enabled calculation cannot establish complete NIIT treatment: " + reason
+                            + " Original inputs and previous results are preserved.",
+                    "BasicProjectionUnavailable", "independent admission", "STRICT_ESTIMATOR_REFUSAL",
+                    "independent", "V4", "21", Map.of()));
+        }
+        var previous = reverse(stream, changes, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(estimatorEight(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorSeven(String stream) throws IOException {
-        var input = Path.of("target", "tax-" + stream + ".jsonl");
+        var input = estimatorEight(stream);
         var changes = new HashMap<String, Transition>();
         for (var line : Files.readAllLines(input)) {
             String id = JSON.readTree(line).required("id").asText();
@@ -492,7 +521,11 @@ final class ApprovedAdmissions {
                 case "capability" -> {
                     row.remove("observedNiit");
                     boolean growth = id.equals("I02-MI-singleCashGrow");
-                    if (old == STRICT_ESTIMATOR) {
+                    if (old.group().equals("EST9")) {
+                        assertFalse(row.required("alias").asBoolean(), id);
+                        assertEquals("BOUNDED", row.required("niit").asText(), id);
+                        row.put("niit", "STRICT");
+                    } else if (old == STRICT_ESTIMATOR) {
                         row.put("boundary", "CONFIGURATION").put("detail", old.diagnostic())
                                 .put("niit", "UNAVAILABLE").put("requiredEvidence", "UNRESOLVED");
                     } else if (BOUNDED.containsKey(id)) {
@@ -538,7 +571,7 @@ final class ApprovedAdmissions {
                     }
                     row.put("comparison", SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
-                            : REGISTER.containsKey(id) || Set.of("C23", "C24", "C25", "C28").contains(old.group())
+                            : REGISTER.containsKey(id) || Set.of("C23", "C24", "C25", "C28", "EST9").contains(old.group())
                                     ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");

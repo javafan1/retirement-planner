@@ -42,6 +42,10 @@ public class StrictEstimatorTest {
     }
 
     private List<ProjectionYear> run(RetirementPlan plan) {
+        return run(plan, false);
+    }
+
+    private List<ProjectionYear> run(RetirementPlan plan, boolean bounded) {
         var document = CompleteProjectionSnapshot.freeze(plan);
         var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(document, rules, niit,
                 plan.getBasicStateTaxEstimatorAssumptions());
@@ -54,7 +58,8 @@ public class StrictEstimatorTest {
         assertEquals(document, CompleteProjectionSnapshot.freeze(plan));
         for (var y : snapshot.restoreProjection().getYears()) {
             var evidence = receipt(y);
-            assertNull(evidence.boundedExclusions());
+            assertEquals(bounded, evidence.boundedExclusions() != null);
+            assertEquals(bounded, snapshot.independentTaxDisclosure().contains("limited scope"));
             assertTrue(y.getIncomeSources().stream().noneMatch(s -> s.calculationMode().isPresent()));
             equal(y.getAdjustedGrossIncome(), evidence.magi());
             equal(y.getFederalIncomeTax().add(y.getStateIncomeTax()), y.getHouseholdCashSettlement().incomeTaxes());
@@ -75,11 +80,7 @@ public class StrictEstimatorTest {
         for (var owner : AccountOwnership.values()) {
             if (type.requiresIndividualOwnership() && owner == AccountOwnership.JOINT) continue;
             var plan = plan("product-" + type.name() + "-" + owner.name());
-            if (type == AccountType.BROKERAGE) {
-                assertThrows(NiitUnsupportedInputException.class, () -> run(plan));
-                continue;
-            }
-            for (var year : run(plan)) {
+            for (var year : run(plan, type == AccountType.BROKERAGE)) {
                 equal(ZERO, receipt(year).tax());
                 equal(type.isSubjectToOwnerRmd() ? year.getPortfolioWithdrawal()
                         .subtract(year.getBeginningRetainedNonQualifiedAssets()) : ZERO, year.getAdjustedGrossIncome());
@@ -88,7 +89,45 @@ public class StrictEstimatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"singleBroker", "singleCashGrow", "singleRetainGrow", "singleSurplusGrow",
+    @EnumSource(WithdrawalStrategyType.class)
+    void boundedInventoryAcrossOwnershipAndOrders(WithdrawalStrategyType order) throws Exception {
+        int products = 0;
+        for (var type : AccountType.values()) {
+            if (type == AccountType.INHERITED_TRADITIONAL_IRA || type == AccountType.INHERITED_ROTH_IRA) continue;
+            products++;
+            for (var owner : AccountOwnership.values()) {
+                if (type.requiresIndividualOwnership() && owner == AccountOwnership.JOINT) continue;
+                var plan = plan("product-" + type.name() + "-" + owner.name());
+                if (type != AccountType.BROKERAGE && type.getTaxTreatment() != TaxTreatment.CASH) {
+                    plan.getAccountPortfolio().addAccount(com.daviddunn.retirementplanner.domain.financial.AccountFactory
+                            .create(AccountType.BROKERAGE, "Companion", owner, new BigDecimal("100")));
+                }
+                var p = plan.getPlanningAssumptions();
+                plan.setPlanningAssumptions(new PlanningAssumptions(
+                        new EconomicAssumptions(new BigDecimal(".04"), ZERO, ZERO, ZERO), p.getTaxAssumptions(),
+                        new WithdrawalAssumptions(order), p.getDeathScenarioAssumptions(), 1,
+                        p.getProjectionStartDate(), p.getStateTaxAssumptions()));
+                var year = run(plan, true).getFirst();
+                var evidence = receipt(year);
+                equal(ZERO, evidence.tax());
+                equal(ZERO, evidence.taxableInterest());
+                assertEquals(type.getTaxTreatment() == TaxTreatment.CASH, evidence.boundedExclusions().cashGrowth());
+                var debits = year.getIncomeSources().stream().filter(s -> s.account().isPresent()).toList();
+                assertTrue(debits.stream().anyMatch(s -> s.account().orElseThrow().type() == type));
+                for (var source : debits) {
+                    var original = source.account().orElseThrow();
+                    assertEquals(owner, original.owner());
+                    assertEquals(original.type() == AccountType.BROKERAGE, source.modeledTaxableAmount().isEmpty());
+                }
+                equal(debits.stream().flatMap(s -> s.modeledTaxableAmount().stream()).reduce(ZERO, BigDecimal::add),
+                        evidence.magi());
+            }
+        }
+        assertEquals(18, products);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"singleRetainGrow", "singleSurplusGrow",
             "singlePension", "singlePensionClass", "coupleBothPension", "singleCondDate", "singleCondLump"})
     void noWeakerRetry(String profile) throws Exception {
         assertThrows(NiitUnsupportedInputException.class, () -> run(plan(profile)));
@@ -106,7 +145,7 @@ public class StrictEstimatorTest {
         }
     }
 
-    static RetirementPlan strict(RetirementPlan plan) {
+    public static RetirementPlan strict(RetirementPlan plan) {
         plan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
                 new TaxCalculationOptions(StateIncomeTaxMode.ESTIMATOR, NiitCalculationMode.ON)));
         return plan;
@@ -135,14 +174,20 @@ public class StrictEstimatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"217799", "217800", "217801", "220000", "250000"})
-    void fundedFillAtJointThresholdMatchesFixedExecution(String target) throws Exception {
+    @org.junit.jupiter.params.provider.CsvSource({
+            "217799,false", "217800,false", "217801,false", "220000,false", "250000,false",
+            "217799,true", "217800,true", "217801,true", "220000,true", "250000,true"})
+    void fundedFillAtJointThresholdMatchesFixedExecution(String target, boolean bounded) throws Exception {
         var plan = plan("positiveClean");
+        if (bounded) {
+            plan.getAccountPortfolio().getAccounts().stream().filter(a -> a.getType() == AccountType.BROKERAGE)
+                    .findFirst().orElseThrow().setCurrentBalance(new BigDecimal("1000"));
+        }
         var schedule = new RothConversionRequest.Scheduling(1, 2030, RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR);
         plan.setRothConversionRequest(new RothConversionRequest(true, 2030, ZERO, null,
                 RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET, RothConversionFrequency.ONE_TIME,
                 new BigDecimal(target), schedule));
-        var year = run(plan).getFirst();
+        var year = run(plan, bounded).getFirst();
         var magi = new BigDecimal(target).add(new BigDecimal("32200"));
         var room = magi.subtract(year.getAdjustedGrossIncome());
         assertTrue(room.signum() >= 0 && room.compareTo(new BigDecimal("0.01")) <= 0, room::toPlainString);
@@ -157,13 +202,13 @@ public class StrictEstimatorTest {
         assertTrue(year.getAnnualMedicarePremium().compareTo(new BigDecimal("4869.60")) > 0);
         plan.setRothConversionRequest(new RothConversionRequest(true, 2030, year.getRothConversion(), null,
                 RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null, schedule));
-        var fixed = run(plan).getFirst();
+        var fixed = run(plan, bounded).getFirst();
         assertEquals(receipt(year), receipt(fixed));
         assertEquals(year.getHouseholdCashSettlement(), fixed.getHouseholdCashSettlement());
         if (target.equals("217800")) {
             plan.setRothConversionRequest(new RothConversionRequest(true, 2030, year.getRothConversion().add(room),
                     null, RothConversionStrategy.FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null, schedule));
-            var exact = receipt(run(plan).getFirst());
+            var exact = receipt(run(plan, bounded).getFirst());
             equal(exact.threshold(), exact.magi());
             equal(ZERO, exact.tax());
         }
@@ -240,17 +285,15 @@ public class StrictEstimatorTest {
 
     @ParameterizedTest
     @EnumSource(value = AccountType.class, names = {"ROTH_IRA", "ROTH_401K", "ROTH_403B", "ROTH_GOVERNMENTAL_457B"})
-    void designatedTransfersAndDeferredOriginalRoth(AccountType product) {
+    void designatedTransfersAndBoundedOriginalRoth(AccountType product) {
         for (boolean primary : List.of(true, false)) {
             for (boolean beneficiary : List.of(true, false)) {
                 var plan = strict(EstimatorSuccessionTest.estimate(
                         FederalOnlyExecutionTest.designatedRothSuccessor(product, primary, beneficiary, 1960, true)));
-                if (!product.isRothEmployerPlan()) {
-                    assertThrows(NiitUnsupportedInputException.class, () -> run(plan));
-                    continue;
+                if (product.isRothEmployerPlan()) {
+                    assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
                 }
-                assertTrue(new RothConversionDestinationService().applyRolloverDestinations(plan));
-                var last = run(plan).getLast();
+                var last = run(plan, !product.isRothEmployerPlan()).getLast();
                 equal(new BigDecimal("850"), last.getTaxFundingWithdrawal());
                 var source = last.getIncomeSources().stream().filter(s ->
                         s.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING).findFirst().orElseThrow();
@@ -277,7 +320,11 @@ public class StrictEstimatorTest {
             var strategy = RothConversionStrategy.FILL_24_PERCENT_BRACKET;
             var mixed = strict(EstimatorSuccessionTest.fill(primary, product, strategy));
             if (product != AccountType.TRADITIONAL_IRA) {
-                assertThrows(NiitUnsupportedInputException.class, () -> run(mixed));
+                var bounded = run(mixed, true).getLast();
+                assertTrue(bounded.getFederalTaxableIncome().subtract(new BigDecimal("201775")).abs()
+                        .compareTo(new BigDecimal("0.01")) <= 0);
+                assertTrue(bounded.getIncomeSources().stream().anyMatch(s -> s.successorConversion().isPresent()));
+                equal(bounded.getRothConversion(), primary ? bounded.getSpouseRothConversion() : bounded.getPrimaryRothConversion());
             }
             var plan = product == AccountType.TRADITIONAL_IRA ? mixed : strictSuccessor(primary, product, strategy);
             assertTrue(RothConversionConfiguration.scheduling(plan, false).survivorIra());
@@ -324,6 +371,74 @@ public class StrictEstimatorTest {
         assertEquals(order == WithdrawalStrategyType.TAXABLE_FIRST ? 2 : 1, taxDebits.size());
         equal(y.getAdjustedGrossIncome(), y.getPortfolioWithdrawal().add(new BigDecimal("300000"))
                 .subtract(order == WithdrawalStrategyType.TAXABLE_FIRST ? new BigDecimal("30000") : ZERO));
+    }
+
+    @Test
+    void boundedPricingDoesNotAuthorizeUnclassifiedSourcesOrRetainedGrowthAlone() throws Exception {
+        for (String name : List.of("positivePension", "singleCondDateBroker", "singlePensionBroker")) {
+            assertThrows(NiitUnsupportedInputException.class, () -> run(plan(name), true));
+        }
+        var retained = plan("singleSurplusGrow");
+        assertNotEquals(IndependentTaxProjection.FederalScope.BOUNDED,
+                IndependentTaxProjection.niitScope(retained).orElse(null));
+        assertThrows(NiitUnsupportedInputException.class, () -> run(retained));
+        var growth = run(plan("singleSurplusGrowBroker"), true);
+        assertTrue(receipt(growth.getLast()).boundedExclusions().retainedSurplusGrowth());
+        var cash = run(plan("singleCashGrow"), true).getFirst();
+        assertTrue(cash.getInvestmentGrowth().signum() > 0);
+        equal(ZERO, receipt(cash).magi());
+        assertEquals(new BoundedNiitAuthority.Exclusions(false, true, false), receipt(cash).boundedExclusions());
+    }
+
+    @ParameterizedTest
+    @EnumSource(WithdrawalStrategyType.class)
+    void boundedCombinedFundingAndUnknownGain(WithdrawalStrategyType order) throws Exception {
+        var plan = plan("positive");
+        var p = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(p.getEconomicAssumptions(), p.getTaxAssumptions(),
+                new WithdrawalAssumptions(order), p.getDeathScenarioAssumptions(), 1,
+                p.getProjectionStartDate(), p.getStateTaxAssumptions()));
+        var y = run(plan, true).getFirst();
+        equal(new BigDecimal("5760"), receipt(y).taxableAnnuities());
+        equal(new BigDecimal("218.88"), receipt(y).tax());
+        assertEquals(new BoundedNiitAuthority.Exclusions(true, false, false), receipt(y).boundedExclusions());
+        var brokerage = y.getIncomeSources().stream()
+                .filter(s -> s.account().map(a -> a.type() == AccountType.BROKERAGE).orElse(false)).toList();
+        if (order == WithdrawalStrategyType.TAXABLE_FIRST) {
+            equal(new BigDecimal("300000"), receipt(y).magi());
+            equal(new BigDecimal("10639.20"), y.getAnnualMedicarePremium());
+            equal(new BigDecimal("49686.88"), y.getFederalIncomeTax());
+            equal(new BigDecimal("12750"), y.getStateIncomeTax());
+            equal(new BigDecimal("62436.88"), y.getTaxFundingWithdrawal());
+            assertEquals(List.of(IncomeSourceAttribution.Purpose.CASH_FLOW, IncomeSourceAttribution.Purpose.TAX_FUNDING),
+                    brokerage.stream().map(IncomeSourceAttribution::purpose).toList());
+            assertTrue(brokerage.stream().allMatch(s -> s.modeledTaxableAmount().isEmpty()));
+            equal(new BigDecimal("16239.20"), brokerage.getFirst().grossAmount());
+            equal(y.getTaxFundingWithdrawal(), brokerage.getLast().grossAmount());
+        } else {
+            assertTrue(brokerage.isEmpty());
+            equal(new BigDecimal("419326.66"), receipt(y).magi());
+            equal(new BigDecimal("96146.66"), y.getTaxFundingWithdrawal());
+            equal(new BigDecimal("17580"), y.getAnnualMedicarePremium());
+        }
+        // The adjacent cent either leaves liability unchanged or reduces ordinary tax by 0.24 cent.
+        var lower = y.getTaxFundingWithdrawal().subtract(new BigDecimal("0.01"));
+        var liability = y.getTotalIncomeTax().subtract(brokerage.isEmpty() ? new BigDecimal("0.0024") : ZERO);
+        assertTrue(lower.compareTo(liability) < 0);
+    }
+
+    @Test
+    void frozenScopeCannotBeSubstituted() throws Exception {
+        var strict = plan("positiveClean");
+        var bounded = plan("positive");
+        for (var plan : List.of(strict, bounded)) {
+            var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                    rules, niit, plan.getBasicStateTaxEstimatorAssumptions());
+            var wrong = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                    ProjectionEngine.projectIndependentEstimated(plan == strict ? bounded : strict, rules, niit));
+            assertThrows(IllegalArgumentException.class, () -> CompleteProjectionSnapshot.captureIndependentTaxPolicy(
+                    UUID.randomUUID(), inputs, wrong, Instant.EPOCH));
+        }
     }
 
     @Test

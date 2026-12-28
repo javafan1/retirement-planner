@@ -49,7 +49,6 @@ public record BasicEstimatedStateTaxSettlement(
         }
         var receipts = sources.stream().flatMap(source -> source.niit().stream()).toList();
         if (!receipts.equals(federal.niit().stream().toList())
-                || federal.niit().filter(value -> value.boundedExclusions() != null).isPresent()
                 || sources.stream().anyMatch(source -> source.calculationMode().isPresent()
                         && (!receipts.isEmpty() || source.calculationMode().orElseThrow()
                                 == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED))) {

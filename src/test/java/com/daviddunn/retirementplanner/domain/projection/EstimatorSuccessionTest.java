@@ -48,8 +48,10 @@ public class EstimatorSuccessionTest {
 
     private static List<ProjectionYear> run(RetirementPlan plan) {
         var before = CompleteProjectionSnapshot.freeze(plan);
+        var niit = plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON
+                ? FrozenNiitRules.captureBundled() : null;
         var result = assertInstanceOf(ProjectionExecutionResult.Completed.class,
-                ProjectionEngine.projectIndependentEstimated(plan, RULES));
+                ProjectionEngine.projectIndependentEstimated(plan, RULES, niit));
         assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
         for (var year : result.completedYears()) {
             var income = year.basicEstimatedStateTax().orElseThrow().estimate().federalIncome();
@@ -59,7 +61,7 @@ public class EstimatorSuccessionTest {
                     .subtract(year.getHouseholdCashSettlement().ordinaryExpenses()).subtract(year.getAnnualMedicarePremium())
                     .subtract(year.getTotalIncomeTax()).toPlainString(), year.getEndingInvestableAssets());
         }
-        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before, RULES, null,
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before, RULES, niit,
                 plan.getBasicStateTaxEstimatorAssumptions());
         var history = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, result, Instant.now());
         assertEquals(21, history.annual().schemaVersion());
@@ -296,6 +298,21 @@ public class EstimatorSuccessionTest {
                 plan.setRothConversionRequest(request(RothConversionStrategy.FIXED_AMOUNT, "300000",
                         RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR, !beneficiary, 2041));
                 var years = run(plan);
+                var bounded = run(StrictEstimatorTest.strict(plan));
+                assertEquals(years.size(), bounded.size());
+                for (int i = 0; i < years.size(); i++) {
+                    var y = bounded.get(i);
+                    var receipts = y.getIncomeSources().stream().flatMap(s -> s.niit().stream()).toList();
+                    assertEquals(1, receipts.size());
+                    assertTrue(receipts.getFirst().boundedExclusions().brokerage());
+                    money("0", receipts.getFirst().tax());
+                    assertEquals(years.get(i).basicEstimatedStateTax(), y.basicEstimatedStateTax());
+                    money(years.get(i).getEndingInvestableAssets().toPlainString(), y.getEndingInvestableAssets());
+                    assertEquals(financialFacts(years.get(i), years.get(i).getIncomeSources()),
+                            financialFacts(y, y.getIncomeSources().stream().filter(s -> s.niit().isEmpty()).toList()));
+                    assertEquals(years.get(i).getIncomeSources().stream().flatMap(s -> s.destination().stream()).toList(),
+                            y.getIncomeSources().stream().flatMap(s -> s.destination().stream()).toList());
+                }
                 var death = years.getFirst();
                 money("72000", death.getRequiredMinimumDistribution());
                 assertTrue(death.getTaxFundingWithdrawal().signum() > 0);

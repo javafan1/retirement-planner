@@ -84,9 +84,7 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         notice.setWrapText(true);
         status.setWrapText(true);
         summary.setWrapText(true);
-        InputHelp.install(conversion, "For independent ESTIMATOR, enter 0 to 100% of the taxable amount "
-                + "actually converted to a Roth IRA. Tax-funding withdrawals follow their own treatment. "
-                + "Legacy Basic does not support active conversions.");
+        configureHelp(false);
         var details = new TitledPane("Expanded estimation assumptions", new VBox(8,
                 row("Pension/annuity inclusion (%)", pension, true),
                 row("Traditional retirement distribution inclusion (%)", pretax, true),
@@ -95,7 +93,6 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         details.setId("basic-state-details");
         details.setExpanded(false);
         InputHelp.install(rate, "Enter a planning percentage from 0 through 20. A catalog rate, where available, is a starting suggestion for review.");
-        InputHelp.install(socialSecurity, "For independent ESTIMATOR, enter 0 to 100% of federally taxable Social Security. A zero inclusion still allows federal tax on benefits. Legacy Basic does not support positive benefits.");
         InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the estimate.");
         InputHelp.install(pretax, "Enter the percentage of taxable traditional retirement distributions, including required minimum distributions.");
         InputHelp.install(deduction, "Enter an optional nonnegative annual dollar deduction for the estimate.");
@@ -132,14 +129,31 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         onApply = Objects.requireNonNull(callback);
     }
 
+    private void configureHelp(boolean independent) {
+        String instruction = independent ? "Enter " : "For independent ESTIMATOR, enter ";
+        String conversionHelp = instruction + "0 to 100% of the taxable amount actually converted to a Roth IRA. "
+                + "Tax-funding withdrawals follow their own treatment.";
+        String benefitHelp = instruction + "0 to 100% of federally taxable Social Security. "
+                + "A zero inclusion still allows federal tax on benefits.";
+        if (!independent) {
+            conversionHelp += " Legacy Basic does not support active conversions.";
+            benefitHelp += " Legacy Basic does not support positive benefits.";
+        }
+        InputHelp.install(conversion, conversionHelp);
+        conversion.setAccessibleHelp(conversionHelp);
+        InputHelp.install(socialSecurity, benefitHelp);
+        socialSecurity.setAccessibleHelp(benefitHelp);
+    }
+
     void load(RetirementPlan next) {
+        configureHelp(TaxPolicyResolution.independentEstimator(next));
         var settings = next.getBasicStateTaxEstimatorAssumptions();
         if (plan != next) initialReferencePending = settings == null;
         boolean reload = plan != next || !Objects.equals(saved, settings);
         plan = next;
         householdPolicy.setVisible(TaxPolicyResolution.independentEstimator(next)
                 && next.getHousehold().hasSpouse());
-        setText(householdPolicy.isVisible() ? "Household State Income Tax Estimator" : "Basic State Income Tax Estimator");
+        setText(TaxPolicyResolution.independentEstimator(next) ? "State Tax Estimator" : "Basic State Income Tax Estimator");
         saved = settings;
         setVisible(TaxPolicyResolution.independentEstimator(plan)
                 || FinancialCalculationPolicy.resolved(plan) == FinancialCalculationMode.BASIC);
@@ -220,7 +234,9 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
                         entry.requiredReviewFields().stream().map(Field::label).toList())).append('.');
             }
             if (!entry.limitations().isEmpty()) guidance.append('\n').append(String.join(" ", entry.limitations()));
-            referenceGuidance.setText(guidance.toString());
+            referenceGuidance.setText(TaxPolicyResolution.independentEstimator(plan)
+                    ? guidance.toString().replace("Basic planning base", "estimated state taxable income")
+                    : guidance.toString());
         }
         if (initialReferencePending) {
             initialReferencePending = false;

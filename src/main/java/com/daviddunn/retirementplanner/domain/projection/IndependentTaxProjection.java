@@ -46,6 +46,12 @@ public final class IndependentTaxProjection {
         return niitScope(plan);
     }
 
+    public static boolean usesBoundedEstimatorNiit(RetirementPlan plan) {
+        var policy = plan.getIndependentTaxPolicy();
+        return policy != null && policy.estimatorRequested() && policy.options().niitMode() == NiitCalculationMode.ON
+                && niitScope(plan).orElse(null) == FederalScope.BOUNDED;
+    }
+
     // T04 shares the federal classification, but keeps the estimator's V4 replay contract.
     static java.util.Optional<FederalScope> niitScope(RetirementPlan plan) {
         var death = FederalRetirementDecision.exposedDeath(plan);

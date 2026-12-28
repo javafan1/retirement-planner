@@ -212,11 +212,13 @@ public class MainWindow {
                 this::onPlanChanged);
 
         assumptionsView.setOnPlanChanged(() -> {
-            if (assumptionsView.lastApplyChangedCalculationMode()) {
+            if (assumptionsView.lastApplyChangedTaxConfiguration()) {
                 controller.markModified();
                 refreshProjectionViews(false);
                 updateWindowTitle();
-                statusLabel.setText("Financial calculation mode changed. Run a new projection; historical results are preserved.");
+                statusLabel.setText(controller.getCurrentPlan().getIndependentTaxPolicy() != null
+                        ? "Federal NIIT changed. Select Recalculate Projection in Results. Saved results are preserved."
+                        : "Financial calculation mode changed. Run a new projection; historical results are preserved.");
                 return;
             }
             if (collectingViewEdits) {
@@ -1272,7 +1274,9 @@ public class MainWindow {
         dismissProjectionFailureWarning();
         boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null;
         boolean independentFederal = independent && controller.federalOnlyForFreshProjection();
-        String name = independentFederal ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
+        String name = independentFederal ? "federal projection"
+                : basic && independent ? "State Tax Estimator projection"
+                : basic ? "Basic estimated projection" : "Arkansas projection";
         try {
             var plan = controller.getCurrentPlan();
             if (basic && independent && plan.getIndependentTaxPolicy().estimatorRequested()
@@ -1322,8 +1326,7 @@ public class MainWindow {
             dismissArkansasProgress();
             if (independentFederal) presentFederalFailure(error);
             else if (basic) {
-                projectionFundingNotice.setText(error.getMessage());
-                statusLabel.setText(error.getMessage());
+                showEstimatorMessage(error.getMessage());
             } else presentArkansasProjectionFailure(error, null);
         }
     }
@@ -1348,9 +1351,11 @@ public class MainWindow {
         if (ProjectionFailureMessages.isCancelled(error) || stage == null || !stage.isShowing()
                 || !controller.canPresentControlledArkansasFailure(run)) return;
         var owner = stage;
-        statusLabel.setText("Basic estimated projection could not be completed.");
+        boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null;
+        statusLabel.setText(independent ? "State Tax Estimator projection could not be completed."
+                : "Basic estimated projection could not be completed.");
         projectionFailureWarning = new ProjectionFailureWarning(owner,
-                "Basic Estimated Projection Unavailable",
+                independent ? "State Tax Estimator Unavailable" : "Basic Estimated Projection Unavailable",
                 ProjectionFailureMessages.medicareFailure(error)
                         .orElse("Review the plan inputs. Previous accepted results are retained."),
                 () -> stage == owner && !drainingAnalysisResults && !planOperationActive && !swappingProjections
@@ -1652,7 +1657,14 @@ public class MainWindow {
     }
 
     private void showBasicReadinessNotice() {
-        var message = controller.basicProjectionReadinessNotice();
+        showEstimatorMessage(controller.basicProjectionReadinessNotice());
+    }
+
+    private void showEstimatorMessage(String message) {
+        if (controller.getCurrentPlan().getIndependentTaxPolicy() != null && message != null) {
+            message = message.replace("Basic state-tax assumptions", "State Tax Estimator assumptions")
+                    .replace("Basic estimated projection", "State Tax Estimator projection");
+        }
         projectionFundingNotice.setText(message);
         statusLabel.setText(message);
     }

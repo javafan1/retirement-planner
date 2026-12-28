@@ -5,6 +5,7 @@ import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmissi
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.projection.FederalRetirementCapability;
+import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionEngine;
 import com.daviddunn.retirementplanner.domain.projection.SpousalInheritanceAdmission;
 import com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable;
@@ -214,6 +215,7 @@ public record FinancialCapabilityResolution(
                     Optional.of(federal), boundary, federal.detail());
         }
         if (state == State.ESTIMATOR) {
+            if (IndependentTaxProjection.usesBoundedEstimatorNiit(plan)) niit = Niit.BOUNDED;
             var review = policy.estimatorReadiness().orElseThrow();
             if (review != BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
                 return new FinancialCapabilityResolution(policy, facts, entry, state, niit, Optional.empty(),

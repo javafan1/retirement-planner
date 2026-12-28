@@ -420,10 +420,12 @@ public class ProjectionEngine {
 
     /** Shared by independent estimator readiness and detached execution, including replay. */
     public static FederalRetirementDecision requireIndependentEstimatedHousehold(RetirementPlan plan) {
-        return requireEstimatedRetirement(plan, new ProjectionEngine().governmentRules);
+        return requireEstimatedRetirement(plan, new ProjectionEngine().governmentRules).decision();
     }
 
-    private static FederalRetirementDecision requireEstimatedRetirement(RetirementPlan plan, GovernmentRules rules) {
+    private record EstimatedRetirement(FederalRetirementDecision decision, boolean boundedNiit) { }
+
+    private static EstimatedRetirement requireEstimatedRetirement(RetirementPlan plan, GovernmentRules rules) {
         if (plan.getHousehold().hasSpouse()
                 && getFilingStatus(plan.getPlanningAssumptions()) != FilingStatus.MARRIED_FILING_JOINTLY) {
             throw new IllegalArgumentException("Married estimator plans require Married Filing Jointly through the death year.");
@@ -447,9 +449,11 @@ public class ProjectionEngine {
             }
         }
         if (plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON) {
-            FederalRetirementCapability.requireStrictEstimatorSources(plan, rules, decision);
+            var scope = IndependentTaxProjection.niitScope(plan).orElse(null);
+            FederalRetirementCapability.requireEstimatorSources(plan, rules, decision, scope);
+            return new EstimatedRetirement(decision, scope == IndependentTaxProjection.FederalScope.BOUNDED);
         }
-        return decision;
+        return new EstimatedRetirement(decision, false);
     }
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
@@ -552,11 +556,14 @@ public class ProjectionEngine {
                     ? "Estimator requires supported account products, funding order and rule years."
                     : "Basic estimated state tax currently requires an ordinary single-person IRA/cash plan without conversions or conditional benefits.");
         }
-        var decision = independent ? requireEstimatedRetirement(plan, rules) : null;
+        var retirement = independent ? requireEstimatedRetirement(plan, rules) : null;
+        var decision = independent ? retirement.decision() : null;
         if (!independent) SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         boolean succession = independent && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
         var funding = new TaxFundingCalculator().withoutStateLocalTax();
-        if (independent) {
+        if (independent && retirement.boundedNiit()) {
+            funding = funding.forBoundedFederalNiit(niitRules, new BoundedNiitAuthority(plan.getAccountPortfolio().getAccounts()));
+        } else if (independent) {
             funding = niitRules == null ? funding.withNiitMode(NiitCalculationMode.OFF)
                     : funding.withFrozenNiitRules(niitRules);
         }

@@ -142,8 +142,8 @@ public class AssumptionsView extends VBox {
     private java.util.function.Consumer<Boolean> saveTaxPreference = enabled -> savedTaxPreference = enabled;
     private boolean calculationModeEdited;
     private boolean planEdits;
-    private boolean lastApplyChangedCalculationMode;
-    public boolean lastApplyChangedCalculationMode() { return lastApplyChangedCalculationMode; }
+    private boolean lastApplyChangedTaxConfiguration;
+    public boolean lastApplyChangedTaxConfiguration() { return lastApplyChangedTaxConfiguration; }
 
     /*
      * MainWindow registers a callback here so
@@ -728,7 +728,9 @@ public class AssumptionsView extends VBox {
                 }, enabled -> {
                     populateResidenceChoices(enabled);
                     updateDirty();
-                }, this::applyIndependentEstimator);
+                }, this::applyIndependentEstimator, niit -> {
+                    if (applyChanges(niit) && onWorkspaceEditCompleted != null) onWorkspaceEditCompleted.run();
+                });
         VBox tax = section(original, "Income Tax Assumptions", filingStatusComboBox,
                 federalBracketGrowthField, standardDeductionGrowthField);
         VBox adjustment = new VBox(8, inputRow(original, futureFederalMarginalRateAdjustmentField),
@@ -1487,13 +1489,17 @@ public class AssumptionsView extends VBox {
         if (currentPlan == null || isDirty() || currentPlan.getIndependentTaxPolicy() != null) return;
         currentPlan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
                 new TaxCalculationOptions(StateIncomeTaxMode.ESTIMATOR, NiitCalculationMode.OFF)));
-        lastApplyChangedCalculationMode = false;
+        lastApplyChangedTaxConfiguration = false;
         load(currentPlan);
         notifyPlanChanged();
         statusLabel.setText("Independent estimator applied with NIIT OFF. Review assumptions before recalculating.");
     }
 
     public boolean applyChanges() {
+        return applyChanges(null);
+    }
+
+    private boolean applyChanges(NiitCalculationMode niit) {
         if (currentPlan == null) {
             return false;
         }
@@ -1525,16 +1531,25 @@ public class AssumptionsView extends VBox {
         }
         boolean assumptionsChanged = !values(updated).equals(values(currentPlan.getPlanningAssumptions()));
         boolean modeChanged = calculationModeEdited && currentPlan.getFinancialCalculationMode() != planningMode.mode();
-        lastApplyChangedCalculationMode = modeChanged;
-        boolean changed = assumptionsChanged || socialSecurityChanged(updatedSocialSecurity) || modeChanged;
+        var policy = currentPlan.getIndependentTaxPolicy();
+        boolean niitChanged = niit != null && policy != null
+                && policy.options().stateMode() != StateIncomeTaxMode.FIFTY_STATES
+                && niit != policy.options().niitMode();
+        lastApplyChangedTaxConfiguration = modeChanged || niitChanged;
+        boolean changed = assumptionsChanged || socialSecurityChanged(updatedSocialSecurity) || modeChanged || niitChanged;
         if (changed) {
             // All parsing and domain validation completes before the single model write.
+            if (niitChanged) {
+                currentPlan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(policy.version(),
+                        new TaxCalculationOptions(policy.options().stateMode(), niit)));
+            }
             if (assumptionsChanged) currentPlan.setPlanningAssumptions(updated);
             if (modeChanged) currentPlan.setFinancialCalculationMode(Objects.requireNonNull(planningMode.mode()));
             applySocialSecuritySources(updatedSocialSecurity);
         }
         load(currentPlan);
-        statusLabel.setText("Assumptions applied.");
+        statusLabel.setText(niitChanged ? "Federal NIIT updated. Recalculate Projection in Results."
+                : "Assumptions applied.");
         if (changed) {
             notifyPlanChanged();
         }

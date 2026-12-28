@@ -8,7 +8,11 @@ import com.daviddunn.retirementplanner.application.settings.ApplicationTheme;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.projection.BoundedNiitProjectionTest;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult;
+import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
+import com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules;
 import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
+import com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -212,6 +216,54 @@ public class BoundedNiitHistoryTest {
         var refusal = assertThrows(IOException.class,
                 () -> codec.decodeDocument(compress(json, relabeled), CompleteProjectionSnapshot.class));
         assertTrue(causeMessages(refusal).contains("NIIT scope does not match the frozen execution authority"));
+    }
+
+    @Test
+    void estimatorCodecRequiresScopeFromFrozenSourcesAndChecksEachExclusion() throws Exception {
+        var codec = new AnalysisSnapshotCodec();
+        var json = new ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
+        for (String profile : List.of("positive", "positiveClean", "singleCashGrow", "singleSurplusGrowBroker")) {
+            var plan = CompatibilityFixtures.planForResults(directory, "I04-MI-" + profile);
+            var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                    CompleteProjectionSnapshot.freeze(plan), BasicEstimatedGovernmentRules.captureBundled(),
+                    FrozenNiitRules.captureBundled(), plan.getBasicStateTaxEstimatorAssumptions());
+            var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+            var snapshot = CompleteProjectionSnapshot.captureIndependentTaxPolicy(
+                    UUID.randomUUID(), inputs, completed, java.time.Instant.EPOCH);
+            var bytes = codec.encodeProjectionDocument(snapshot).bytes();
+            var root = (ObjectNode) json.readTree(new GZIPInputStream(new ByteArrayInputStream(bytes)));
+            assertEquals(snapshot, codec.decodeDocument(compress(json, root), CompleteProjectionSnapshot.class));
+            for (var year : root.at("/annual/years")) {
+                var receipt = StreamSupport.stream(year.path("sources").spliterator(), false)
+                        .filter(source -> source.hasNonNull("niit")).map(source -> (ObjectNode) source.path("niit"))
+                        .findFirst().orElseThrow();
+                var exclusions = (ObjectNode) receipt.remove("boundedExclusions");
+                if (profile.equals("positiveClean")) {
+                    assertNull(exclusions);
+                    receipt.putObject("boundedExclusions").put("brokerage", true)
+                            .put("cashGrowth", false).put("retainedSurplusGrowth", false);
+                } else {
+                    assertNotNull(exclusions);
+                }
+                var mismatch = assertThrows(IOException.class,
+                        () -> codec.decodeDocument(compress(json, root), CompleteProjectionSnapshot.class));
+                assertTrue(causeMessages(mismatch).contains("NIIT scope does not match"));
+                if (exclusions == null) {
+                    receipt.remove("boundedExclusions");
+                    continue;
+                }
+                receipt.set("boundedExclusions", exclusions);
+                for (String key : List.of("brokerage", "cashGrowth", "retainedSurplusGrowth")) {
+                    boolean value = exclusions.required(key).booleanValue();
+                    exclusions.put(key, !value);
+                    var tampered = assertThrows(IOException.class,
+                            () -> codec.decodeDocument(compress(json, root), CompleteProjectionSnapshot.class));
+                    assertTrue(causeMessages(tampered).contains("differs from frozen economic replay"));
+                    exclusions.put(key, value);
+                }
+            }
+        }
     }
 
     private static String causeMessages(Throwable failure) {

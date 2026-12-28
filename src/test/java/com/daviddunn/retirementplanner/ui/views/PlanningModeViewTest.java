@@ -79,6 +79,7 @@ class PlanningModeViewTest {
             assertEquals(enabled && basic, editor.lookup("#basic-state-estimator").isVisible());
             assertEquals(enabled && !basic, editor.lookup("#detailed-state-settings").isVisible());
             var residence = (ComboBox<?>) editor.lookup("#state-of-residence");
+            assertFalse(editor.lookup("#federal-niit").isVisible());
             var savedState = residence.getValue();
             dropdown.getSelectionModel().select(enabled ? 0 : 1);
             assertEquals(savedState, residence.getValue());
@@ -178,11 +179,17 @@ class PlanningModeViewTest {
                         var editor = view.planningModeView();
                         assertTrue(editor.lookup("#mode-basic").isDisabled());
                         var text = ((Label) editor.lookup("#selected-configuration")).getText();
-                        assertTrue(text.contains("Federal NIIT Treatment    " + niit));
+                        assertTrue(text.contains("Federal NIIT    " + niit));
+                        assertTrue(text.contains("State Tax Method"));
+                        assertFalse(text.contains("Basic") || text.contains("Advanced"));
+                        var choice = (ComboBox<?>) editor.lookup("#federal-niit");
+                        assertEquals(state != StateIncomeTaxMode.FIFTY_STATES, choice.isVisible());
+                        assertEquals(state == StateIncomeTaxMode.FIFTY_STATES, choice.isDisabled());
+                        if (!choice.isDisabled()) assertEquals(niit, choice.getValue());
                         assertTrue(text.contains("Michigan"));
                         assertTrue(text.contains(switch (state) {
                             case OFF -> "State Taxes OFF";
-                            case ESTIMATOR -> "Basic State Estimator";
+                            case ESTIMATOR -> "State Tax Estimator";
                             case FIFTY_STATES -> "Detailed State Calculations";
                         }));
                         treatment(editor).getSelectionModel().select(enabled ? 0 : 1);

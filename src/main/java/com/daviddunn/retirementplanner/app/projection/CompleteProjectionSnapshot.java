@@ -56,7 +56,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static final String INDEPENDENT_FEDERAL_NO_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_OFF_V1";
     private static final String INDEPENDENT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_OFF_V1";
-    private static final String STRICT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_ON_V1";
+    private static final String ESTIMATOR_NIIT_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_ON_V1";
     public static final String HOUSEHOLD_ESTIMATOR_DISCLOSURE =
             "Planning approximation: one residence, rate, inclusion schedule and annual deduction per household. "
             + "These assumptions and any deduction indexing continue after first death. "
@@ -133,6 +133,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             } else if (niitRules != null) {
                 throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
             }
+        }
+
+        /** V4 estimator coverage follows the frozen source inventory. V10 binds its scope explicitly. */
+        public boolean usesBoundedNiit() {
+            return scope == IndependentTaxProjection.FederalScope.BOUNDED
+                    || estimator != null && niitRules != null && IndependentTaxProjection.usesBoundedEstimatorNiit(plan());
         }
 
         public static FrozenIndependentTaxInputs decode(String document) {
@@ -361,7 +367,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public boolean independentEstimator() {
         return independentTaxPolicy() && (provenance.equals(INDEPENDENT_ESTIMATOR_POLICY)
-                || provenance.equals(STRICT_ESTIMATOR_POLICY));
+                || provenance.equals(ESTIMATOR_NIIT_POLICY));
     }
 
     private static boolean hasFundedBrokerage(RetirementPlanSnapshot plan) {
@@ -378,7 +384,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             String disclosure = "State income tax: ESTIMATOR | " + review.jurisdiction().displayName()
                     + (inputs.getHousehold().hasSpouse() ? " | Household rate: "
                             + review.planningRate().stripTrailingZeros().toPlainString() + "%" : "")
-                    + (provenance.equals(STRICT_ESTIMATOR_POLICY) ? " | NIIT: CALCULATED" : " | NIIT: Not Modeled");
+                    + (provenance.equals(ESTIMATOR_NIIT_POLICY) ? " | NIIT: CALCULATED" : " | NIIT: Not Modeled");
+            if (annual.years().getFirst().sources().stream()
+                    .anyMatch(source -> source.niit() != null && source.niit().boundedExclusions() != null)) {
+                disclosure += " (limited scope) | Unclassified taxable cash and retained surplus growth are excluded"
+                        + " from taxable income, MAGI and NIIT.";
+            }
             if (hasFundedBrokerage(inputs)) {
                 disclosure += " | Brokerage basis is unknown. Income and gains from Brokerage are excluded."
                         + " Actual taxes, MAGI and Medicare premiums may differ.";
@@ -410,7 +421,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static String independentProvenance(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.estimator() != null) return inputs.niitRules() == null ? INDEPENDENT_ESTIMATOR_POLICY : STRICT_ESTIMATOR_POLICY;
+        if (inputs.estimator() != null) return inputs.niitRules() == null ? INDEPENDENT_ESTIMATOR_POLICY : ESTIMATOR_NIIT_POLICY;
         if (inputs.plan().getIndependentTaxPolicy().detailedMichiganRequested()) return INDEPENDENT_MICHIGAN_POLICY;
         if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
                 == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) return INDEPENDENT_MICHIGAN_NIIT_POLICY;
@@ -430,7 +441,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     private static RetainedProjectionSnapshot captureIndependentAnnual(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
         if (inputs.estimator() != null) {
+            boolean bounded = inputs.usesBoundedNiit();
             if (completed.completedYears().stream().anyMatch(year -> year.basicEstimatedStateTax().isEmpty()
+                    || year.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                            .anyMatch(receipt -> (receipt.boundedExclusions() != null) != bounded)
                     || year.getIncomeSources().stream().anyMatch(source -> source.calculationMode().isPresent())
                     || year.getIncomeSources().stream().filter(source -> source.niit().isPresent()).count()
                             != (inputs.niitRules() == null ? 0 : 1))) {
@@ -492,6 +506,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
         if (version != FROZEN_ADVANCED_BOUNDED_NIIT_VERSION && version != FROZEN_INDEPENDENT_FEDERAL_VERSION
+                && !(version == INDEPENDENT_FEDERAL_NIIT_VERSION && ESTIMATOR_NIIT_POLICY.equals(provenance))
                 && annual.years().stream()
                 .flatMap(year -> year.sources().stream()).anyMatch(source -> source.niit() != null
                         && source.niit().boundedExclusions() != null)) {
@@ -1213,7 +1228,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 return (independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE
                         + (federalSuccessionApplied() ? " " + inheritancePlanningDisclosure() : "") + " " + conversion).strip();
             }
-            return provenance.equals(STRICT_ESTIMATOR_POLICY) || hasFundedBrokerage(inputs) || !conversion.isEmpty()
+            return provenance.equals(ESTIMATOR_NIIT_POLICY) || hasFundedBrokerage(inputs) || !conversion.isEmpty()
                     ? (independentTaxDisclosure() + " " + conversion).strip() : "";
         }
         if (!independentTaxPolicy() || !federalOnly()) return "";
