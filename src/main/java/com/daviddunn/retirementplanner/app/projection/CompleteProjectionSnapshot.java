@@ -56,6 +56,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static final String INDEPENDENT_FEDERAL_NO_NIIT_POLICY = "INDEPENDENT_STATE_OFF_NIIT_OFF_V1";
     private static final String INDEPENDENT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_OFF_V1";
+    private static final String STRICT_ESTIMATOR_POLICY = "INDEPENDENT_ESTIMATOR_NIIT_ON_V1";
     public static final String HOUSEHOLD_ESTIMATOR_DISCLOSURE =
             "Planning approximation: one residence, rate, inclusion schedule and annual deduction per household. "
             + "These assumptions and any deduction indexing continue after first death. "
@@ -158,7 +159,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             if (scope != null) {
                 return ProjectionEngine.projectFrozenIndependentFederal(plan(), governmentRules.rules(), niitRules, beneficiaryRules);
             }
-            if (estimator != null) return ProjectionEngine.projectIndependentEstimated(plan(), governmentRules);
+            if (estimator != null) return ProjectionEngine.projectIndependentEstimated(plan(), governmentRules, niitRules);
             return com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection
                     .executeFrozen(plan(), governmentRules.rules(), niitRules);
         }
@@ -359,7 +360,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public boolean independentEstimator() {
-        return independentTaxPolicy() && provenance.equals(INDEPENDENT_ESTIMATOR_POLICY);
+        return independentTaxPolicy() && (provenance.equals(INDEPENDENT_ESTIMATOR_POLICY)
+                || provenance.equals(STRICT_ESTIMATOR_POLICY));
     }
 
     private static boolean hasFundedBrokerage(RetirementPlanSnapshot plan) {
@@ -376,7 +378,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             String disclosure = "State income tax: ESTIMATOR | " + review.jurisdiction().displayName()
                     + (inputs.getHousehold().hasSpouse() ? " | Household rate: "
                             + review.planningRate().stripTrailingZeros().toPlainString() + "%" : "")
-                    + " | NIIT: Not Modeled";
+                    + (provenance.equals(STRICT_ESTIMATOR_POLICY) ? " | NIIT: CALCULATED" : " | NIIT: Not Modeled");
             if (hasFundedBrokerage(inputs)) {
                 disclosure += " | Brokerage basis is unknown. Income and gains from Brokerage are excluded."
                         + " Actual taxes, MAGI and Medicare premiums may differ.";
@@ -408,7 +410,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static String independentProvenance(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.estimator() != null) return INDEPENDENT_ESTIMATOR_POLICY;
+        if (inputs.estimator() != null) return inputs.niitRules() == null ? INDEPENDENT_ESTIMATOR_POLICY : STRICT_ESTIMATOR_POLICY;
         if (inputs.plan().getIndependentTaxPolicy().detailedMichiganRequested()) return INDEPENDENT_MICHIGAN_POLICY;
         if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
                 == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) return INDEPENDENT_MICHIGAN_NIIT_POLICY;
@@ -427,7 +429,15 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private static RetainedProjectionSnapshot captureIndependentAnnual(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
-        if (inputs.estimator() != null) return RetainedProjectionSnapshot.captureIndependentEstimated(completed);
+        if (inputs.estimator() != null) {
+            if (completed.completedYears().stream().anyMatch(year -> year.basicEstimatedStateTax().isEmpty()
+                    || year.getIncomeSources().stream().anyMatch(source -> source.calculationMode().isPresent())
+                    || year.getIncomeSources().stream().filter(source -> source.niit().isPresent()).count()
+                            != (inputs.niitRules() == null ? 0 : 1))) {
+                throw new IllegalArgumentException("Estimator evidence differs from the frozen tax selection.");
+            }
+            return RetainedProjectionSnapshot.captureIndependentEstimated(completed);
+        }
         if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
                 == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF) {
             if (inputs.niitRules() == null && completed.completedYears().stream().flatMap(year -> year.getIncomeSources().stream())
@@ -1203,7 +1213,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 return (independentTaxDisclosure() + " | " + HOUSEHOLD_ESTIMATOR_DISCLOSURE
                         + (federalSuccessionApplied() ? " " + inheritancePlanningDisclosure() : "") + " " + conversion).strip();
             }
-            return hasFundedBrokerage(inputs) || !conversion.isEmpty()
+            return provenance.equals(STRICT_ESTIMATOR_POLICY) || hasFundedBrokerage(inputs) || !conversion.isEmpty()
                     ? (independentTaxDisclosure() + " " + conversion).strip() : "";
         }
         if (!independentTaxPolicy() || !federalOnly()) return "";

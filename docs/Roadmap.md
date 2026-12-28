@@ -1,10 +1,12 @@
 # Aledrix restoration and development roadmap
 
+## Certified checkpoint · EST-RESTORE-8
+
+**27 December 2026 · [EST-RESTORE-8](TAX-CONFIG-B2-EST-RESTORE-8-STRICT-NIIT.md) certified for strict T04. The owner confirmed all three [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-8-NATIVE-WINDOWS-ACCEPTANCE.md) passed.** Certification reuses 757 passing focused cases and 3,095 permanent comparison attempts with 45 new primary T04 admissions and successful reconstruction of protected historical fingerprints. Tag `aledrix-tax-config-b2-est-restore-8-certified`. Explicit ESTIMATOR with NIIT ON uses the intersection of T03 and strict T02. Combined funding, conversions and Medicare retries use frozen NIIT pricing. V4/schema 21 retains the calculation even for zero NIIT. Generic pensions and unclassified sources still refuse. Bounded T04 remains deferred to EST-RESTORE-9. Consolidated regression is planned for EST-RESTORE-10.
+
 ## Certified checkpoint · EST-RESTORE-7
 
 **27 December 2026 · [EST-RESTORE-7](TAX-CONFIG-B2-EST-RESTORE-7-SPOUSAL-RETIREMENT-SUCCESSION.md) spousal retirement succession.** Independent T03 now uses the certified federal succession workers for both deaths and both traditional elections. All 11 retirement products, mixed portfolios and eligible survivor conversions passed the three internal checkpoints. The permanent comparison adds 29 calculations and identifies the specific reasons for ten continuing refusals. The owner confirmed all [native Windows checks](TAX-CONFIG-B2-EST-RESTORE-7-NATIVE-WINDOWS-ACCEPTANCE.md) passed, including 7A–7C succession, R1 and R2 lifecycle checks and successful R3 personal plan recovery. Certification reuses 263 passing R3 focused tests and 3,095 passing permanent comparison attempts with unchanged protected fingerprints. Tag `aledrix-tax-config-b2-est-restore-7-certified`.
-
-Before estimator certification, reconcile remaining admission restrictions and evaluate strict NIIT separately. T04 needs source classification, combined pricing through conversion and Medicare retries, and reproducible selected results. Consolidated bounded regression remains due at estimator certification.
 
 ## Certified checkpoint · EST-RESTORE-6
 
@@ -105,7 +107,7 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 2 | TAX-CONFIG-B | Implement the approved independently configurable tax policy and integrate fresh desktop projection execution. |
 | 3 | FED-COMPAT | Complete ordinary federal retirement compatibility. |
 | 4 | NIIT-RESTORE | Complete functional integration of bounded NIIT. |
-| 5 | EST-RESTORE | Single-person T03 certified for 103 controls. Married T03 implemented without exposed retirement succession. Further T03 work and T04 need separate approval. Consolidate bounded regression at estimator closure. |
+| 5 | EST-RESTORE | T03 certified through EST-RESTORE-7. EST-RESTORE-8 certifies strict T04. Bounded T04 and estimator certification remain open. |
 | 6 | STATE-RESTORE | Restore applicable existing detailed state calculators. |
 | 7 | ANALYZER-CORE | Restore shared analyzer infrastructure. |
 | 8 | SS-RESTORE | Restore the Social Security analyzer. |

@@ -181,7 +181,7 @@ public class ApplicationController {
             return projectionSnapshotNotice;
         }
         var policy = currentPlan == null ? null : currentPlan.getIndependentTaxPolicy();
-        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan);
+        boolean estimator = TaxPolicyResolution.independentEstimator(currentPlan);
         if (estimator || policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
             // The Florida spousal schema and legacy mode checks below do not describe federal results.
             if (currentFundingFailure != null) return "Projection not completed: insufficient eligible funds.";
@@ -1319,7 +1319,7 @@ public class ApplicationController {
     }
 
     public boolean selectsFreshBasicEstimate() {
-        return TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan)
+        return TaxPolicyResolution.independentEstimator(currentPlan)
                 || freshProjectionEntry(stateLocalIncomeTaxesEnabled()) == Entry.ESTIMATOR;
     }
 
@@ -1350,10 +1350,10 @@ public class ApplicationController {
                     "Review and Apply Basic state-tax assumptions for the current plan residence.");
             case ACCEPTED -> { }
         }
-        if (TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
+        if (TaxPolicyResolution.independentEstimator(plan)) {
             try {
                 ProjectionEngine.requireIndependentEstimatedHousehold(plan);
-            } catch (IllegalArgumentException refusal) {
+            } catch (IllegalArgumentException | com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException refusal) {
                 throw new BasicProjectionUnavailable(refusal.getMessage());
             }
         } else if (plan.getHousehold().hasSpouse()) {
@@ -1361,7 +1361,7 @@ public class ApplicationController {
         } else if (plan.getRothConversionRequest() != null && plan.getRothConversionRequest().isEnabled()) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support Roth conversions or bracket fill.");
         }
-        if (!plan.getConditionalBenefits().isEmpty() && !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)) {
+        if (!plan.getConditionalBenefits().isEmpty() && !TaxPolicyResolution.independentEstimator(plan)) {
             throw new BasicProjectionUnavailable("Basic estimated state tax does not yet support conditional benefits.");
         }
         ProjectionEngine.unsupportedEstimatedAccount(plan).ifPresent(account -> {
@@ -2662,7 +2662,7 @@ public class ApplicationController {
         if (owner != currentPlan || planFileBusy || swapPreparing || isArkansasProjectionRunning()) {
             throw new IllegalStateException("Finish the active plan operation before applying estimator assumptions.");
         }
-        if ((!TaxPolicyResolution.independentEstimatorWithoutNiit(owner)
+        if ((!TaxPolicyResolution.independentEstimator(owner)
                 && com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(owner)
                 != com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.BASIC)
                 || assumptions.jurisdiction() != owner.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()) {

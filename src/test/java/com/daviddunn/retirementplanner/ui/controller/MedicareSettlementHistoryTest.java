@@ -38,12 +38,6 @@ public class MedicareSettlementHistoryTest {
         try (var session = new TaxCompatibilityTest.Session(folder, false)) {
             var result = session.observe(route, new CompatibilityFixtures.Scenario(plan, false));
             var controller = session.controller;
-            if (route.equals("I04")) {
-                assertEquals("EXPECTED_REFUSAL", result.get("outcome"));
-                assertEquals("The state tax estimator with NIIT on is not supported.", result.get("msg"));
-                assertNull(controller.getAcceptedProjectionSnapshot());
-                return;
-            }
             assertEquals("CALCULATED", result.get("outcome"), result::toString);
             var snapshot = controller.getAcceptedProjectionSnapshot();
             var projection = snapshot.restoreProjection();
@@ -51,7 +45,7 @@ public class MedicareSettlementHistoryTest {
                 assertEquals(year.getAdjustedGrossIncome(), year.getModifiedAdjustedGrossIncome());
                 assertEquals(0, year.getAnnualMedicarePremium().compareTo(new BigDecimal("3583.20")));
                 assertTrue(year.getIrmaaBracket().contains(year.getAdjustedGrossIncome()));
-                assertEquals(route.equals("I02") || route.equals("I06") ? 1 : 0,
+                assertEquals(route.equals("I02") || route.equals("I04") || route.equals("I06") ? 1 : 0,
                         year.getIncomeSources().stream().filter(s -> s.niit().isPresent()).count());
                 assertEquals(route.equals("I01") || route.equals("I02"), year.getStateIncomeTax().signum() == 0);
             }

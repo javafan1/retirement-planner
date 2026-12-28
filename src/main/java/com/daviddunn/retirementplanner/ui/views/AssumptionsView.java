@@ -1372,7 +1372,7 @@ public class AssumptionsView extends VBox {
     private void updateHouseholdPresentation() {
         boolean couple = currentPlan.getHousehold().hasSpouse();
         var policy = currentPlan.getIndependentTaxPolicy();
-        inheritanceNotice.setText(policy != null && policy.estimatorWithoutNiit()
+        inheritanceNotice.setText(policy != null && policy.estimatorRequested()
                 ? "The estimator uses this election for eligible pretax accounts. Roth succession uses Spouse as Owner. "
                     + "Review the applied minimums, transfers and account owners in Results."
                 : policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF
@@ -1555,7 +1555,7 @@ public class AssumptionsView extends VBox {
         loading = true;
         try {
             var selected = stateJurisdictionComboBox.getValue();
-            var choices = taxesEnabled && !TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan)
+            var choices = taxesEnabled && !TaxPolicyResolution.independentEstimator(currentPlan)
                     ? StateTaxJurisdiction.alphabeticalChoices()
                     : java.util.Arrays.stream(StateTaxJurisdiction.values())
                             .sorted(java.util.Comparator.comparing(StateTaxJurisdiction::displayName)).toList();
@@ -1594,7 +1594,7 @@ public class AssumptionsView extends VBox {
 
     private void refreshPensionNotice(PlanningAssumptions draft) {
         alabamaPensionNotice.update(draft == null || !stateLocalTaxesEnabled
-                || TaxPolicyResolution.independentEstimatorWithoutNiit(currentPlan) ? List.of()
+                || TaxPolicyResolution.independentEstimator(currentPlan) ? List.of()
                 : AlabamaPensionPreflight.pensionsToReview(currentPlan.getHousehold(), draft));
     }
 

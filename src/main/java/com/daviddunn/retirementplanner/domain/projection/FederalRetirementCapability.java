@@ -123,7 +123,7 @@ public record FederalRetirementCapability(
         var policy = inputs.getIndependentTaxPolicy();
         if (policy != null) {
             plan.setIndependentTaxPolicy(policy);
-            if (policy.estimatorWithoutNiit()) {
+            if (policy.estimatorRequested()) {
                 return setup(plan, ProjectionEngine.requireIndependentEstimatedHousehold(plan));
             }
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
@@ -158,12 +158,32 @@ public record FederalRetirementCapability(
         return new Setup(decision, survivorIra);
     }
 
+    static void requireStrictEstimatorSources(RetirementPlan plan, GovernmentRules rules,
+            FederalRetirementDecision retirement) {
+        NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
+        var scope = IndependentTaxProjection.niitScope(plan);
+        if (scope.orElse(null) == IndependentTaxProjection.FederalScope.BOUNDED) {
+            throw new NiitUnsupportedInputException("This portfolio requires bounded NIIT, unavailable with the estimator.");
+        }
+        if (retirement.status() == NO_FEDERAL_SUCCESSION_REQUIRED) {
+            ProjectionEngine.requireOrdinaryFederalSchedule(plan);
+        }
+        var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(new TaxFundingCalculator(), rules);
+        requireSources(plan, strictIndependentProfile(plan, engine, () -> retirement), retirement,
+                scope.orElse(null) == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
+    }
+
     private static void requireSources(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement) {
+        requireSources(plan, profile, retirement, IndependentTaxProjection.forwardScope(plan).orElse(null)
+                == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
+    }
+
+    private static void requireSources(RetirementPlan plan, Profile profile, FederalRetirementDecision retirement,
+            boolean successorAccess) {
         boolean exposed = retirement.status() != NO_FEDERAL_SUCCESSION_REQUIRED;
         switch (profile) {
             case ORDINARY -> {
-                if (exposed) FederalRetirementIntegration.requireFederalOnlySuccession(plan, retirement,
-                        IndependentTaxProjection.forwardScope(plan).orElse(null) == IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR);
+                if (exposed) FederalRetirementIntegration.requireFederalOnlySuccession(plan, retirement, successorAccess);
             }
             case BOUNDED_NIIT -> {
                 if (exposed) {

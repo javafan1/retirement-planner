@@ -237,8 +237,10 @@ class FederalRothAuthoringTest {
         }
     }
 
-    @Test void estimatorOwnerConsentCreatesOnlyTheSurvivorDestination() throws Exception {
-        var plan = new CompatibilityFixtures(directory).create("I03-FL-couplePrimaryDies").plan();
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"I03", "I04"})
+    void estimatorOwnerConsentCreatesOnlyTheSurvivorDestination(String route) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(route + "-FL-couplePrimaryDies").plan();
         var request = extend(plan, true);
         var before = CompleteProjectionSnapshot.freeze(plan);
         assertTrue(ProjectionEngine.supportsVersionedRothScheduling(plan));
@@ -252,13 +254,13 @@ class FederalRothAuthoringTest {
     @Test void unsupportedRequestsRemainRefused() throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         for (var id : List.of("I02-MI-coupleSpouseDiesRmdConvertCondDeathSched", "I01-MI-missingElection",
-                "I01-FL-single", "I02-FL-single", "I03-FL-couplePrimaryDiesBen", "I04-FL-couplePrimaryDies",
+                "I01-FL-single", "I02-FL-single", "I03-FL-couplePrimaryDiesBen", "I04-FL-couplePrimaryDiesBen",
                 "I05-MI-coupleSpouseDies", "I06-MI-coupleSpouseDies")) {
             var plan = fixtures.create(id).plan();
             var proposed = extend(plan, true);
             var scheduling = RothConversionConfiguration.scheduling(plan, true);
             assertEquals(id.equals("I01-FL-single") || id.equals("I02-FL-single")
-                    || id.equals("I03-FL-couplePrimaryDiesBen"), scheduling.supported(), id);
+                    || id.equals("I03-FL-couplePrimaryDiesBen") || id.equals("I04-FL-couplePrimaryDiesBen"), scheduling.supported(), id);
             assertFalse(scheduling.survivorIra(), id);
             var before = CompleteProjectionSnapshot.freeze(plan);
             assertThrows(IllegalArgumentException.class, () -> destinations.apply(plan, proposed), id);

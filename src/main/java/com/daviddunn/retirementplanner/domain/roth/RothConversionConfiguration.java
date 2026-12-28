@@ -106,7 +106,7 @@ public final class RothConversionConfiguration {
     }
 
     private static Scheduling independentOrFederalScheduling(RetirementPlan plan, RothConversionRequest proposed) {
-        if (plan.getIndependentTaxPolicy() != null && !plan.getIndependentTaxPolicy().estimatorWithoutNiit()
+        if (plan.getIndependentTaxPolicy() != null && !plan.getIndependentTaxPolicy().estimatorRequested()
                 && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) {
             return new Scheduling(false, false, "Versioned scheduling is unavailable for this state tax method.");
         }

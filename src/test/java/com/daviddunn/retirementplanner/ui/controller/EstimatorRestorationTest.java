@@ -306,8 +306,10 @@ class EstimatorRestorationTest {
         for (String route : List.of("I04null", "I04bas", "I04adv")) {
             var plan = fixtures.create(route + "-MI-single").plan();
             assertThrows(UnsupportedOperationException.class,
+                    () -> ProjectionEngine.projectBasicEstimated(plan, rules));
+            assertThrows(UnsupportedOperationException.class,
                     () -> ProjectionEngine.projectIndependentEstimated(plan, rules));
-            assertThrows(UnsupportedOperationException.class, () ->
+            assertThrows(NullPointerException.class, () ->
                     new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
                             rules, null, plan.getBasicStateTaxEstimatorAssumptions()));
         }

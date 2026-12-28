@@ -36,7 +36,10 @@ class EstimatorDesktopTest {
             "I03bas,true,MI-couplePrimaryDiesNoExposurePensionSurv,1568.64",
             "I03adv,false,MI-coupleSpouseDiesNoExposureSpouseOnlyPensionSurv,1568.64",
             "I03adv,false,MI-product-SEP_IRA-PRIMARY,1535.32",
-            "I03null,true,MI-coupleBothPensionBrokerRothEmployerReserve,3060.00"})
+            "I03null,true,MI-coupleBothPensionBrokerRothEmployerReserve,3060.00",
+            "I04null,true,MI-positiveClean,17821.38", "I04null,false,MI-positiveClean,17821.38",
+            "I04bas,true,MI-positiveClean,17821.38", "I04bas,false,MI-positiveClean,17821.38",
+            "I04adv,true,MI-positiveClean,17821.38", "I04adv,false,MI-positiveClean,17821.38"})
     void reviewAndRecalculateFromResults(String route, boolean preference, String profile, String stateTax) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var plan = fixtures.create(route + "-" + profile).plan();
@@ -97,6 +100,12 @@ class EstimatorDesktopTest {
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
                 Label range = field(results, "projectionRangeLabel");
                 assertTrue(range.getText().contains(stateTax), range::getText);
+                if (route.startsWith("I04")) {
+                    assertTrue(range.getText().contains("NIIT: CALCULATED"), range::getText);
+                    var year = controller.peekCurrentProjection().getFirstYear();
+                    assertEquals(new BigDecimal("218.88"), year.getIncomeSources().stream()
+                            .flatMap(source -> source.niit().stream()).findFirst().orElseThrow().tax());
+                }
                 controller.saveCurrentAsBaseline("Reviewed " + saved.planningRate() + "%");
                 AssumptionsView assumptions = field(window.get(), "assumptionsView");
                 var editor = assumptions.planningModeView();

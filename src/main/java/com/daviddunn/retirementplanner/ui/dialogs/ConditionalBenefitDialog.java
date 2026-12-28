@@ -76,7 +76,7 @@ public final class ConditionalBenefitDialog extends Dialog<ConditionalBenefitDef
 
     public ConditionalBenefitDialog(RetirementPlan plan, ConditionalBenefitDefinition existing, boolean duplicate) {
         this.plan = Objects.requireNonNull(plan);
-        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(plan);
+        boolean estimator = TaxPolicyResolution.independentEstimator(plan);
         boolean arkansas = !estimator
                 && plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() == StateTaxJurisdiction.AR;
         arkansasLifeForm = arkansas && (existing == null || existing.excludesLifePrincipal());

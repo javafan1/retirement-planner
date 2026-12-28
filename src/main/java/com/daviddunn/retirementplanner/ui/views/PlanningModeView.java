@@ -291,7 +291,7 @@ public final class PlanningModeView extends VBox {
                 case OFF -> "State and local income tax calculations are bypassed. Available in both Basic and Advanced modes.";
                 case ON -> "The existing legacy calculation route is preserved. An implicit Basic mode does not select the Basic State Estimator.";
                 case BASIC -> "The legacy estimator supports single-person plans only. For married households, "
-                        + "use the independent State Estimator above. Both estimators exclude NIIT.";
+                        + "use the independent State Estimator above. This choice keeps NIIT off.";
                 default -> "Uses the existing individual state income tax calculator for the selected state, where supported. Available in Advanced mode.\n\n"
                         + "Some account types, income sources and spousal succession scenarios remain subject to existing state-specific calculation restrictions.";
             });
@@ -303,7 +303,7 @@ public final class PlanningModeView extends VBox {
         show(details, DETAILED.equals(route) || ON.equals(route));
         boolean estimate = BASIC.equals(route);
         estimator.setVisible(estimate);
-        boolean needsBasic = !TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
+        boolean needsBasic = !TaxPolicyResolution.independentEstimator(plan)
                 && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC;
         boolean pending = pendingEstimator || needsBasic || plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction() != state;
         estimatorNotice.setText(pendingEstimator ? "Apply Configuration before reviewing the estimator."

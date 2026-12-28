@@ -241,7 +241,28 @@ final class ApprovedAdmissions {
         return Collections.unmodifiableMap(result);
     }
 
+    private static final Transition STRICT_ESTIMATOR = new Transition("EST8", "",
+            "The state tax estimator with NIIT on is not supported.", "UnsupportedOperationException",
+            "independent admission", "PERSISTENCE_ONLY_CONFIGURATION", "independent", "V4", "21", Map.of());
+
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
+        if (id.startsWith("I04")) {
+            assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
+            assertEquals(STRICT_ESTIMATOR.diagnostic(), row.get("Refusal message"), id);
+            assertEquals(STRICT_ESTIMATOR.classification(), row.get("Restriction classification"), id);
+            // Each decision is checked against both protected counterparts after all rows have run.
+            if ("CALCULATED".equals(result.get("outcome"))) {
+                assertEquals(4, result.get("authority"), id);
+                assertEquals(21, result.get("schema"), id);
+                assertEquals("INDEPENDENT_ESTIMATOR_NIIT_ON_V1", result.get("stamp"), id);
+                result.put("registerClassification", "APPROVED_EST8_STRICT");
+            } else {
+                assertEquals("EXPECTED_REFUSAL", result.get("outcome"), id);
+                assertNotEquals(STRICT_ESTIMATOR.diagnostic(), result.get("msg"), id);
+                result.put("registerClassification", "STRICT_ESTIMATOR_REFUSAL");
+            }
+            return true;
+        }
         var account = ESTIMATOR_ACCOUNTS.get(id);
         var admission = CONVERSIONS.getOrDefault(id, CONDITIONAL.getOrDefault(id, BENEFITS.get(id)));
         if (SUCCESSION.containsKey(id)) {
@@ -374,8 +395,25 @@ final class ApprovedAdmissions {
         return Path.of("target", "est6-tax-" + stream + ".jsonl");
     }
 
+    private static Path estimatorSeven(String stream) {
+        return Path.of("target", "est7-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructEstimatorSeven(String stream) throws IOException {
+        var input = Path.of("target", "tax-" + stream + ".jsonl");
+        var changes = new HashMap<String, Transition>();
+        for (var line : Files.readAllLines(input)) {
+            String id = JSON.readTree(line).required("id").asText();
+            if (id.startsWith("I04")) assertNull(changes.put(id, STRICT_ESTIMATOR));
+        }
+        assertEquals(105, changes.size());
+        var previous = reverse(stream, changes, input);
+        Files.writeString(estimatorSeven(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorSix(String stream) throws IOException {
-        var previous = reverse(stream, SUCCESSION, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, SUCCESSION, estimatorSeven(stream));
         Files.writeString(estimatorSix(stream), previous);
         return digest(previous);
     }
@@ -454,7 +492,10 @@ final class ApprovedAdmissions {
                 case "capability" -> {
                     row.remove("observedNiit");
                     boolean growth = id.equals("I02-MI-singleCashGrow");
-                    if (BOUNDED.containsKey(id)) {
+                    if (old == STRICT_ESTIMATOR) {
+                        row.put("boundary", "CONFIGURATION").put("detail", old.diagnostic())
+                                .put("niit", "UNAVAILABLE").put("requiredEvidence", "UNRESOLVED");
+                    } else if (BOUNDED.containsKey(id)) {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("BOUNDED_NIIT", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");

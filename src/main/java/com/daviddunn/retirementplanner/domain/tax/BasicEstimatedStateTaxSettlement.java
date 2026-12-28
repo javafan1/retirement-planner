@@ -47,10 +47,13 @@ public record BasicEstimatedStateTaxSettlement(
                 || sum(sources, Kind.ROTH_CONVERSION).compareTo(executedConversion) != 0) {
             throw new IllegalArgumentException("Basic state estimate does not match the annual distributions or conversion.");
         }
-        if (federal.niit().isPresent() || sources.stream().anyMatch(source -> source.niit().isPresent()
-                || source.calculationMode().orElse(null)
-                    == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED)) {
-            throw new IllegalArgumentException("Basic state estimate cannot carry Advanced calculation evidence.");
+        var receipts = sources.stream().flatMap(source -> source.niit().stream()).toList();
+        if (!receipts.equals(federal.niit().stream().toList())
+                || federal.niit().filter(value -> value.boundedExclusions() != null).isPresent()
+                || sources.stream().anyMatch(source -> source.calculationMode().isPresent()
+                        && (!receipts.isEmpty() || source.calculationMode().orElseThrow()
+                                == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED))) {
+            throw new IllegalArgumentException("Estimator NIIT evidence differs from its federal calculation.");
         }
         var grossSocialSecurity = sources.stream().filter(row -> row.kind() == Kind.SOCIAL_SECURITY)
                 .map(IncomeSourceAttribution::grossAmount).reduce(BigDecimal.ZERO, BigDecimal::add);

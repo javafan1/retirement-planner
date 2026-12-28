@@ -14,9 +14,9 @@ public sealed interface TaxPolicyResolution {
     Optional<IndependentPlanTaxPolicy> independent();
 
     /** Explicit estimator selection only. Review and worker admission are still required. */
-    static boolean independentEstimatorWithoutNiit(RetirementPlan plan) {
+    static boolean independentEstimator(RetirementPlan plan) {
         var policy = plan == null ? null : plan.getIndependentTaxPolicy();
-        return policy != null && policy.estimatorWithoutNiit();
+        return policy != null && policy.estimatorRequested();
     }
 
     /**

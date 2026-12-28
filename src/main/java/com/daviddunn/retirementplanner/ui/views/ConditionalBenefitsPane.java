@@ -119,7 +119,7 @@ public final class ConditionalBenefitsPane extends VBox {
         table.getItems().setAll(value == null ? List.of() : value.getConditionalBenefits());
         if (previous != null) table.getItems().stream().filter(item -> item.id().equals(previous.id()))
                 .findFirst().ifPresent(item -> table.getSelectionModel().select(item));
-        boolean estimator = TaxPolicyResolution.independentEstimatorWithoutNiit(value);
+        boolean estimator = TaxPolicyResolution.independentEstimator(value);
         boolean arkansas = value != null && !estimator && value.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction()
                 == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.AR;
         add.setText(arkansas ? "Add Life Insurance Death Benefit" : "Add Conditional Benefit");
@@ -138,7 +138,8 @@ public final class ConditionalBenefitsPane extends VBox {
                 ? "An Arkansas life insurance death benefit requires another modeled household member as beneficiary." : "");
         if (value != null && !value.getConditionalBenefits().isEmpty()) {
             try {
-                if (estimator) NonqualifiedAnnuityAdmission.requireSupported(value, false, false);
+                if (estimator) NonqualifiedAnnuityAdmission.requireSupported(value, false,
+                        !value.getIndependentTaxPolicy().estimatorWithoutNiit());
                 else ConditionalBenefitAdmission.requireDeterministicSupported(value);
             } catch (UnsupportedOperationException unsupported) {
                 notice.setText("Definitions are saved. " + unsupported.getMessage());

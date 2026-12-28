@@ -73,10 +73,10 @@ class IndependentTaxPolicyPersistenceTest {
             assertEquals(id, controller.getCurrentPlan().getPlanId());
             assertNull(controller.getAcceptedProjectionSnapshot());
             assertTrue(controller.blocksFreshBasicAnalysis());
-            if (options.stateMode() != StateIncomeTaxMode.OFF
-                    && !(options.stateMode() == StateIncomeTaxMode.FIFTY_STATES)
-                    && !(options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.OFF)) {
-                assertThrows(UnsupportedOperationException.class, controller::beginIndependentTaxProjection);
+            if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.ON) {
+                var refusal = assertThrows(ApplicationController.BasicProjectionUnavailable.class,
+                        controller::beginIndependentTaxProjection);
+                assertTrue(refusal.getMessage().contains("pension"), refusal::getMessage);
                 assertNull(controller.getAcceptedProjectionSnapshot());
             }
 

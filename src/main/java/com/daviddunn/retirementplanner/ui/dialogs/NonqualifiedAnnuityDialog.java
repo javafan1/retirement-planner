@@ -38,7 +38,7 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
         boolean usesFederalSplit = policy.independent()
                 .map(p -> p.federalOnlyWithoutNiit() || p.estimatorWithoutNiit()).orElse(false);
         boolean stateEnabled = !usesFederalSplit && policy.independent()
-                .map(p -> p.options().stateMode() != com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.OFF)
+                .map(p -> p.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES)
                 .orElse(true);
         var identity = existing == null || duplicate ? UUID.randomUUID() : existing.id();
         setTitle(existing == null || duplicate ? "Add Nonqualified Income Annuity" : "Edit Nonqualified Income Annuity");

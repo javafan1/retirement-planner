@@ -446,12 +446,15 @@ public class ProjectionEngine {
                         "Survivor IRA sourcing requires an eligible original IRA.");
             }
         }
+        if (plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON) {
+            FederalRetirementCapability.requireStrictEstimatorSources(plan, rules, decision);
+        }
         return decision;
     }
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
         var policy = plan.getIndependentTaxPolicy();
-        return unsupportedEstimatedAccount(plan, policy != null && policy.estimatorWithoutNiit());
+        return unsupportedEstimatedAccount(plan, policy != null && policy.estimatorRequested());
     }
 
     private static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan, boolean independent) {
@@ -508,19 +511,31 @@ public class ProjectionEngine {
 
     public static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
-        return projectBasicEstimated(plan, binding, false);
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy != null && policy.estimatorRequested() && policy.options().niitMode() == NiitCalculationMode.ON) {
+            throw new UnsupportedOperationException("The legacy estimator cannot price independent NIIT.");
+        }
+        return projectBasicEstimated(plan, binding, false, null);
     }
 
     public static ProjectionExecutionResult projectIndependentEstimated(RetirementPlan plan,
             com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding) {
+        return projectIndependentEstimated(plan, binding, null);
+    }
+
+    public static ProjectionExecutionResult projectIndependentEstimated(RetirementPlan plan,
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding,
+            FrozenNiitRules niitRules) {
         var policy = java.util.Objects.requireNonNull(plan.getIndependentTaxPolicy());
-        if (!policy.estimatorWithoutNiit())
-            throw new UnsupportedOperationException("Independent estimator execution requires NIIT off.");
-        return projectBasicEstimated(plan, binding, true);
+        if (!policy.estimatorRequested() || (policy.options().niitMode() == NiitCalculationMode.ON) != (niitRules != null)) {
+            throw new UnsupportedOperationException("Independent estimator requires matching frozen NIIT rules.");
+        }
+        return projectBasicEstimated(plan, binding, true, niitRules);
     }
 
     private static ProjectionExecutionResult projectBasicEstimated(RetirementPlan plan,
-            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding, boolean independent) {
+            com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules binding, boolean independent,
+            FrozenNiitRules niitRules) {
         var rules = java.util.Objects.requireNonNull(binding, "Frozen Basic government rules are required.").rules();
         var assumptions = plan.getBasicStateTaxEstimatorAssumptions();
         var planning = plan.getPlanningAssumptions();
@@ -540,10 +555,13 @@ public class ProjectionEngine {
         var decision = independent ? requireEstimatedRetirement(plan, rules) : null;
         if (!independent) SpousalInheritanceAdmission.requireSafeLiveFallback(plan);
         boolean succession = independent && decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
-        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding, independent,
-                independent ? plan.getAccountPortfolio().getAccounts() : List.of());
         var funding = new TaxFundingCalculator().withoutStateLocalTax();
-        if (independent) funding = funding.withNiitMode(com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF);
+        if (independent) {
+            funding = niitRules == null ? funding.withNiitMode(NiitCalculationMode.OFF)
+                    : funding.withFrozenNiitRules(niitRules);
+        }
+        var estimatedPolicy = new AnnualStateTaxPolicy.Estimated(assumptions, binding, independent,
+                independent ? plan.getAccountPortfolio().getAccounts() : List.of(), funding.federalPricing());
         var engine = new ProjectionEngine(funding, null, false, true,
                 false, succession && needsOwnerAccessibleSuccessorPolicy(plan), rules, estimatedPolicy);
         var workers = succession ? engine.bindSuccession(plan, decision, null, true) : new Succession(null, null);
@@ -609,7 +627,7 @@ public class ProjectionEngine {
         var request = plan.getRothConversionRequest();
         if (!RothConversionRequest.usesVersionedExecution(request)) return;
         var policy = plan.getIndependentTaxPolicy();
-        if (policy != null && policy.options().stateMode() != StateIncomeTaxMode.OFF
+        if (policy != null && policy.options().stateMode() != StateIncomeTaxMode.OFF && !policy.estimatorRequested()
                 || !noProjectedDeath(plan) && !isEmptySpousalRetirementSuccession(plan, true)) {
             throw new RothConversionRequest.SchedulingUnavailable(
                     "Ordinary federal version-1 scheduling requires state tax OFF and no retirement succession.");
@@ -694,7 +712,7 @@ public class ProjectionEngine {
     public static boolean supportsFederalOnlyRothEmployerSetup(RetirementPlan plan) {
         if (!hasOriginalRothEmployer(plan)) return false;
         if (plan.getIndependentTaxPolicy() != null) {
-            if (!plan.getIndependentTaxPolicy().estimatorWithoutNiit()
+            if (!plan.getIndependentTaxPolicy().estimatorRequested()
                     && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) return false;
             return FederalRetirementCapability.requireSetup(plan, plan.getRothConversionRequest())
                     .retirement().status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
@@ -2523,6 +2541,10 @@ public class ProjectionEngine {
 
         List<IncomeSourceAttribution> annualSources = basicFunding != null ? basicFunding.income().getIncomeSources()
                 : arkansas == null ? taxFundingResult.getIncomeSources() : arkansas.funding().incomeSources();
+        if (basicFunding != null && federalTaxCalculation.niit().isPresent()) {
+            annualSources = new java.util.ArrayList<>(annualSources);
+            annualSources.add(IncomeSourceAttribution.niit(federalTaxCalculation.niit().orElseThrow(), calendarYear));
+        }
         if (pricing.funding().usesBoundedNiit()) {
             boolean brokerage = investableAtOpening.getAccountBalances().stream().anyMatch(position ->
                     position.getAccount().getType() == AccountType.BROKERAGE && position.getBalance().signum() > 0);

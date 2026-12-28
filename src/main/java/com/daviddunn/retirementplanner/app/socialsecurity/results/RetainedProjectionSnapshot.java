@@ -588,13 +588,13 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     private boolean requiresEstimatorReplay() {
         return schemaVersion == BASIC_ESTIMATED_SCHEMA && (rothSuccession != null || spousal401kRollovers != null
                 || beneficiaryIraObligations != null || years.stream().flatMap(year -> year.sources().stream())
-                        .anyMatch(row -> row.successorRmdTreatment() != null || row.successorOrdinaryTreatment() != null
-                                || row.destination() != null && row.account() != null
+                        .anyMatch(row -> row.niit() != null || row.successorRmdTreatment() != null
+                                || row.successorOrdinaryTreatment() != null || row.destination() != null && row.account() != null
                                     && at(accounts, row.account().account()).owner() != row.owner()));
     }
 
     public Projection restoreProjection() {
-        if (requiresEstimatorReplay()) throw new IllegalArgumentException("Estimator succession requires frozen economic replay.");
+        if (requiresEstimatorReplay()) throw new IllegalArgumentException("Estimator succession or NIIT requires frozen economic replay.");
         var identities = accounts.stream().map(AccountData::restore).toList();
         if (schemaVersion == SPOUSAL_IRA_RMD_SCHEMA || schemaVersion == SPOUSAL_401K_ROLLOVER_SCHEMA
                 || schemaVersion == SPOUSAL_BENEFICIARY_IRA_SCHEMA || schemaVersion == SPOUSAL_BENEFICIARY_401K_SCHEMA

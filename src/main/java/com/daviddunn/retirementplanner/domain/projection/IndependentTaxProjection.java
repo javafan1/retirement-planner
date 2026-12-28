@@ -43,6 +43,11 @@ public final class IndependentTaxProjection {
                 || policy.options().niitMode() != NiitCalculationMode.ON) {
             return java.util.Optional.empty();
         }
+        return niitScope(plan);
+    }
+
+    // T04 shares the federal classification, but keeps the estimator's V4 replay contract.
+    static java.util.Optional<FederalScope> niitScope(RetirementPlan plan) {
         var death = FederalRetirementDecision.exposedDeath(plan);
         boolean specialist = hasSpecialistProducts(plan);
         // Strict IRA succession covers a mixed Roth schedule when the deceased has an

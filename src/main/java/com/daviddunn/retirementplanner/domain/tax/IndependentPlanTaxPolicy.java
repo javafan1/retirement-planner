@@ -13,6 +13,10 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
         return options.stateMode() == StateIncomeTaxMode.OFF && options.niitMode() == NiitCalculationMode.OFF;
     }
 
+    public boolean estimatorRequested() {
+        return options.stateMode() == StateIncomeTaxMode.ESTIMATOR;
+    }
+
     public boolean estimatorWithoutNiit() {
         return options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.OFF;
     }
@@ -26,8 +30,6 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
             if (residence != com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI) {
                 throw new UnsupportedOperationException("Independent detailed state taxation supports Michigan only.");
             }
-        } else if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.ON) {
-            throw new UnsupportedOperationException("The state tax estimator with NIIT on is not supported.");
         }
     }
 

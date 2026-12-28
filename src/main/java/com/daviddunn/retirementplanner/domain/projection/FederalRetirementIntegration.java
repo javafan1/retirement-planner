@@ -45,7 +45,7 @@ public final class FederalRetirementIntegration {
         if (independent == null) {
             // A legacy modeled-NIIT request must use its selected frozen authority.
             if (FinancialCalculationPolicy.modelsNiit(plan)) throw unavailableProfile(decision);
-        } else if (independent.options().stateMode() != StateIncomeTaxMode.OFF
+        } else if (independent.options().stateMode() != StateIncomeTaxMode.OFF && !independent.estimatorRequested()
                 || independent.options().niitMode() == NiitCalculationMode.ON
                         && (!supportsStrictIraSuccession(plan)
                             || !successorAccess && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan))) {

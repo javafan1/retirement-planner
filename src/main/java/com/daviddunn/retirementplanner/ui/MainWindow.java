@@ -1275,7 +1275,7 @@ public class MainWindow {
         String name = independentFederal ? "federal projection" : basic ? "Basic estimated projection" : "Arkansas projection";
         try {
             var plan = controller.getCurrentPlan();
-            if (basic && independent && plan.getIndependentTaxPolicy().estimatorWithoutNiit()
+            if (basic && independent && plan.getIndependentTaxPolicy().estimatorRequested()
                     && !prepareRothRollovers(plan)) return;
             var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
             arkansasProgress = feedback;

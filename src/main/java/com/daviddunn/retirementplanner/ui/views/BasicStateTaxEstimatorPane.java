@@ -84,7 +84,7 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         notice.setWrapText(true);
         status.setWrapText(true);
         summary.setWrapText(true);
-        InputHelp.install(conversion, "For independent ESTIMATOR with NIIT off, enter 0 to 100% of the taxable amount "
+        InputHelp.install(conversion, "For independent ESTIMATOR, enter 0 to 100% of the taxable amount "
                 + "actually converted to a Roth IRA. Tax-funding withdrawals follow their own treatment. "
                 + "Legacy Basic does not support active conversions.");
         var details = new TitledPane("Expanded estimation assumptions", new VBox(8,
@@ -95,7 +95,7 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         details.setId("basic-state-details");
         details.setExpanded(false);
         InputHelp.install(rate, "Enter a planning percentage from 0 through 20. A catalog rate, where available, is a starting suggestion for review.");
-        InputHelp.install(socialSecurity, "For independent ESTIMATOR with NIIT off, enter 0 to 100% of federally taxable Social Security. A zero inclusion still allows federal tax on benefits. Legacy Basic does not support positive benefits.");
+        InputHelp.install(socialSecurity, "For independent ESTIMATOR, enter 0 to 100% of federally taxable Social Security. A zero inclusion still allows federal tax on benefits. Legacy Basic does not support positive benefits.");
         InputHelp.install(pension, "Enter the percentage of federally taxable pension and annuity income included in the estimate.");
         InputHelp.install(pretax, "Enter the percentage of taxable traditional retirement distributions, including required minimum distributions.");
         InputHelp.install(deduction, "Enter an optional nonnegative annual dollar deduction for the estimate.");
@@ -137,11 +137,11 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         if (plan != next) initialReferencePending = settings == null;
         boolean reload = plan != next || !Objects.equals(saved, settings);
         plan = next;
-        householdPolicy.setVisible(TaxPolicyResolution.independentEstimatorWithoutNiit(next)
+        householdPolicy.setVisible(TaxPolicyResolution.independentEstimator(next)
                 && next.getHousehold().hasSpouse());
         setText(householdPolicy.isVisible() ? "Household State Income Tax Estimator" : "Basic State Income Tax Estimator");
         saved = settings;
-        setVisible(TaxPolicyResolution.independentEstimatorWithoutNiit(plan)
+        setVisible(TaxPolicyResolution.independentEstimator(plan)
                 || FinancialCalculationPolicy.resolved(plan) == FinancialCalculationMode.BASIC);
         if (reload) reset();
         else refreshStatus();

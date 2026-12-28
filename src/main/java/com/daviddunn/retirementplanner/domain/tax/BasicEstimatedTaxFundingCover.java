@@ -27,7 +27,7 @@ import java.util.function.UnaryOperator;
 
 /** Bounded estimator pricing. The caller owns account eligibility and household settlement. */
 public final class BasicEstimatedTaxFundingCover {
-    // validate rejects modeled NIIT before any price, including the adjacent-cent proof.
+    // Legacy and explicit OFF callers retain the original pricing.
     private static final FederalTaxCalculator FEDERAL = new FederalTaxCalculator(NiitCalculationMode.OFF, null);
     private static final int MAX_ITERATIONS = 100;
     private static final BigDecimal CENT = new BigDecimal("0.01");
@@ -107,19 +107,25 @@ public final class BasicEstimatedTaxFundingCover {
 
     private static Result solve(Request request, BoundedNiitAuthority brokerage,
             Optional<HouseholdSocialSecurityResult> selected) {
-        return solve(request, brokerage, selected, WithdrawalStrategyFactory.create(request.strategy()), null);
+        return solve(request, brokerage, selected, WithdrawalStrategyFactory.create(request.strategy()), null, FEDERAL);
     }
 
     /** Carry the annual survivor restrictions and attribution through every trial, including the cent proof. */
     public static Result solveIndependent(Request request, BoundedNiitAuthority brokerage,
             HouseholdSocialSecurityResult selected, WithdrawalStrategy strategy,
             UnaryOperator<IncomeSourceAttribution> attribute) {
-        return solve(request, brokerage, Optional.of(selected), strategy, attribute);
+        return solveIndependent(request, brokerage, selected, strategy, attribute, FEDERAL);
+    }
+
+    public static Result solveIndependent(Request request, BoundedNiitAuthority brokerage,
+            HouseholdSocialSecurityResult selected, WithdrawalStrategy strategy,
+            UnaryOperator<IncomeSourceAttribution> attribute, FederalTaxCalculator federal) {
+        return solve(request, brokerage, Optional.of(selected), strategy, attribute, Objects.requireNonNull(federal));
     }
 
     private static Result solve(Request request, BoundedNiitAuthority brokerage,
             Optional<HouseholdSocialSecurityResult> selected, WithdrawalStrategy strategy,
-            UnaryOperator<IncomeSourceAttribution> attribute) {
+            UnaryOperator<IncomeSourceAttribution> attribute, FederalTaxCalculator federal) {
         validate(request, Objects.requireNonNull(brokerage), selected);
         var portfolio = request.eligiblePortfolio();
         var capacity = attribute == null ? portfolio.getTotalBalance()
@@ -127,12 +133,12 @@ public final class BasicEstimatedTaxFundingCover {
                         .reduce(portfolio.getRetainedNonQualifiedAssets(), BigDecimal::add);
         var debit = BigDecimal.ZERO.setScale(2);
         for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
-            var candidate = price(request, strategy, attribute, debit);
+            var candidate = price(request, strategy, attribute, federal, debit);
             if (candidate.covers()) {
                 // Independently allocate and reprice the final and adjacent debits.
-                var last = price(request, strategy, attribute, debit);
+                var last = price(request, strategy, attribute, federal, debit);
                 var lower = debit.signum() == 0 ? Optional.<Candidate>empty()
-                        : Optional.of(price(request, strategy, attribute, debit.subtract(CENT)));
+                        : Optional.of(price(request, strategy, attribute, federal, debit.subtract(CENT)));
                 if (!last.covers() || lower.filter(Candidate::covers).isPresent()) {
                     throw new Refusal(Reason.ALLOCATION_MISMATCH,
                             "Final Basic funding coverage or minimum debit could not be verified.");
@@ -153,7 +159,7 @@ public final class BasicEstimatedTaxFundingCover {
     }
 
     private static Candidate price(Request request, WithdrawalStrategy strategy,
-            UnaryOperator<IncomeSourceAttribution> attribute, BigDecimal debit) {
+            UnaryOperator<IncomeSourceAttribution> attribute, FederalTaxCalculator calculator, BigDecimal debit) {
         var portfolio = request.eligiblePortfolio();
         var allocation = new ProjectedWithdrawalAllocator().allocateTaxFundingWithdrawal(portfolio, debit, strategy);
         var breakdown = allocation.getWithdrawalBreakdown();
@@ -171,7 +177,7 @@ public final class BasicEstimatedTaxFundingCover {
         var income = new TaxIncome(base.getPensionIncome(), base.getSocialSecurityIncome(),
                 base.getTaxDeferredWithdrawals().add(breakdown.getTaxDeferredWithdrawal()), base.getRothConversion(),
                 base.getTaxableInterestIncome(), sources).withConditionalOrdinaryIncome(base.getConditionalOrdinaryIncome());
-        var federal = FEDERAL.calculate(income, request.filingStatus(), request.rules());
+        var federal = calculator.calculate(income, request.filingStatus(), request.rules());
         var state = BasicEstimatedStateTaxSettlement.price(request.assumptions(), request.residence(), income, federal,
                 request.context());
         return new Candidate(allocation, income, federal, state, request.householdCash().add(debit));
@@ -194,7 +200,7 @@ public final class BasicEstimatedTaxFundingCover {
                                 || source.niit().isPresent())) {
             throw new Refusal(Reason.UNSUPPORTED_INPUT,
                     selected.isPresent()
-                            ? "Estimator funding requires matching annual rules, selected benefits and pre-funding income with NIIT off."
+                            ? "Estimator funding requires matching annual rules, selected benefits and pre-funding income without policy or tax receipts."
                             : "Basic funding requires matching annual rules and income before tax funding, with Social Security and NIIT outside this proof.");
         }
         // Spending can exhaust an account before pricing. Check original identity even at zero balance.
