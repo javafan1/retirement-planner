@@ -103,7 +103,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1724, "EXPECTED_REFUSAL", 1327), totals);
+            assertEquals(Map.of("CALCULATED", 1764, "EXPECTED_REFUSAL", 1287), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -123,6 +123,12 @@ class TaxCompatibilityTest {
             capabilities.verify();
         }
         verifyEstimatorIntersection(output);
+        assertEquals("65ad9229fc796f596c58776d1a0a70e9cb7709b2eb38977b6f29d49a51713f72",
+                ApprovedAdmissions.reconstructR1("compatibility"));
+        assertEquals("b2b11c5a5f07080b218d54d5c9cbb07ae93f2d3f15c553f8af5899e8ccc503d2",
+                ApprovedAdmissions.reconstructR1("policy"));
+        assertEquals("62a7768b2cba08f958b1e41939e5393c716a9422b0630b4770345d7966768022",
+                ApprovedAdmissions.reconstructR1("capability"));
         assertEquals("4baa1691bf598218517dd9a8d6954ccf628bc1cb690d3e077f5847bb0116f474",
                 ApprovedAdmissions.reconstructEstimatorEight("compatibility"));
         assertEquals("171f32f75445f073520e2fab1fa89cb7728556366c152b83157a110798111c6a",
@@ -219,16 +225,16 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // EST-RESTORE-9. Only the 14 approved bounded T04 attempts change.
-        assertEquals("65ad9229fc796f596c58776d1a0a70e9cb7709b2eb38977b6f29d49a51713f72",
+        // PENSION-NIIT-RESTORE. Only the 40 approved primary requests change.
+        assertEquals("607c44943d848ef652a3e246501c56fdc42fb88e3c9a2419ef64428b13d2ef34",
                 digest(Files.readString(output)));
-        assertEquals("b2b11c5a5f07080b218d54d5c9cbb07ae93f2d3f15c553f8af5899e8ccc503d2",
+        assertEquals("c810d6958e9533ce0a83f2df77b22ef0629ff7192d7bb5791ea3b2378ac76813",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("62a7768b2cba08f958b1e41939e5393c716a9422b0630b4770345d7966768022",
+        assertEquals("82ec338c99184d6c1f871f151cef15f154711685c770913c57c3eb088ddaeb37",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 
-    // Compare every T04 attempt, including aliases, against the unchanged T02 and T03 streams.
+    // Compare every T04 attempt, including aliases, against T02 and T03. Also check T02 pension receipts against T01.
     private static void verifyEstimatorIntersection(Path output) throws Exception {
         var reader = JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         var rows = new HashMap<String, JsonNode>();
@@ -251,7 +257,10 @@ class TaxCompatibilityTest {
                 refused++;
                 continue;
             }
-            if (ApprovedAdmissions.BOUNDED_ESTIMATOR.contains(id)) {
+            if (ApprovedAdmissions.BOUNDED_PENSIONS.contains(id.substring(3))) {
+                assertEquals("APPROVED_PENSION_BOUNDED", actual.required("registerClassification").asText(), id);
+                bounded.add(id);
+            } else if (ApprovedAdmissions.BOUNDED_ESTIMATOR.contains(id)) {
                 assertEquals(10, federal.required("authority").asInt(), id);
                 assertEquals("APPROVED_EST9_BOUNDED", actual.required("registerClassification").asText(), id);
                 bounded.add(id);
@@ -277,7 +286,7 @@ class TaxCompatibilityTest {
                                     ? left.decimalValue().compareTo(right.decimalValue()) : left.equals(right) ? 0 : 1,
                             comparable), () -> id + " expected " + expected + " vs " + comparable);
                 } else if (bounded.contains(id)) {
-                    assertEquals("I04-FL-positive", id);
+                    assertTrue(Set.of("I04-FL-positive", "I04-FL-positivePension").contains(id), id);
                     var off = estimator.required("rows").get(i);
                     var tax = year.required("niit").decimalValue();
                     assertEquals(new BigDecimal("218.88"), tax);
@@ -299,10 +308,33 @@ class TaxCompatibilityTest {
                 }
             }
         }
-        assertEquals(47, strictAdmissions);
-        assertEquals(ApprovedAdmissions.BOUNDED_ESTIMATOR, bounded);
-        assertEquals(14, bounded.size());
-        assertEquals(44, refused);
+        assertEquals(63, strictAdmissions);
+        var expectedBounded = new HashSet<>(ApprovedAdmissions.BOUNDED_ESTIMATOR);
+        ApprovedAdmissions.BOUNDED_PENSIONS.forEach(suffix -> expectedBounded.add("I04" + suffix));
+        assertEquals(expectedBounded, bounded);
+        assertEquals(18, bounded.size());
+        assertEquals(24, refused);
+
+        for (var id : ApprovedAdmissions.PENSIONS.keySet()) {
+            var actual = rows.get(id).required("rows");
+            var control = rows.get((id.startsWith("I02") ? "I01" : "I03") + id.substring(3)).required("rows");
+            assertEquals(control.size(), actual.size(), id);
+            for (int i = 0; i < actual.size(); i++) {
+                var year = (ObjectNode) actual.get(i).deepCopy();
+                assertEquals(year.required("agi"), year.required("magi"), id);
+                var tax = year.required("niit").decimalValue();
+                if (id.endsWith("positivePension")) {
+                    assertEquals(new BigDecimal("218.88"), tax);
+                    assertEquals(0, new BigDecimal("336000").compareTo(year.required("magi").decimalValue()));
+                    continue;
+                }
+                assertEquals(0, tax.signum(), id);
+                year.remove(List.of("status", "niit", "bounded"));
+                assertTrue(control.get(i).equals((left, right) -> left.isNumber() && right.isNumber()
+                                ? left.decimalValue().compareTo(right.decimalValue()) : left.equals(right) ? 0 : 1,
+                        year), id + " " + year);
+            }
+        }
     }
 
     // This fixed register has one physical line per row and all fields quoted, including embedded JSON.

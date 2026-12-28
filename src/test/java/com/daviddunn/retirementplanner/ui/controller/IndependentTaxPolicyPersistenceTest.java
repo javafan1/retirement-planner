@@ -74,10 +74,12 @@ class IndependentTaxPolicyPersistenceTest {
             assertNull(controller.getAcceptedProjectionSnapshot());
             assertTrue(controller.blocksFreshBasicAnalysis());
             if (options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.ON) {
-                var refusal = assertThrows(ApplicationController.BasicProjectionUnavailable.class,
-                        controller::beginIndependentTaxProjection);
-                assertTrue(refusal.getMessage().contains("pension"), refusal::getMessage);
-                assertNull(controller.getAcceptedProjectionSnapshot());
+                var run = controller.beginIndependentTaxProjection();
+                run.completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+                assertEquals(ApplicationController.ControlledProjectionStatus.ACCEPTED,
+                        controller.finishControlledArkansasProjection(run));
+                assertTrue(controller.getAcceptedProjectionSnapshot().independentTaxDisclosure()
+                        .contains("Pension qualification has not been verified."));
             }
 
             save(controller, fork);

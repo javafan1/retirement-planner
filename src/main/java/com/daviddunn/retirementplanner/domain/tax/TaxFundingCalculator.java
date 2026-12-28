@@ -1,5 +1,7 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
+import com.daviddunn.retirementplanner.domain.income.HouseholdPensionIncomeCalculator.PensionIncomeResult;
+
 import com.daviddunn.retirementplanner.domain.tax.state.StateTaxUnavailableException;
 
 import java.util.Optional;
@@ -131,6 +133,20 @@ public final class TaxFundingCalculator {
 
     private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts,
             StateLocalTaxPolicy stateLocalTaxPolicy, NiitPricing niit) {
+        this(stateTaxService, canonicalTrialReceipts, stateLocalTaxPolicy, niit, null);
+    }
+
+    public TaxFundingCalculator withAnnualPensions(IndependentPlanTaxPolicy policy, PensionIncomeResult pensions) {
+        if (!PensionNiitPolicy.applies(policy) || stateLocalTaxPolicy != StateLocalTaxPolicy.DISABLED
+                || explicitNiitMode().orElse(null) != NiitCalculationMode.ON) {
+            throw new IllegalArgumentException("Pension exclusion requires independent federal or estimator NIIT.");
+        }
+        return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts,
+                stateLocalTaxPolicy, niit, Objects.requireNonNull(pensions));
+    }
+
+    private TaxFundingCalculator(ProductionStateTaxService stateTaxService, boolean canonicalTrialReceipts,
+            StateLocalTaxPolicy stateLocalTaxPolicy, NiitPricing niit, PensionIncomeResult pensions) {
         this.niit = niit;
         this.canonicalTrialReceipts = canonicalTrialReceipts;
         this.stateLocalTaxPolicy = stateLocalTaxPolicy;
@@ -139,7 +155,7 @@ public final class TaxFundingCalculator {
                 new TaxIncomeCalculator();
 
         this.federalTaxCalculator =
-                new FederalTaxCalculator(niit.mode(), niit.rules(), niit.bounded());
+                new FederalTaxCalculator(niit.mode(), niit.rules(), niit.bounded(), pensions);
 
         this.stateTaxService =
                 Objects.requireNonNull(stateTaxService);

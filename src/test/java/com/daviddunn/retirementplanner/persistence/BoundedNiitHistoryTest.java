@@ -266,6 +266,58 @@ public class BoundedNiitHistoryTest {
         }
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"I02", "I04"})
+    void pensionInputsAndAnnualReceiptsMustReplayTogether(String route) throws Exception {
+        var codec = new AnalysisSnapshotCodec();
+        var json = new ObjectMapper().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
+                .setNodeFactory(JsonNodeFactory.withExactBigDecimals(true));
+        for (String profile : List.of("couplePrimaryDiesPensionSurv", "positivePension", "all18Ben")) {
+            var plan = CompatibilityFixtures.planForResults(directory, route + "-MI-" + profile);
+            if (profile.equals("all18Ben")) {
+                plan.getHousehold().getPrimaryPerson().addIncomeSource(new com.daviddunn.retirementplanner.domain.income.Pension(
+                        "Original", com.daviddunn.retirementplanner.domain.model.AccountOwnership.PRIMARY,
+                        java.time.LocalDate.of(2026, 1, 1), null, BigDecimal.TEN, BigDecimal.ZERO, BigDecimal.ONE));
+            }
+            var origin = com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin.EMPLOYER_RETIREMENT_PLAN;
+            plan.getHousehold().getPrimaryPerson().getIncomeSources().stream()
+                    .filter(com.daviddunn.retirementplanner.domain.income.Pension.class::isInstance)
+                    .map(com.daviddunn.retirementplanner.domain.income.Pension.class::cast)
+                    .forEach(p -> p.setSourceOrigin(origin));
+            var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
+                    CompleteProjectionSnapshot.freeze(plan), BasicEstimatedGovernmentRules.captureBundled(),
+                    FrozenNiitRules.captureBundled(), plan.getBasicStateTaxEstimatorAssumptions());
+            var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute());
+            var snapshot = CompleteProjectionSnapshot.captureIndependentTaxPolicy(
+                    UUID.randomUUID(), inputs, completed, java.time.Instant.EPOCH);
+            var bytes = codec.encodeProjectionDocument(snapshot).bytes();
+            var root = (ObjectNode) json.readTree(new GZIPInputStream(new ByteArrayInputStream(bytes)));
+            var decoded = codec.decodeDocument(compress(json, root), CompleteProjectionSnapshot.class);
+            assertEquals(snapshot, decoded);
+            int index = profile.startsWith("couple") ? 1 : 0;
+            var year = decoded.restoreProjection().getYearAt(index);
+            assertEquals(origin, year.getIncomeSources().stream().flatMap(s -> s.pension().stream())
+                    .findFirst().orElseThrow().sourceOrigin());
+            for (String change : List.of("recipient", "original", "year", "taxable", "remove", "duplicate")) {
+                var altered = root.deepCopy();
+                var sources = (com.fasterxml.jackson.databind.node.ArrayNode) altered.at("/annual/years/" + index + "/sources");
+                var pension = StreamSupport.stream(sources.spliterator(), false).filter(s -> s.hasNonNull("pension"))
+                        .map(ObjectNode.class::cast).findFirst().orElseThrow();
+                switch (change) {
+                    case "recipient" -> pension.put("owner", pension.path("owner").asText().equals("PRIMARY") ? "SPOUSE" : "PRIMARY");
+                    case "original" -> ((ObjectNode) pension.path("pension")).put("owner", "SPOUSE");
+                    case "year" -> pension.put("taxYear", year.getCalendarYear() + 1);
+                    case "taxable" -> pension.put("taxable", BigDecimal.ZERO);
+                    case "remove" -> pension.putNull("pension");
+                    case "duplicate" -> sources.add(pension.deepCopy());
+                    default -> throw new AssertionError(change);
+                }
+                assertThrows(IOException.class, () -> codec.decodeDocument(compress(json, altered),
+                        CompleteProjectionSnapshot.class), profile + " " + change);
+            }
+        }
+    }
+
     private static String causeMessages(Throwable failure) {
         var text = new StringBuilder();
         for (var cause = failure; cause != null; cause = cause.getCause()) text.append(cause.getMessage()).append('\n');

@@ -12,6 +12,7 @@ import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 
@@ -42,6 +43,9 @@ public final class FederalRetirementIntegration {
             boolean successorAccess) {
         decision.requireSupported();
         var independent = plan.getIndependentTaxPolicy();
+        if (PensionNiitPolicy.applies(independent)) {
+            PensionNiitPolicy.requireSupported(independent, plan.getHousehold());
+        }
         if (independent == null) {
             // A legacy modeled-NIIT request must use its selected frozen authority.
             if (FinancialCalculationPolicy.modelsNiit(plan)) throw unavailableProfile(decision);

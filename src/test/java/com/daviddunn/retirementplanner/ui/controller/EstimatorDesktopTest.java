@@ -291,11 +291,17 @@ class EstimatorDesktopTest {
 
     @ParameterizedTest
     @CsvSource({"I01bas-MI-positiveClean,true,strict", "I03adv-MI-positive,false,bounded",
-            "I03null-MI-single,true,zero", "I03bas-MI-coupleBothPension,false,refusal"})
+            "I03null-MI-single,true,zero", "I03bas-MI-coupleBothPension,false,zero",
+            "I03bas-MI-coupleBothPension,false,refusal"})
     void independentNiitSelection(String id, boolean preference, String outcome) throws Exception {
         var plan = new CompatibilityFixtures(directory).create(id).plan();
         // File Save validates household fields that the calculation-only fixtures can omit.
         var household = plan.getHousehold();
+        if (outcome.equals("refusal")) {
+            ((com.daviddunn.retirementplanner.domain.income.Pension) household.getPrimaryPerson()
+                    .getIncomeSources().getFirst()).setSourceOrigin(
+                    com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin.OTHER_OR_SPECIAL_ARRANGEMENT);
+        }
         household.getPrimaryPerson().setMortalityCategory(MortalityCategory.MALE);
         if (household.hasSpouse()) household.getSpouse().setMortalityCategory(MortalityCategory.FEMALE);
         var policy = plan.getIndependentTaxPolicy();
@@ -373,7 +379,7 @@ class EstimatorDesktopTest {
                 ((Button) results.lookup("#recalculate-projection")).fire();
                 if (outcome.equals("refusal")) {
                     Label status = field(window[0], "statusLabel");
-                    assertTrue(status.getText().contains("Generic pension"), status::getText);
+                    assertTrue(status.getText().contains("Pension 0"), status::getText);
                     assertEquals(off.id(), controller.getAcceptedProjectionSnapshot().id());
                     assertEquals(NiitCalculationMode.ON, active.getIndependentTaxPolicy().options().niitMode());
                     assertFalse(controller.isArkansasProjectionRunning());

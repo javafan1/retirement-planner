@@ -1,5 +1,7 @@
 package com.daviddunn.retirementplanner.app.projection;
 
+import com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy;
+
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.baseline.RetirementPlanSnapshot;
 import com.daviddunn.retirementplanner.domain.benefit.BenefitEvaluationContext;
@@ -376,6 +378,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                         && account.getCurrentBalance().signum() > 0);
     }
 
+    public static final String PENSION_NIIT_DISCLOSURE = "Ordinary pension and survivor payments are modeled as taxable income "
+            + "in MAGI and excluded from investment income. Pension qualification has not been verified.";
+
+    private static String pensionDisclosure(RetirementPlanSnapshot inputs) {
+        return PensionNiitPolicy.applies(inputs.getIndependentTaxPolicy()) && PensionNiitPolicy.configured(inputs.getHousehold())
+                ? " | " + PENSION_NIIT_DISCLOSURE : "";
+    }
+
     public String independentTaxDisclosure() {
         if (!independentTaxPolicy()) return "";
         if (independentEstimator()) {
@@ -394,9 +404,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 disclosure += " | Brokerage basis is unknown. Income and gains from Brokerage are excluded."
                         + " Actual taxes, MAGI and Medicare premiums may differ.";
             }
-            return disclosure;
+            return disclosure + pensionDisclosure(inputs);
         }
-        if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED"
+        if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED" + pensionDisclosure(restoreInputs())
                 : "State income tax: OFF | NIIT: Not Modeled";
         boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
         String disclosure = "State income tax: Detailed State Calculations | Michigan | NIIT: "

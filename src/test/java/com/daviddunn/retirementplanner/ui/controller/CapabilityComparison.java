@@ -163,7 +163,8 @@ final class CapabilityComparison implements AutoCloseable {
             assertEquals(federal.needsOwnerAccessibleSuccessors(), observed.get("ownerAccessible"), id);
             row.put("observedProfile", profile);
         } else if (candidate.entry() == Entry.INDEPENDENT) {
-            boolean forward = ApprovedAdmissions.FORWARD.containsKey(id) || ApprovedAdmissions.BOUNDED.containsKey(id);
+            boolean forward = ApprovedAdmissions.FORWARD.containsKey(id) || ApprovedAdmissions.BOUNDED.containsKey(id)
+                    || id.startsWith("I02") && ApprovedAdmissions.BOUNDED_PENSIONS.contains(id.substring(3));
             assertEquals(forward ? FROZEN_INDEPENDENT_FEDERAL_VERSION : INDEPENDENT_FEDERAL_NIIT_VERSION, version, id);
             if (forward) {
                 assertEquals(candidate.federal().orElseThrow().needsOwnerAccessibleSuccessors(),
@@ -198,7 +199,7 @@ final class CapabilityComparison implements AutoCloseable {
     void verify() {
         assertTrue(discrepancies.isEmpty(), () -> String.join("\n", discrepancies));
         assertEquals(3063, counts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(1734, counts.get("EXACT_FAMILY"));
+        assertEquals(1774, counts.get("EXACT_FAMILY"));
         assertFalse(counts.containsKey("EXECUTION_ERROR"));
         assertEquals(142, bounded);
         assertEquals(50, estimatorStates.size());

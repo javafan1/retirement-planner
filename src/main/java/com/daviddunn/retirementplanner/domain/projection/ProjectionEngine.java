@@ -676,6 +676,19 @@ public class ProjectionEngine {
     /** One pricing context per run, including Medicare retries. The engine itself is reusable. */
     private record RunPricing(FinancialCalculationMode rawMode, TaxFundingCalculator funding,
             AnnualStateTaxPolicy settlement, RothConversionBracketFillCalculator bracketFill) {
+        RunPricing forPensions(IndependentPlanTaxPolicy policy, PensionIncomeResult receipts) {
+            if (!PensionNiitPolicy.applies(policy) || funding.explicitNiitMode().orElse(null) != NiitCalculationMode.ON
+                    || (receipts.sources().isEmpty() && receipts.total().signum() == 0)) {
+                return this;
+            }
+            var annual = funding.withAnnualPensions(policy, receipts);
+            var settlementPolicy = settlement instanceof AnnualStateTaxPolicy.Estimated estimated
+                    ? new AnnualStateTaxPolicy.Estimated(estimated.assumptions(), estimated.rules(), estimated.independent(),
+                            estimated.qualifiedRoth(), estimated.brokerage(), annual.federalPricing())
+                    : AnnualStateTaxPolicy.ordinary(annual);
+            return new RunPricing(rawMode, annual, settlementPolicy, new RothConversionBracketFillCalculator(annual));
+        }
+
         FinancialCalculationMode receiptMode() {
             return funding.explicitNiitMode().isPresent() ? null : rawMode;
         }
@@ -2018,6 +2031,7 @@ public class ProjectionEngine {
                 .collect(java.util.stream.Collectors.toUnmodifiableSet());
         Optional<PensionIncomeResult> pensionResult = Optional.of(householdPensionIncomeCalculator
                 .calculateWithSources(household, projectionDate, deathView));
+        pricing = pricing.forPensions(plan.getIndependentTaxPolicy(), pensionResult.orElseThrow());
         Optional<BigDecimal> authoritativePensionIncome = pensionResult.map(PensionIncomeResult::total);
 
         BigDecimal guaranteedIncome =

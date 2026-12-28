@@ -1,7 +1,7 @@
 package com.daviddunn.retirementplanner.domain.benefit;
 
 import com.daviddunn.retirementplanner.domain.model.*;
-import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import java.util.List;
 
@@ -57,8 +57,7 @@ public final class NonqualifiedAnnuityAdmission {
             if (definition.annuityTerms() == null && !definition.excludesLifePrincipal())
                 throw new NiitUnsupportedInputException("Other taxable conditional income has no supported NIIT source qualification.");
         }
-        if (plan.getHousehold().members().stream().flatMap(p -> p.getIncomeSources().stream()).anyMatch(Pension.class::isInstance))
-            throw new NiitUnsupportedInputException("Generic pension inputs cannot establish federal qualified-plan exclusion from NIIT.");
+        PensionNiitPolicy.requireSupported(stateTaxEnabled ? null : plan.getIndependentTaxPolicy(), plan.getHousehold());
         if (!permitsUnmodeledBrokerage && plan.getAccountPortfolio().getAccounts().stream()
                 .anyMatch(a -> a.getType() == AccountType.BROKERAGE && a.getCurrentBalance().signum() > 0))
             throw new NiitUnsupportedInputException("Brokerage assets have no supported realized-gain/basis attribution in this annuity release.");

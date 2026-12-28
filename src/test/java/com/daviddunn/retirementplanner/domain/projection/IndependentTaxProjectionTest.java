@@ -339,15 +339,23 @@ public class IndependentTaxProjectionTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"I02", "I02bas", "I02null"})
-    void strictSpecialistRejectsUnqualifiedPension(String route, @TempDir Path scratch) throws Exception {
+    void strictSpecialistPricesOrdinaryPensionAndRefusesPrivateContract(String route, @TempDir Path scratch) throws Exception {
         var plan = CompatibilityFixtures.planForResults(scratch, route + "-MI-singlePension");
         plan.getAccountPortfolio().addAccount(AccountFactory.create(AccountType.SEP_IRA, "SEP",
                 AccountOwnership.PRIMARY, new BigDecimal("10000")));
         var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
                 BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
         assertNull(frozen.scope());
-        var refusal = assertThrows(NiitUnsupportedInputException.class, frozen::execute);
-        assertTrue(refusal.getMessage().contains("Generic pension"));
+        var year = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute()).completedYears().getFirst();
+        var receipt = year.getIncomeSources().stream().flatMap(s -> s.niit().stream()).findFirst().orElseThrow();
+        money("0", receipt.tax());
+        money("36000", year.getGuaranteedIncome());
+        ((Pension) plan.getHousehold().getPrimaryPerson().getIncomeSources().getFirst()).setSourceOrigin(
+                com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin.INDIVIDUALLY_PURCHASED_CONTRACT);
+        var privateContract = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
+        var refusal = assertThrows(NiitUnsupportedInputException.class, privateContract::execute);
+        assertTrue(refusal.getMessage().contains("Pension 0"));
     }
 
     @ParameterizedTest

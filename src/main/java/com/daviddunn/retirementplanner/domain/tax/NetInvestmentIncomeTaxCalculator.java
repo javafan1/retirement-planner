@@ -1,5 +1,7 @@
 package com.daviddunn.retirementplanner.domain.tax;
 
+import com.daviddunn.retirementplanner.domain.income.HouseholdPensionIncomeCalculator.PensionIncomeResult;
+
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import java.math.BigDecimal;
@@ -24,12 +26,16 @@ public final class NetInvestmentIncomeTaxCalculator {
 
     NetInvestmentIncomeTaxCalculation calculate(TaxIncome income, FilingStatus status, BigDecimal magi,
             BoundedNiitAuthority bounded) {
+        return calculate(income, status, magi, bounded, 0, null);
+    }
+
+    NetInvestmentIncomeTaxCalculation calculate(TaxIncome income, FilingStatus status, BigDecimal magi,
+            BoundedNiitAuthority bounded, int year, PensionIncomeResult pensions) {
+        PensionNiitPolicy.reconcile(income, year, pensions);
         BigDecimal annuities = BigDecimal.ZERO;
         BigDecimal interest = BigDecimal.ZERO;
         BigDecimal distributions = BigDecimal.ZERO;
         BigDecimal conversions = BigDecimal.ZERO;
-        if (income.getPensionIncome().signum() != 0)
-            throw new NiitUnsupportedInputException("Pension qualified-plan facts are unavailable.");
         var attributed = bounded == null ? null : new HashSet<IncomeSourceAttribution>();
         for (var source : income.getIncomeSources()) {
             if (attributed != null && source.grossAmount().signum() > 0 && !attributed.add(source))
@@ -43,7 +49,7 @@ public final class NetInvestmentIncomeTaxCalculator {
                 case NONQUALIFIED_ANNUITY -> annuities = annuities.add(source.modeledTaxableAmount().orElseThrow());
                 case INTEREST -> interest = interest.add(source.modeledTaxableAmount().orElseThrow(
                         () -> new NiitUnsupportedInputException("Taxable personal interest amount is unknown.")));
-                case SOCIAL_SECURITY, NIIT_EVIDENCE, FINANCIAL_CALCULATION_POLICY -> { }
+                case PENSION, SOCIAL_SECURITY, NIIT_EVIDENCE, FINANCIAL_CALCULATION_POLICY -> { }
                 case CONDITIONAL_RECURRING, CONDITIONAL_LUMP_SUM -> {
                     if (source.modeledTaxableAmount().orElseThrow().signum() != 0)
                         throw new NiitUnsupportedInputException("Other conditional income lacks an investment-income classification.");
@@ -60,7 +66,7 @@ public final class NetInvestmentIncomeTaxCalculator {
                     if (source.modeledTaxableAmount().isEmpty() || source.modeledTaxableAmount().get().signum() != 0)
                         throw new NiitUnsupportedInputException("Nonqualified withdrawal has no supported recognized-income/basis split.");
                 }
-                case PENSION, DIVIDEND, CAPITAL_GAIN, OTHER -> throw new NiitUnsupportedInputException(
+                case DIVIDEND, CAPITAL_GAIN, OTHER -> throw new NiitUnsupportedInputException(
                         "Source " + source.kind() + " lacks supported federal NIIT qualification/recognition facts.");
             }
         }

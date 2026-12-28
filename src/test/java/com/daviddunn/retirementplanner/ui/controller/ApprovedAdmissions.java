@@ -241,6 +241,39 @@ final class ApprovedAdmissions {
         return Collections.unmodifiableMap(result);
     }
 
+    // Exact R1 primary suffixes. ON is the independent global-preference control.
+    static final Set<String> BOUNDED_PENSIONS = Set.of("-FL-positivePension", "-MI-singleRetainGrow",
+            "-MI-couplePrimaryDiesFullNoBenefitSchedOwner", "-MI-coupleSpouseDiesFullNoBenefitSchedBen");
+    private static final Set<String> STRICT_PENSIONS = Set.of(
+            "-MI-singlePension", "ON-MI-singlePension", "-MI-singlePensionClass", "-MI-singlePensionSS",
+            "-MI-singleMultiPension", "-MI-singleRmdPension", "-MI-singleRmdPensionConvert", "-MI-singleRmdPensionSS",
+            "-MI-couplePension", "-MI-coupleSpouseOnlyPension", "-MI-coupleBothPension",
+            "-MI-couplePrimaryDiesPension", "-MI-couplePrimaryDiesPensionSurv", "-MI-coupleSpouseDiesBothPensionSurv",
+            "-MI-couplePrimaryDiesNoExposurePension", "-MI-couplePrimaryDiesNoExposurePensionSurv");
+    static final Map<String, Transition> PENSIONS = pensionAdmissions();
+
+    private static Map<String, Transition> pensionAdmissions() {
+        var changes = new HashMap<String, Transition>();
+        for (var suffix : java.util.stream.Stream.concat(STRICT_PENSIONS.stream(), BOUNDED_PENSIONS.stream()).toList()) {
+            boolean bounded = BOUNDED_PENSIONS.contains(suffix);
+            String group = bounded ? "PENSION_BOUNDED" : "PENSION_STRICT";
+            boolean succession = suffix.contains("Dies") && !suffix.contains("NoExposure");
+            String pension = "This annuity-enabled calculation cannot establish complete NIIT treatment: "
+                    + "Generic pension inputs cannot establish federal qualified-plan exclusion from NIIT. "
+                    + "Original inputs and previous results are preserved.";
+            String unavailable = "Spousal IRA RMD treatment unavailable (" + (bounded ? 2035 : 2027)
+                    + "). Federal Traditional IRA succession is supported, but the selected calculation mode is unavailable.";
+            changes.put("I02" + suffix, new Transition(group, "", succession ? unavailable : pension,
+                    succession ? "SpousalIraRmdUnavailable" : "NiitUnsupportedInputException",
+                    "controlled execution/publication", succession ? "ARCHITECTURAL_ADMISSION_COUPLING"
+                            : "UNSUPPORTED_INCOME_CLASSIFICATION", "independent", bounded ? "V10" : "V4", "16", Map.of()));
+            changes.put("I04" + suffix, new Transition(group, "", pension, "BasicProjectionUnavailable",
+                    "independent admission", "STRICT_ESTIMATOR_REFUSAL", "independent", "V4", "21", Map.of()));
+        }
+        assertEquals(40, changes.size());
+        return Map.copyOf(changes);
+    }
+
     static final Set<String> BOUNDED_ESTIMATOR = Set.of(
             "I04-FL-positive", "I04-FL-positiveBelow", "I04-MI-all18Owner", "I04-MI-all18Ben",
             "I04-MI-singleBroker", "I04-MI-singleCashGrow", "I04-MI-singleRmdBroker",
@@ -253,6 +286,18 @@ final class ApprovedAdmissions {
             "independent admission", "PERSISTENCE_ONLY_CONFIGURATION", "independent", "V4", "21", Map.of());
 
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
+        if (PENSIONS.containsKey(id)) {
+            var change = PENSIONS.get(id);
+            assertEquals(row.get("Scenario ID"), id);
+            assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
+            assertEquals("CALCULATED", result.get("outcome"), () -> id + " " + result.get("msg"));
+            assertEquals(change.entry(), result.get("entry"), id);
+            assertEquals(change.authority(), "V" + result.get("authority"), id);
+            assertEquals(change.schema(), result.get("schema").toString(), id);
+            if (id.startsWith("I04")) assertEquals("INDEPENDENT_ESTIMATOR_NIIT_ON_V1", result.get("stamp"), id);
+            result.put("registerClassification", "APPROVED_" + change.group());
+            return true;
+        }
         if (id.startsWith("I04")) {
             assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"), id);
             assertEquals(STRICT_ESTIMATOR.diagnostic(), row.get("Refusal message"), id);
@@ -411,6 +456,16 @@ final class ApprovedAdmissions {
         return Path.of("target", "est8-tax-" + stream + ".jsonl");
     }
 
+    private static Path r1(String stream) {
+        return Path.of("target", "r1-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructR1(String stream) throws IOException {
+        var previous = reverse(stream, PENSIONS, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(r1(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructEstimatorEight(String stream) throws IOException {
         var changes = new HashMap<String, Transition>();
         for (String id : BOUNDED_ESTIMATOR) {
@@ -423,7 +478,7 @@ final class ApprovedAdmissions {
                     "BasicProjectionUnavailable", "independent admission", "STRICT_ESTIMATOR_REFUSAL",
                     "independent", "V4", "21", Map.of()));
         }
-        var previous = reverse(stream, changes, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, changes, r1(stream));
         Files.writeString(estimatorEight(stream), previous);
         return digest(previous);
     }
@@ -521,7 +576,20 @@ final class ApprovedAdmissions {
                 case "capability" -> {
                     row.remove("observedNiit");
                     boolean growth = id.equals("I02-MI-singleCashGrow");
-                    if (old.group().equals("EST9")) {
+                    if (old == PENSIONS.get(id)) {
+                        assertFalse(row.required("alias").asBoolean(), id);
+                        assertEquals(BOUNDED_PENSIONS.contains(id.substring(3)) ? "BOUNDED" : "STRICT",
+                                row.required("niit").asText(), id);
+                        row.put("niit", "STRICT");
+                        if (id.startsWith("I02")) {
+                            boolean succession = old.exception().equals("SpousalIraRmdUnavailable");
+                            var federal = (ObjectNode) row.required("federal");
+                            federal.put("profile", "ORDINARY").put("restriction", succession
+                                    ? "MODE_INTEGRATION_UNAVAILABLE" : "TAX_SOURCE_ATTRIBUTION_UNSUPPORTED")
+                                    .put("detail", old.diagnostic());
+                            row.put("boundary", succession ? "RETIREMENT" : "SOURCE").put("detail", old.diagnostic());
+                        }
+                    } else if (old.group().equals("EST9")) {
                         assertFalse(row.required("alias").asBoolean(), id);
                         assertEquals("BOUNDED", row.required("niit").asText(), id);
                         row.put("niit", "STRICT");
@@ -571,7 +639,8 @@ final class ApprovedAdmissions {
                     }
                     row.put("comparison", SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
-                            : REGISTER.containsKey(id) || Set.of("C23", "C24", "C25", "C28", "EST9").contains(old.group())
+                            : REGISTER.containsKey(id) || (id.startsWith("I04") && old == PENSIONS.get(id))
+                            || Set.of("C23", "C24", "C25", "C28", "EST9").contains(old.group())
                                     ? "WORKER_RESTRICTION" : "EXACT_BOUNDARY").put("stage", old.stage())
                             .put("result", old.exception()).put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
                             .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");

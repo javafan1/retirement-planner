@@ -127,8 +127,7 @@ public class StrictEstimatorTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"singleRetainGrow", "singleSurplusGrow",
-            "singlePension", "singlePensionClass", "coupleBothPension", "singleCondDate", "singleCondLump"})
+    @ValueSource(strings = {"singleSurplusGrow", "singleCondDate", "singleCondLump"})
     void noWeakerRetry(String profile) throws Exception {
         assertThrows(NiitUnsupportedInputException.class, () -> run(plan(profile)));
     }
@@ -375,9 +374,10 @@ public class StrictEstimatorTest {
 
     @Test
     void boundedPricingDoesNotAuthorizeUnclassifiedSourcesOrRetainedGrowthAlone() throws Exception {
-        for (String name : List.of("positivePension", "singleCondDateBroker", "singlePensionBroker")) {
-            assertThrows(NiitUnsupportedInputException.class, () -> run(plan(name), true));
-        }
+        assertThrows(NiitUnsupportedInputException.class, () -> run(plan("singleCondDateBroker"), true));
+        equal(new BigDecimal("218.88"), receipt(run(plan("positivePension"), true).getFirst()).tax());
+        equal(ZERO, receipt(run(plan("singlePensionBroker"), true).getFirst()).tax());
+        assertTrue(receipt(run(plan("singleRetainGrow"), true).getLast()).boundedExclusions().retainedSurplusGrowth());
         var retained = plan("singleSurplusGrow");
         assertNotEquals(IndependentTaxProjection.FederalScope.BOUNDED,
                 IndependentTaxProjection.niitScope(retained).orElse(null));

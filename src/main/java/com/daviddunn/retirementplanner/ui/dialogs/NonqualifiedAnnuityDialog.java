@@ -66,7 +66,21 @@ public final class NonqualifiedAnnuityDialog extends Dialog<ConditionalBenefitDe
         field("Remaining recoverable investment at projection opening ($)",remaining,"remaining","Verified unrecovered investment after prior payments. Do not automatically enter the original premium.");
         form.getChildren().add(text("Investment as-of / projection opening: "+plan.getPlanningAssumptions().getProjectionStartDate()+". Opening must be the first day of a month. Changing it requires re-verifying remaining investment."));
         form.getChildren().add(text("Qualification: personal after-tax fixed single-life commercial annuity; annuitant receives payments, age 59½ or later; no variable, joint, refund or period-certain feature; no separately represented contract asset. Insurer/tax documentation validates the split and opening investment. Remaining investment at death is not automatically refunded or deducted."));
-        if (niitMode) form.getChildren().add(text("NIIT: domestic individual standard-deduction planning subset, no foreign/CFC/PFIC MAGI adjustments, special elections, investment deductions or loss carryovers. Qualified IRA/Roth distributions can increase MAGI without becoming investment income. Generic pensions, other taxable conditional income and positive brokerage assets are unsupported. Annuity-enabled execution rejects unclassified growth on cash accounts or retained household assets; qualified-account market growth remains supported. Inputs are not automatically changed. Future earnings are not tax-excluded basis recovery."));
+        if (niitMode) {
+            boolean independentNiit = policy.independent()
+                    .filter(com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy::applies).isPresent();
+            form.getChildren().add(text("NIIT uses the domestic individual standard-deduction planning subset. "
+                    + "No foreign/CFC/PFIC MAGI adjustments, special elections, investment deductions or loss carryovers. "
+                    + "Qualified IRA/Roth distributions can increase MAGI without becoming investment income. "
+                    + (independentNiit
+                        ? "Ordinary employer and unknown-origin pensions are assumed to be outside investment income. "
+                            + "Qualification is unverified. Other taxable conditional income is unsupported. "
+                            + "Strict NIIT rejects positive Brokerage balances and unclassified cash or retained growth. "
+                        : "Generic pensions, other taxable conditional income and positive brokerage assets are unsupported. "
+                            + "Annuity-enabled execution rejects unclassified growth on cash accounts or retained household assets. ")
+                    + "Qualified-account market growth remains supported. Inputs are not automatically changed. "
+                    + "Future earnings are not tax-excluded basis recovery."));
+        }
         else form.getChildren().add(text("NIIT Not Modeled. Projected federal taxes omit NIIT. Documented investment and contract restrictions still apply."));
         if (!niitMode) qualified.setText("I confirm the documented annuity contract and payment/basis assumptions.");
         qualified.setWrapText(true); field("Required qualification acknowledgment",qualified,"qualification","These are your verified planning assumptions, not a legal determination by Aledrix.");

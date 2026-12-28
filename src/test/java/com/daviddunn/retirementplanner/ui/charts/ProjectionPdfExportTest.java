@@ -6,6 +6,7 @@ import com.daviddunn.retirementplanner.domain.projection.*;
 import com.daviddunn.retirementplanner.domain.noninvestable.*;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.MortalityCategory;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
 import com.daviddunn.retirementplanner.domain.model.EconomicAssumptions;
@@ -1549,6 +1550,87 @@ class ProjectionPdfExportTest {
         };
         StrictEstimatorTest.strict(plan);
         verifyEstimatorHistory(pdfTestController(folder, !example.equals("Positive")), plan, example, folder, "est-restore-9");
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "I02null-MI-couplePrimaryDiesPensionSurv,true", "I02bas-FL-positivePension,false",
+            "I04adv-MI-coupleSpouseDiesBothPensionSurv,false", "I04-FL-positivePension,true"})
+    void pensionNiitHistoryAndResultsPdf(String id, boolean preference, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures.planForResults(folder, id);
+        // Native File Save validates mortality categories even in deterministic plans.
+        plan.getHousehold().getPrimaryPerson().setMortalityCategory(MortalityCategory.MALE);
+        plan.getHousehold().getSpouse().setMortalityCategory(MortalityCategory.FEMALE);
+        var samples = Files.createDirectories(Path.of("target", "pension-niit", "samples"));
+        new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository().save(plan, samples.resolve(id + ".json"));
+        var controller = pdfTestController(folder, preference);
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var on = controller.getAcceptedProjectionSnapshot();
+        boolean positive = id.endsWith("positivePension");
+        assertEquals(positive && id.startsWith("I02") ? 10 : 4, on.version());
+        assertTamperedIndependentInputsRefused(on);
+        controller.saveAs(folder.resolve("original.json"));
+        controller.saveCurrentAsBaseline("Pension with NIIT");
+        var mode = plan.getIndependentTaxPolicy().options().stateMode();
+        plan.setIndependentTaxPolicy(new com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy(1,
+                new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(mode,
+                        com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.OFF)));
+        controller.markModified();
+        runIndependentNiit(controller);
+        var off = controller.getAcceptedProjectionSnapshot();
+        controller.save();
+        var copy = folder.resolve("copy.json");
+        controller.saveAs(copy);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        String disclosure = "Ordinary pension and survivor payments are modeled as taxable income in MAGI "
+                + "and excluded from investment income. Pension qualification has not been verified.";
+        for (var expected : List.of(off, on, off)) {
+            if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
+                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap()
+                        .toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS)));
+                controller.save();
+            }
+            controller.newPlan();
+            controller.open(copy);
+            awaitProjectionRestoration(controller);
+            var current = controller.getAcceptedProjectionSnapshot();
+            var baseline = expected == on ? off : on;
+            assertEquals(expected.id(), current.id());
+            assertEquals(baseline.id(), controller.getCurrentPlan().getBaseline().getProjectionSnapshotId());
+            assertNotNull(controller.getBaselineProjection());
+            assertEquals(expected.annual(), current.annual());
+            assertEquals(expected.inputDigest(), current.inputDigest());
+            assertTrue(current.matches(controller.getCurrentPlan()));
+            var projection = controller.peekCurrentProjection();
+            var y = projection.getYearAt(positive ? 0 : 1);
+            if (positive) {
+                assertF1Money("336000", y.getAdjustedGrossIncome());
+                assertF1Money(expected == on ? "58326.88" : "58108", y.getFederalIncomeTax());
+                assertF1Money(expected == on ? "38566.08" : "38347.20", y.getTaxFundingWithdrawal());
+            } else {
+                assertF1Money(id.startsWith("I02") ? "18000" : "54000", y.getGuaranteedIncome());
+            }
+            assertEquals(expected == on, current.independentTaxDisclosure().contains(disclosure));
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(controller);
+                summary.load(controller.getCurrentPlan(), projection, current.restoreNonInvestable());
+                var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                yearly.load(projection, current.restoreNonInvestable(), current);
+                var header = ((javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy")).getText();
+                assertEquals(expected == on, header.contains(disclosure), header);
+                var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                ledger.refreshProjections();
+                var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");
+                assertEquals(expected == on, ((javafx.scene.control.Label) technical.getContent()).getText().contains(disclosure));
+                var pdf = runResultsPdf(summary, folder, true);
+                assertEquals(pdf, runResultsPdf(summary, folder, false));
+                assertTrue(pdf.contains(expected.id().toString()));
+                assertEquals(expected == on, pdf.contains(disclosure), pdf);
+                assertEquals(positive && expected == on, pdf.contains("Federal NIIT $218.88"));
+            });
+        }
     }
 
     private static void verifyEstimatorHistory(ApplicationController controller,
