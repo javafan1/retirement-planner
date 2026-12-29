@@ -2,6 +2,9 @@ package com.daviddunn.retirementplanner.domain.projection;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
+import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin;
+import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules;
@@ -97,12 +100,25 @@ class FederalSuccessionCapabilityTest {
                 "Employer", AccountOwnership.PRIMARY, new BigDecimal("10000")));
         var inputs = forward(plan);
         assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, inputs.scope());
-        assertThrows(NiitUnsupportedInputException.class, inputs::execute);
+        var year = assertInstanceOf(ProjectionExecutionResult.Completed.class, inputs.execute()).completedYears().getFirst();
+        var receipt = BoundedNiitProjectionTest.niit(year);
+        assertTrue(receipt.boundedExclusions().brokerage());
+        assertEquals(0, new BigDecimal("336000").compareTo(receipt.magi()));
+        assertEquals(0, new BigDecimal("5760").compareTo(receipt.taxableAnnuities()));
+        assertEquals(0, new BigDecimal("218.88").compareTo(receipt.tax()));
+        assertEquals(0, new BigDecimal("38566.08").compareTo(year.getTaxFundingWithdrawal()));
         assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
                 inputs.planDocument(), inputs.governmentRules(), inputs.niitRules(), null, inputs.scope(), null));
         assertThrows(IllegalArgumentException.class, () -> new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(
                 inputs.planDocument(), inputs.governmentRules(), inputs.niitRules(), null,
                 IndependentTaxProjection.FederalScope.STRICT_SUCCESSOR, inputs.beneficiaryRules()));
+
+        var pension = pensionIn(plan);
+        pension.setSourceOrigin(RetirementIncomeSourceOrigin.INDIVIDUALLY_PURCHASED_CONTRACT);
+        var unsupported = forward(plan);
+        assertEquals(IndependentTaxProjection.FederalScope.BOUNDED, unsupported.scope());
+        var refusal = assertThrows(NiitUnsupportedInputException.class, unsupported::execute);
+        assertTrue(refusal.getMessage().contains(pension.getName()));
     }
 
     @ParameterizedTest
@@ -196,8 +212,15 @@ class FederalSuccessionCapabilityTest {
         assertEquals(0, new BigDecimal("30000").compareTo(failure.fundingFailure().shortfallAmount()));
     }
 
-    private static CompleteProjectionSnapshot.FrozenIndependentTaxInputs forward(
-            com.daviddunn.retirementplanner.domain.model.RetirementPlan plan) {
+    private static Pension pensionIn(RetirementPlan plan) {
+        return plan.getHousehold().members().stream()
+                .flatMap(person -> person.getIncomeSources().stream())
+                .filter(Pension.class::isInstance)
+                .map(Pension.class::cast)
+                .findFirst().orElseThrow();
+    }
+
+    private static CompleteProjectionSnapshot.FrozenIndependentTaxInputs forward(RetirementPlan plan) {
         return new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
                 BasicEstimatedGovernmentRules.captureBundled(), FrozenNiitRules.captureBundled());
     }
@@ -246,8 +269,35 @@ class FederalSuccessionCapabilityTest {
                 .compareTo(result.completedYears().getLast().getRequiredMinimumDistribution()));
     }
 
+    @Test
+    void strictSuccessionPricesOrdinaryPensionAndRefusesSpecialArrangements() throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, "I02-MI-couplePrimaryDiesPension");
+        var rules = BasicEstimatedGovernmentRules.captureBundled().rules();
+        var niit = FrozenNiitRules.captureBundled();
+        NonqualifiedAnnuityAdmission.requireSupported(plan, false, true);
+        var years = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(plan, rules, niit)).completedYears();
+        assertEquals(0, new BigDecimal("36000").compareTo(years.getFirst().getGuaranteedIncome()));
+        assertEquals(2027, years.get(1).getCalendarYear());
+        assertEquals(0, years.get(1).getGuaranteedIncome().signum());
+        for (var year : years) {
+            var receipt = BoundedNiitProjectionTest.niit(year);
+            assertNull(receipt.boundedExclusions());
+            assertEquals(0, year.getAdjustedGrossIncome().compareTo(receipt.magi()));
+            assertEquals(0, receipt.tax().signum());
+        }
+
+        var pension = pensionIn(plan);
+        pension.setSourceOrigin(RetirementIncomeSourceOrigin.OTHER_OR_SPECIAL_ARRANGEMENT);
+        assertThrows(NiitUnsupportedInputException.class,
+                () -> NonqualifiedAnnuityAdmission.requireSupported(plan, false, true));
+        var refusal = assertThrows(NiitUnsupportedInputException.class,
+                () -> IndependentTaxProjection.executeFrozen(plan, rules, niit));
+        assertTrue(refusal.getMessage().contains(pension.getName()));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"I02-MI-couplePrimaryDiesCondDeath", "I02-MI-couplePrimaryDiesPension",
+    @ValueSource(strings = {"I02-MI-couplePrimaryDiesCondDeath",
             "I02-MI-couplePrimaryDiesBroker", "I02-MI-coupleSpouseDiesCondDeathLump"})
     void strictRetainsSourceRefusals(String id) throws Exception {
         var plan = CompatibilityFixtures.planForResults(scratch, id);

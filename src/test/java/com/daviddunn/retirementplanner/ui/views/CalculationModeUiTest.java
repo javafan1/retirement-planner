@@ -36,7 +36,9 @@ class CalculationModeUiTest {
             var dialog=new com.daviddunn.retirementplanner.ui.dialogs.NonqualifiedAnnuityDialog(legacy,null,false);dialog.show();
             try {
                 assertTrue(dialog.getDialogPane().lookupAll(".label").stream().filter(Label.class::isInstance).map(Label.class::cast)
-                        .anyMatch(label->label.getText().contains("NIIT: domestic")));
+                        .map(Label::getText)
+                        .anyMatch(text -> text.contains("NIIT uses the domestic individual standard-deduction planning subset.")
+                                && text.contains("Generic pensions, other taxable conditional income and positive brokerage assets are unsupported.")));
                 assertTrue(((CheckBox)dialog.getDialogPane().lookup("#annuity-qualification")).getText().contains("NIIT"));
             }finally{dialog.close();}
             assertNull(legacy.getFinancialCalculationMode());assertTrue(legacy.getConditionalBenefits().isEmpty());return null;

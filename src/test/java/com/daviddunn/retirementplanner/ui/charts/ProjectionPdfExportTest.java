@@ -979,9 +979,7 @@ class ProjectionPdfExportTest {
         runIndependentNiit(controller);
         var positive = controller.getAcceptedProjectionSnapshot();
         assertFederalNiitPositive(positive);
-        var staleMethod = ApplicationController.class.getDeclaredMethod("beginIndependentTaxProjection");
-        staleMethod.setAccessible(true);
-        var stale = (ApplicationController.ControlledProjectionRun) staleMethod.invoke(controller);
+        var stale = controller.beginIndependentTaxProjection();
         controller.cancelControlledProjection();
         assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE, controller.finishControlledArkansasProjection(stale));
         assertEquals(positive.id(), controller.getAcceptedProjectionSnapshot().id());
@@ -990,8 +988,9 @@ class ProjectionPdfExportTest {
                 new com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions(
                         com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR,
                         com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON)));
-        var refusal = assertThrows(java.lang.reflect.InvocationTargetException.class, () -> staleMethod.invoke(controller));
-        assertInstanceOf(UnsupportedOperationException.class, refusal.getCause());
+        var refusal = assertThrows(ApplicationController.BasicProjectionUnavailable.class,
+                controller::beginIndependentTaxProjection);
+        assertEquals("Review and Apply the Basic state-tax assumptions before recalculating.", refusal.getMessage());
         assertEquals(positive.id(), controller.getAcceptedProjectionSnapshot().id());
         plan.setIndependentTaxPolicy(policy);
 

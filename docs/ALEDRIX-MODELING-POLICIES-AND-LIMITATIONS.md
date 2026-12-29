@@ -282,7 +282,11 @@ The model has no separate calculation for taxable interest from growth, qualifie
 
 Actual taxable investment income can materially affect federal and state tax, Social Security benefit taxation, Medicare IRMAA, Roth conversion optimization, survivor tax and after-tax estate estimates. **Taxable Investment Income and Aggregate Cost Basis Modeling** is deferred. That work should keep economic balance growth separate from taxable investment-income classification.
 
-### Independent state routing and estimator coverage (B2-D and EST-RESTORE-1)
+### Independent state routing and estimator coverage
+
+**[Consolidated estimator scope](TAX-CONFIG-B2-EST-RESTORE-10-CONSOLIDATED-ESTIMATOR-CERTIFICATION.md).** Use the reviewed plan settings for deterministic T03 and T04. The legacy mode and application preference do not select a different calculation for these plans. The state estimate remains present at zero. The reviewed percentages apply separately to federally taxable Social Security, pensions and annuities, pretax distributions and actual Roth conversions. Deduct the household amount once each year, including after a death. A survivor’s change to Single can change federal pricing and Medicare while the reviewed state assumptions continue.
+
+T03 omits NIIT. T04 also requires a supported NIIT source and household combination. It records a calculated amount, including zero, under strict or limited coverage. Neither choice establishes pension qualification or a taxable gain on a Brokerage withdrawal. An unsupported source cannot trigger a switch to limited coverage or NIIT OFF. When a run is cancelled, stale or refused, read the last accepted result using its own settings. The [capability matrix](TAX-CONFIG-B2-G1G-FEDERAL-CAPABILITY-MATRIX.csv) and the phase notes below distinguish these limits from the separate detailed state calculators.
 
 **[EST-RESTORE-1](TAX-CONFIG-B2-EST-RESTORE-1-STATE-TAX-ESTIMATOR-RESTORATION.md) · Certified single-person T03 projections (26 December 2026).** On existing plans with an explicit estimator policy and NIIT OFF, Planning Mode & State Taxes offers all 50 residences regardless of the legacy preference or saved mode. Apply a residence change first, then review the assumptions for that residence. A saved draft or mismatched residence blocks a fresh estimate. Select Recalculate Projection in Results to use accepted changes. Prior results keep their original inputs. Legacy Basic estimates continue to use their existing routing.
 
