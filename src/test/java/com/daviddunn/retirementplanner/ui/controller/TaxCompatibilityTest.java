@@ -103,7 +103,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1783, "EXPECTED_REFUSAL", 1268), totals);
+            assertEquals(Map.of("CALCULATED", 1786, "EXPECTED_REFUSAL", 1265), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -123,7 +123,13 @@ class TaxCompatibilityTest {
             capabilities.verify();
         }
         verifyAnnualControls(output);
-        // Only Group A may differ from the certified B3A streams.
+        // Reverse only the three permanent shared-zero income transitions, then Group A.
+        assertEquals("2c7a72a8d2e4c4724b8d87fdf345aa43aa379ea915c0a0e5d45e02b28fd103c7",
+                ApprovedAdmissions.reconstructGroupA("compatibility"));
+        assertEquals("5a01bde8f237e61879cea6bbe41b22226a5eb7bcd89fd22c976f7de77bf911fa",
+                ApprovedAdmissions.reconstructGroupA("policy"));
+        assertEquals("3a96837a6fcbc58ca16e07a22a90d9481a517902cc0bca56558bebf08f778732",
+                ApprovedAdmissions.reconstructGroupA("capability"));
         assertEquals("607c44943d848ef652a3e246501c56fdc42fb88e3c9a2419ef64428b13d2ef34",
                 ApprovedAdmissions.reconstructB3a("compatibility"));
         assertEquals("c810d6958e9533ce0a83f2df77b22ef0629ff7192d7bb5791ea3b2378ac76813",
@@ -233,12 +239,12 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // B3A plus the 19 U02-verified ordinary detailed results.
-        assertEquals("2c7a72a8d2e4c4724b8d87fdf345aa43aa379ea915c0a0e5d45e02b28fd103c7",
+        // Certified Group A plus three L01/I01-verified results, fixed before the permanent run.
+        assertEquals("891f01963d0b0a6d9c6fc1f8f4f079218c227223d231e98ab04f9ac39fe1eecf",
                 digest(Files.readString(output)));
-        assertEquals("5a01bde8f237e61879cea6bbe41b22226a5eb7bcd89fd22c976f7de77bf911fa",
+        assertEquals("b8ff1e19c430dfbdd327d46e96269ecb048af220ae62ebe5f9ef4f7278483a01",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("3a96837a6fcbc58ca16e07a22a90d9481a517902cc0bca56558bebf08f778732",
+        assertEquals("0144700f5c6a4628cd2b9a57f45cb1c1a7a13da7b40585f0e0c6f5678e011f09",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 
@@ -276,8 +282,19 @@ class TaxCompatibilityTest {
             rows.put(row.required("id").asText(), row);
         }
         assertEquals(3095, rows.size());
-        assertEquals(1823, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
-        assertEquals(1272, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
+        assertEquals(1826, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
+        assertEquals(1269, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
+        for (var id : ApprovedAdmissions.DETAILED_B.keySet()) {
+            var detailed = rows.get(id);
+            for (var route : List.of("L01", "I01")) {
+                var federal = rows.get(id.replace("I05", route));
+                assertEquals(federal.required("ledgerDigest"), detailed.required("ledgerDigest"), id);
+                var control = federal.required("rows").deepCopy();
+                assertTrue(control.get(0).required("off").asBoolean(), id);
+                ((ObjectNode) control.get(0)).put("off", false);
+                assertEquals(control, detailed.required("rows"), id);
+            }
+        }
         // L04 observes the same funded IRA draws with an explicit zero NIIT receipt.
         for (var id : ApprovedAdmissions.DETAILED_A.keySet()) {
             var independent = rows.get(id);

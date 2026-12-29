@@ -1081,14 +1081,24 @@ class ProjectionPdfExportTest {
     @Test
     void detailedZeroAndPositiveReportsFollowBothSavedSwaps(@org.junit.jupiter.api.io.TempDir Path folder)
             throws Exception {
+        checkDetailedSwaps(folder, "I05null-AZ-single", "261.95", "1,945.65");
+    }
+
+    @Test
+    void sharedZeroPensionAndAnnuityFollowBothSavedSwaps(@org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        checkDetailedSwaps(folder, "I05null-TX-positivePension", "Total Taxes $58,108.00", "Total Taxes $58,108.00");
+    }
+
+    private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
-                .planForResults(folder, "I05null-AZ-single");
+                .planForResults(folder, id);
         controller.newPlan(plan);
         runIndependentNiit(controller);
-        var arizona = controller.getAcceptedProjectionSnapshot();
+        var original = controller.getAcceptedProjectionSnapshot();
         controller.saveAs(folder.resolve("original.json"));
-        controller.saveCurrentAsBaseline("Arizona");
+        controller.saveCurrentAsBaseline(original.annual().years().getFirst().state().jurisdiction().displayName());
         plan.setPlanningAssumptions(plan.getPlanningAssumptions()
                 .withStateTaxAssumptions(StateTaxAssumptions.simplified(StateTaxJurisdiction.FL)));
         controller.markModified();
@@ -1099,7 +1109,7 @@ class ProjectionPdfExportTest {
         var fork = folder.resolve("roles.json");
         controller.saveAs(fork);
         controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
-        for (var expected : List.of(florida, arizona, florida)) {
+        for (var expected : List.of(florida, original, florida)) {
             if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
                 assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
                         .get(30, java.util.concurrent.TimeUnit.SECONDS)));
@@ -1111,7 +1121,7 @@ class ProjectionPdfExportTest {
             var current = controller.getAcceptedProjectionSnapshot();
             assertEquals(expected.id(), current.id());
             assertEquals(expected.annual(), current.annual());
-            var other = expected == florida ? arizona : florida;
+            var other = expected == florida ? original : florida;
             assertEquals(other.id(), controller.getCurrentPlan().getBaseline().getProjectionSnapshotId());
             assertEquals(other.annual(), controller.getCurrentPlan().getProjectionComponents().get(other.id()).annual());
             assertTrue(current.matches(controller.getCurrentPlan()));
@@ -1124,7 +1134,16 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(expected.id().toString()), pdf);
                 assertTrue(pdf.contains(expected.independentTaxDisclosure()), pdf);
                 assertFalse(pdf.contains("State income tax: OFF"), pdf);
-                assertTrue(pdf.contains(expected == arizona ? "261.95" : "1,945.65"), pdf);
+                assertTrue(pdf.contains(expected == original ? initialAmount : floridaAmount), pdf);
+                if (id.endsWith("Pension")) {
+                    assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
+                    assertTrue(pdf.contains("Ending Actual Roth Conversions: $294,240"), pdf);
+                    assertTrue(pdf.contains("Total Income $50,400.00"), pdf);
+                    assertTrue(pdf.contains("Gross Portfolio Withdrawals: $38,347"), pdf);
+                    assertEquals(0, new BigDecimal("38347.20").compareTo(current.annual().years().getFirst().taxFunding()));
+                    assertTrue(pdf.contains("recipient PRIMARY; gross $14,400.00; taxable $5,760.00; "
+                            + "investment recovery $8,640.00; closing recoverable investment $1,360.00"), pdf);
+                }
                 var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
                 ledger.refreshProjections();
                 var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");

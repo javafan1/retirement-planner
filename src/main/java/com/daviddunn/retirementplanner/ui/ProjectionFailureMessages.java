@@ -30,6 +30,12 @@ public final class ProjectionFailureMessages {
         if (policy != null && policy.detailedWithoutNiit()
                 && com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY.equals(reason)) {
             var state = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            if (state.usesNoGeneralIndividualIncomeTaxModel() && plan.getHousehold().hasSpouse()) {
+                return "Detailed calculation for " + state.displayName() + " with joint filing requires both spouses "
+                        + "to survive, one primary domestic single-life annuity and primary Traditional IRA, Roth IRA "
+                        + "and funded Brokerage accounts. Only a one-time fixed conversion is supported. "
+                        + "The optional primary pension requires that conversion. Other income is unsupported.";
+            }
             if (state.productionAdmitted() && state != StateTaxJurisdiction.AR) {
                 return "Detailed calculation for " + state.displayName() + " requires a single filer with one primary "
                         + "Traditional IRA, no opening RMD data, no other income and no enabled Roth conversion.";

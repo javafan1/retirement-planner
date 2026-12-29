@@ -21,6 +21,44 @@ final class ApprovedAdmissions {
     static final Map<String, Transition> FORWARD = readForward();
     static final Map<String, Transition> BOUNDED = boundedAdmissions();
     static final Map<String, Transition> DETAILED_A = detailedAdmissions();
+    static final Map<String, Transition> DETAILED_B = sharedZeroAdmissions();
+
+    // Group A refusal fingerprints and B2-G Florida L01 ledger controls. Only these three are permanent.
+    private static Map<String, Transition> sharedZeroAdmissions() {
+        var result = new LinkedHashMap<String, Transition>();
+        var fingerprints = Map.of(
+                "I05-FL-positive", "f248e51135ba55ce467d23b0ed639f342627a3ef886c9107c92604a05d83712a",
+                "I05-FL-positiveBelow", "fa09d38c5a03af220db08c79885371bb57c1ca811ab86fa31077e1bf6f2fc209",
+                "I05-FL-positivePension", "d99cbef61cb9a8d0cb81bce73a190bd22ccee9c511ef92c13e80af891e472da6");
+        try (var inventory = Files.lines(Path.of("docs", "STATE-RESTORE-1-PROPOSED-ADMISSION-TRANSITION-INVENTORY.csv"))) {
+            inventory.skip(1).map(ApprovedAdmissions::fields)
+                    .filter(r -> r.get(0).equals("B") && r.get(1).equals("T05")).forEach(r -> {
+                var id = r.get(3);
+                assertEquals("EXPECTED_REFUSAL", r.get(5));
+                assertEquals(id.replace("I05", "I01"), r.get(8));
+                var prior = floridaControl(r.get(8));
+                assertEquals(prior.get(16), prior.get(46));
+                assertNull(result.put(id, new Transition("STATE_2A_B", fingerprints.get(id), r.get(16),
+                        "UnsupportedOperationException", "independent admission", "STATE_SPECIFIC_SCOPE_LIMITATION",
+                        "independent", "V4", "1", Map.of("ledgerDigest", prior.get(16),
+                        "stamp", "INDEPENDENT_FL_DETAILED_NIIT_OFF_V1"))));
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        assertEquals(fingerprints.keySet(), result.keySet());
+        return Map.copyOf(result);
+    }
+
+    static List<String> floridaControl(String id) {
+        try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-G-LEGACY-INDEPENDENT-PRESERVATION-CROSSWALK.csv"))) {
+            return lines.skip(1).map(ApprovedAdmissions::fields)
+                    .filter(r -> r.get(18).equals(id) && r.getFirst().equals(id.replace("I01", "L01")))
+                    .findFirst().orElseThrow();
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+    }
 
     // Intersect the owner's exact subset with the original B2-G input and ledger oracles.
     private static Map<String, Transition> detailedAdmissions() {
@@ -423,7 +461,7 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_A.get(id);
+        var change = DETAILED_B.getOrDefault(id, DETAILED_A.get(id));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
                 FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
         if (change == null) return false;
@@ -513,8 +551,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "b3a-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupA(String stream) {
+        return Path.of("target", "reconstructed-group-a-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupA(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_B, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupA(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructB3a(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_A, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_A, groupA(stream));
         Files.writeString(b3a(stream), previous);
         return digest(previous);
     }
@@ -652,7 +700,7 @@ final class ApprovedAdmissions {
                         assertFalse(row.required("alias").asBoolean(), id);
                         assertEquals("BOUNDED", row.required("niit").asText(), id);
                         row.put("niit", "STRICT");
-                    } else if (old == STRICT_ESTIMATOR || old == DETAILED_A.get(id)) {
+                    } else if (old == STRICT_ESTIMATOR || old == DETAILED_A.get(id) || old == DETAILED_B.get(id)) {
                         row.put("boundary", "CONFIGURATION").put("detail", old.diagnostic())
                                 .put("niit", "UNAVAILABLE").put("requiredEvidence", "UNRESOLVED");
                     } else if (BOUNDED.containsKey(id)) {

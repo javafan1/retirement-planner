@@ -1,0 +1,156 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Fixture",
+      "birthDate" : [ 1960, 1, 1 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Zero SS",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2026, 12, 31 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 67,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2026
+      } ]
+    },
+    "spouse" : {
+      "firstName" : "Spouse",
+      "lastName" : "Fixture",
+      "birthDate" : [ 1962, 1, 1 ],
+      "mortalityCategory" : "FEMALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Zero SS",
+        "ownership" : "SPOUSE",
+        "startDate" : [ 2028, 12, 31 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 67,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2026
+      } ]
+    },
+    "expenses" : [ {
+      "description" : "Synthetic spending",
+      "annualAmount" : 20000,
+      "growthCategory" : "GENERAL",
+      "startDate" : null,
+      "endDate" : null,
+      "expenseType" : "RECURRING"
+    } ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "Synthetic IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 1000000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "roth",
+      "name" : "Synthetic Roth",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 0,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "brokerage",
+      "name" : "Synthetic Brokerage",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 100000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0.05,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "MARRIED_FILING_JOINTLY",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "BOTH_SURVIVE",
+      "deathYear" : null,
+      "survivorClaimingAge" : 67,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 1,
+    "projectionStartDate" : [ 2030, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "TX",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : {
+    "enabled" : true,
+    "startYear" : 2030,
+    "annualAmount" : 294240,
+    "stopRule" : "NEVER",
+    "strategy" : "FIXED_AMOUNT",
+    "frequency" : "ONE_TIME",
+    "customTargetTaxableIncome" : null
+  },
+  "nonInvestableAssets" : [ ],
+  "planId" : "e5114be1-44b6-3182-b735-9ef7d62c8077",
+  "conditionalBenefits" : [ {
+    "id" : "c2567bea-7f2a-3892-8495-b2a829d91d00",
+    "label" : "Quoted annuity",
+    "category" : "NONQUALIFIED_INCOME_ANNUITY",
+    "trigger" : {
+      "type" : "FIXED_DATE",
+      "date" : "2025-01-01",
+      "person" : null,
+      "age" : null
+    },
+    "recipient" : "PRIMARY",
+    "paymentPattern" : "MONTHLY_RECURRING",
+    "grossAmount" : 1200,
+    "notBefore" : null,
+    "endDate" : null,
+    "coverageStart" : null,
+    "coverageEnd" : null,
+    "annualEscalationRate" : 0,
+    "escalationOrigin" : "FIRST_ELIGIBLE_PAYMENT_YEAR",
+    "taxCharacter" : "NONQUALIFIED_GENERAL_RULE_FIXED_EXCLUSION",
+    "destination" : "HOUSEHOLD_RETAINED_NON_QUALIFIED_CASH",
+    "annuityTerms" : {
+      "acquisitionDate" : "2020-01-01",
+      "taxAnnuityStartingDate" : "2025-01-01",
+      "excludedPerPayment" : 720,
+      "originalInvestment" : 100000,
+      "openingInvestment" : 10000,
+      "basisAsOf" : "2030-01-01",
+      "qualification" : "DOMESTIC_STANDARD_DEDUCTION_GENERAL_RULE_FIXED_SINGLE_LIFE_V1"
+    }
+  } ],
+  "financialCalculationMode" : "BASIC",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "OFF"
+    }
+  },
+  "baseline" : null
+}

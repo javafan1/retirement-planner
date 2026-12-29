@@ -236,12 +236,21 @@ class TaxConfigurationWorkspaceTest {
 
     @Test
     void detailedStateChangesPublishOnlyOnRequestAndRetainTheSelectedRole() throws Exception {
-        var plan = new CompatibilityFixtures(directory).create("I05null-MI-single").plan();
+        checkDetailedChanges("I05null-MI-single", StateTaxJurisdiction.AZ, StateTaxJurisdiction.FL);
+    }
+
+    @Test
+    void sharedZeroIncomePublishesOnlyOnRequestAndKeepsHistoryAfterNiitRefusal() throws Exception {
+        checkDetailedChanges("I05null-FL-positivePension", StateTaxJurisdiction.TX, StateTaxJurisdiction.FL);
+    }
+
+    private void checkDetailedChanges(String id, StateTaxJurisdiction... residences) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create(id).plan();
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var controller = session.controller;
             controller.newPlan(plan);
             var desktop = Desktop.create(controller);
-            for (var state : new StateTaxJurisdiction[]{StateTaxJurisdiction.AZ, StateTaxJurisdiction.FL}) {
+            for (var state : residences) {
                 var previous = controller.getAcceptedProjectionSnapshot();
                 fx(() -> {
                     desktop.residence(state);

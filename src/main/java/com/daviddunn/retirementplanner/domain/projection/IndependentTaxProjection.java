@@ -1,15 +1,22 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.PersonReference;
 import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityAdmission;
+import com.daviddunn.retirementplanner.domain.benefit.NonqualifiedAnnuityTerms;
+import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.income.PensionPlanClassification;
+import com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 import com.daviddunn.retirementplanner.domain.model.TaxTreatment;
 import com.daviddunn.retirementplanner.domain.model.WithdrawalStrategyType;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 import com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy;
@@ -19,6 +26,7 @@ import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
 import com.daviddunn.retirementplanner.domain.tax.TaxFundingCalculator;
 
+import java.util.EnumSet;
 import java.util.Objects;
 
 /** Bounded independent tax-policy execution using the certified retirement capability. */
@@ -111,12 +119,66 @@ public final class IndependentTaxProjection {
                 && (conversion == null || !conversion.isEnabled());
     }
 
+    private static boolean sharedDetailedProfile(RetirementPlan plan) {
+        return ordinarySingleIra(plan) || sharedZeroAnnuity(plan);
+    }
+
+    private static boolean sharedZeroAnnuity(RetirementPlan plan) {
+        var assumptions = plan.getPlanningAssumptions();
+        var household = plan.getHousehold();
+        if (!assumptions.getStateTaxAssumptions().jurisdiction().usesNoGeneralIndividualIncomeTaxModel()
+                || !household.hasSpouse()
+                || assumptions.getTaxAssumptions().getFilingStatus() != FilingStatus.MARRIED_FILING_JOINTLY
+                || assumptions.getDeathScenarioAssumptions().getDeathScenario() != DeathScenario.BOTH_SURVIVE
+                || plan.getConditionalBenefits().size() != 1) return false;
+
+        // Only the domestic single-life contract. The worker validates dates and remaining basis.
+        var payment = plan.getConditionalBenefits().getFirst();
+        if (payment.recipient() != PersonReference.PRIMARY || payment.annuityTerms() == null
+                || payment.annuityTerms().qualification() != NonqualifiedAnnuityTerms.Qualification
+                        .DOMESTIC_STANDARD_DEDUCTION_GENERAL_RULE_FIXED_SINGLE_LIFE_V1) return false;
+
+        var required = EnumSet.of(AccountType.TRADITIONAL_IRA, AccountType.ROTH_IRA, AccountType.BROKERAGE);
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            if (account.getOwnership() != AccountOwnership.PRIMARY || account.getOpeningRmdAccountData() != null
+                    || !required.remove(account.getType())
+                    || account.getType() == AccountType.BROKERAGE && account.getCurrentBalance().signum() <= 0) return false;
+        }
+        return required.isEmpty() && supportedAnnuityIncome(plan);
+    }
+
+    private static boolean supportedAnnuityIncome(RetirementPlan plan) {
+        var conversion = plan.getRothConversionRequest();
+        boolean converts = conversion != null && conversion.isEnabled();
+        if (converts && (conversion.getStrategy() != RothConversionStrategy.FIXED_AMOUNT
+                || conversion.getFrequency() != RothConversionFrequency.ONE_TIME
+                || conversion.getStopRule() != RothConversionStopRule.NEVER
+                || conversion.getScheduling() != null)) return false;
+
+        boolean pensionIncluded = false;
+        for (var person : plan.getHousehold().peopleByOwner().entrySet()) {
+            for (var income : person.getValue().getIncomeSources()) {
+                if (income.getOwnership() != person.getKey()) return false;
+                if (income instanceof SocialSecurityIncome ss && ss.getFullRetirementMonthlyBenefit().signum() == 0) continue;
+                if (!converts || pensionIncluded || !(income instanceof Pension pension)
+                        || pension.getOwnership() != AccountOwnership.PRIMARY
+                        || pension.getSourceOrigin() != RetirementIncomeSourceOrigin.UNKNOWN
+                        || pension.getPlanClassification() != PensionPlanClassification.UNKNOWN
+                        || pension.getSurvivorMonthlyBenefit() != null && pension.getSurvivorMonthlyBenefit().signum() != 0) {
+                    return false;
+                }
+                pensionIncluded = true;
+            }
+        }
+        return true;
+    }
+
     /** Shared by preflight, controlled admission and frozen replay, before any legacy profile checks. */
     public static void requireConfiguration(RetirementPlan plan) {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
         var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
         policy.requireSupported(residence);
-        if (policy.detailedWithoutNiit() && residence != StateTaxJurisdiction.MI && !ordinarySingleIra(plan)) {
+        if (policy.detailedWithoutNiit() && !sharedDetailedProfile(plan) && residence != StateTaxJurisdiction.MI) {
             throw new UnsupportedOperationException(IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY);
         }
     }
@@ -145,7 +207,7 @@ public final class IndependentTaxProjection {
     private static ProjectionExecutionResult projectDetailed(RetirementPlan plan, ProjectionEngine engine,
             TaxCalculationOptions options) {
         var policy = plan.getIndependentTaxPolicy();
-        if (policy != null && options.equals(policy.options()) && policy.detailedWithoutNiit() && ordinarySingleIra(plan)) {
+        if (policy != null && options.equals(policy.options()) && policy.detailedWithoutNiit() && sharedDetailedProfile(plan)) {
             if (FederalRetirementCapability.select(plan, engine) != FederalRetirementCapability.Profile.ORDINARY
                     || engine.federalRetirementDecision(plan).status()
                             != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
@@ -205,7 +267,8 @@ public final class IndependentTaxProjection {
             return;
         }
 
-        if (ordinarySingleIra(plan)) return;
+        if (ordinarySingleIra(plan) || policy != null && options.equals(policy.options())
+                && policy.detailedWithoutNiit() && sharedZeroAnnuity(plan)) return;
 
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();

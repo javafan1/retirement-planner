@@ -118,7 +118,7 @@ class OrdinaryDetailedTaxTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I05-FL-positive", "I05-FL-positiveBelow", "I05-FL-positivePension", "I05-FL-singlePension",
+    @ValueSource(strings = {"I05-IL-positive", "I05-IL-positiveBelow", "I05-IL-positivePension", "I05-FL-singlePension",
             "I05-PA-singleSS", "I05-IL-singleBroker", "I05-NC-singleCondDate", "I05-AL-singleConvert",
             "I05-AZ-singleSched", "I05-GA-couplePrimaryDies", "I05-FL-coupleSpouseDies",
             "I05-IA-product-SEP_IRA-PRIMARY", "I05-AL-product-TRADITIONAL_401K-PRIMARY",

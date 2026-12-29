@@ -1,8 +1,12 @@
 # STATE-RESTORE-1 — Recommended implementation roadmap and owner decisions
 
+**29 December 2026 · [STATE-RESTORE-2A Group B](STATE-RESTORE-2A-GROUP-B-IMPLEMENTATION-REPORT.md) CERTIFIED. The owner confirmed all five [native Windows acceptance](STATE-RESTORE-2A-GROUP-B-NATIVE-WINDOWS-ACCEPTANCE.md) categories passed with no defects or additional observations.** The owner extended three Detailed / NIIT Off income profiles to all eight jurisdictions using the shared zero-tax policy. Florida supplies the three permanent transitions. The other seven supply 21 supplemental cases. T05 increased from 77/123 to 80/123. The 3,095 permanent attempts returned 1,826 calculations and 1,269 expected refusals. All three Group A fingerprints were reconstructed exactly. The decision leaves Groups C and D, T06 restoration, individual positive-tax expansion and Arkansas pending separate approval.
+
+**State Taxation Decoupling and Federal Retirement Calculation Independence.** Select capabilities by financial facts and policy. Historical jurisdictions provide comparison evidence. Use each applicable state adapter for tax, qualification and provenance. Keep named jurisdictions out of new engine and shared federal retirement, RMD, succession, conversion, income and funding logic. Equivalent federal facts and reference balances must retain the same federal authority and statutory method. State liabilities can affect funding and future balances. Remove artificial coupling only within approved, verified scope. Preserve genuine safeguards, existing history and controlled Arkansas.
+
 **29 December 2026 · [STATE-RESTORE-2A Group A](STATE-RESTORE-2A-GROUP-A-IMPLEMENTATION-REPORT.md) CERTIFIED · [Owner Windows acceptance](STATE-RESTORE-2A-GROUP-A-NATIVE-WINDOWS-ACCEPTANCE.md) passed in all seven categories.** The permanent comparison confirmed exactly the 19 owner-approved T05 transitions. Detailed / NIIT Off increased from 58/123 to 77/123. Detailed / NIIT On remains at 27/123. T01–T04 and controlled Arkansas are unchanged.
 
-The shared calculation covers all 20 ordinary jurisdictions for one person filing Single with exactly one primary Traditional IRA, no opening RMD data, no income sources or conditional benefits and no enabled Roth conversion. Each state still checks qualification. Michigan retains its other supported profiles. The 3,095 permanent attempts yielded 1,823 calculations and 1,272 expected refusals, with zero unexplained differences and zero lost capabilities. V4 and annual schema 1 remain in use. Financial safeguards and historical qualifications remain in force. Full bounded regression remains deferred to STATE-RESTORE-4. **Group B is the next checkpoint and awaits separate owner authorization.**
+The shared calculation covers all 20 ordinary jurisdictions for one person filing Single with exactly one primary Traditional IRA, no opening RMD data, no income sources or conditional benefits and no enabled Roth conversion. Each state still checks qualification. Michigan retains its other supported profiles. The 3,095 permanent attempts yielded 1,823 calculations and 1,272 expected refusals, with zero unexplained differences and zero lost capabilities. V4 and annual schema 1 remain in use. Financial safeguards and historical qualifications remain in force. Full bounded regression remains deferred to STATE-RESTORE-4.
 
 **28 December 2026 · Owner disposition of STATE-RESTORE-1.** The owner accepted the audit and its nine decisions. The owner certified [B3A](B3A-IMPLEMENTATION-REPORT.md) on 29 December 2026 after [native Windows acceptance](B3A-NATIVE-WINDOWS-ACCEPTANCE.md).
 
@@ -55,13 +59,15 @@ No step authorizes the next. Financial transitions require explicit owner approv
 
 **Components.** Extend effective capability selection in `IndependentPlanTaxPolicy`, `IndependentTaxProjection`, `FinancialCapabilityResolution`, `FederalRetirementCapability`, `FederalRetirementIntegration` and the existing `ProjectionEngine` bindings. Reuse `ProductionStateTaxService`, `TaxFundingCalculator`, `RothConversionBracketFillCalculator`, `MedicareSettlement` and all existing adapters. Align scheduling and destination setup, frozen capture, annual evidence, reporting and replay. Use actual source attribution, transfer and funding facts. Keep state deductions out of Off.
 
-**Proposed approval groups.**
+**Approval groups.**
 
-- A, the 19 T05 non-Michigan ordinary singles, as the first financial decision. Success of exactly those rows would give 77/123.
-- B, the three T05 Florida income fixtures, as a separate decision.
+- A, certified for the 19 T05 non-Michigan ordinary singles, increased T05 to 77/123.
+- B, certified for the three T05 Florida reference profiles across Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming. Preserve actual annuity recovery, original and recipient ownership, settlement, Brokerage limits and each adapter's identity.
 - C1–C9, the 25 common Michigan T05 candidates, and D, five T05 conditional candidates, only for individual subsets whose required state facts and historical evidence are proven. Do not infer Michigan election or scheduling authority.
 - Compare the 106 non-Arkansas T05 legacy reference rows, including seven Michigan, 48 zero and 51 other ordinary successes. The three controlled T05 references remain for phase 3. Preserve all original legacy execution. A missing permanent counterpart does not authorize its addition.
 - Preserve the ten analogous federal refusals, both Michigan annuity refusals and controlled Arkansas boundary. An accurate later diagnostic may differ only under an approved and explained transition.
+
+**Future opportunities requiring approval.** For C, separate household and succession evidence from the reference residence and test equivalent ownership, RMD and conversion cases by capability. For D, prove receipt classification and state-specific deductions before sharing conditional income treatment. For 2B, distinguish strict and bounded NIIT, verify pension and Brokerage reconciliation and retain actual state settlement. Preserve the named-state bracket-fill safeguards until equivalent attribution is proven. None of these reviews grants new admission.
 
 **Dependencies and risks.** Preserve live and retained eligibility separately. V4 and annual 1 are the first ordinary evidence candidates. Existing annual restrictions on SEP, SIMPLE, expanded employers, transfers and succession require proof before admission. Preserve established historical semantics. Review each use of state-disabled pricing in conversion cutoffs, Roth evidence and transfer behavior. No global switch or silent legacy substitution. Stop if an existing contract cannot express the required evidence.
 
@@ -75,7 +81,7 @@ No step authorizes the next. Financial transitions require explicit owner approv
 
 **Components.** Share `IndependentTaxProjection.niitScope` decisions and relevant federal source and specialist checks. Bind `BoundedNiitAuthority`, `FrozenNiitRules`, annual pension results and the selected detailed settlement together. Address `NonqualifiedAnnuityAdmission`, `PensionNiitPolicy`, `TaxFundingCalculator.forBoundedFederalNiit` and `withAnnualPensions`, `ProjectionEngine.RunPricing`, frozen input selection, `AnalysisSnapshotCodec`, retained NIIT evidence and reporting. Do not alter the original T02 or T04 replay decision by changing a live helper globally.
 
-**Proposed approval groups.**
+**Approval groups.**
 
 - A, the 19 T06 ordinary strict-zero singles. Exactly those changes would give 46/123.
 - B, three Florida bounded cases, two positive and one zero.
@@ -141,4 +147,4 @@ No step authorizes the next. Financial transitions require explicit owner approv
 | 8 · Arkansas | Authorize controlled integration separately with current solver budgets, qualification, diagnostics and explicit federal reconciliation. No presumed success for the ordinary low-income singles. |
 | 9 · Verification | Accept focused tests and permanent comparisons during material incremental changes, with full bounded regression at consolidated certification unless earlier risk warrants escalation. |
 
-The subsequent Group A decision covers only the T05 subset of item 3. Other financial admission decisions remain open. Preserve the [AGENTS instructions](../AGENTS.md), existing modeling boundaries, financial oracles and approved roadmaps. No investment taxation expansion, pension qualification, standalone inherited IRA modeling, analyzer execution expansion, financial licensing tie, or broad refactor is included. The owner authorized a Git checkpoint for Group A only.
+The subsequent Group A decision covers only the T05 subset of item 3. The separate Group B decision covers only the shared zero-tax T05 subset of item 4. All other financial admission decisions remain open. Preserve the [AGENTS instructions](../AGENTS.md), existing modeling boundaries, financial oracles and approved roadmaps. No investment taxation expansion, pension qualification, standalone inherited IRA modeling, analyzer execution expansion, financial licensing tie, or broad refactor is included. The owner authorized separate certification checkpoints for Groups A and B.

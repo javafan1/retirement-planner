@@ -528,6 +528,14 @@ After completing a checkpoint, report
 the commit SHA, tag and remote verification.
 
 
+## State Taxation Decoupling and Federal Retirement Calculation Independence
+
+Select financial capabilities from household, ownership, account, income and policy facts. Resolve state tax, state qualification and rule provenance through state policies, adapters and existing capability interfaces. Do not add named jurisdiction conditions to ProjectionEngine or shared federal retirement, RMD, succession, conversion, income or funding workers.
+
+For equivalent federal facts and reference balances, preserve federal ownership, eligibility, succession, conversion authority and statutory RMD methodology across residences. State liability can change funding, conversion capacity, balances and later distributions. Retain combined settlement and final repricing.
+
+A historical reference jurisdiction supplies comparison evidence. Do not turn its name into a production prerequisite. Within each authorized scope, remove artificial coupling where evidence permits, verify equivalent profiles across the applicable capability and preserve each jurisdiction's qualifications, calculated result and history. Preserve the controlled Arkansas exception. This invariant grants no additional admissions, global removal of legacy safeguards or unrelated refactoring.
+
 ## Financial Calculation and Licensing Separation
 
 This approved target governs new work. Legacy execution still depends on modes. Decoupling and support for all six state-tax and NIIT combinations remain incomplete. Implementation requires separate owner authorization.
