@@ -174,7 +174,12 @@ final class CapabilityComparison implements AutoCloseable {
             String prefix = switch (candidate.state()) {
                 case OFF -> "INDEPENDENT_STATE_OFF_";
                 case ESTIMATOR -> "INDEPENDENT_ESTIMATOR_";
-                case INDIVIDUAL -> "INDEPENDENT_MICHIGAN_DETAILED_";
+                case INDIVIDUAL, SHARED_ZERO -> {
+                    var state = candidate.facts().residence();
+                    String code = state == com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction.MI
+                            ? "MICHIGAN" : state.name();
+                    yield "INDEPENDENT_" + code + "_DETAILED_";
+                }
                 default -> throw new AssertionError(id);
             };
             assertTrue(stamp.startsWith(prefix + "NIIT_" + candidate.policy().prospective().orElseThrow().niitMode()), id);
@@ -199,7 +204,7 @@ final class CapabilityComparison implements AutoCloseable {
     void verify() {
         assertTrue(discrepancies.isEmpty(), () -> String.join("\n", discrepancies));
         assertEquals(3063, counts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(1774, counts.get("EXACT_FAMILY"));
+        assertEquals(1793, counts.get("EXACT_FAMILY"));
         assertFalse(counts.containsKey("EXECUTION_ERROR"));
         assertEquals(142, bounded);
         assertEquals(50, estimatorStates.size());

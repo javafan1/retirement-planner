@@ -20,6 +20,55 @@ final class ApprovedAdmissions {
     static final String ACCESS = "I02-MI-couplePrimaryDiesYoung";
     static final Map<String, Transition> FORWARD = readForward();
     static final Map<String, Transition> BOUNDED = boundedAdmissions();
+    static final Map<String, Transition> DETAILED_A = detailedAdmissions();
+
+    // Intersect the owner's exact subset with the original B2-G input and ledger oracles.
+    private static Map<String, Transition> detailedAdmissions() {
+        var result = new LinkedHashMap<String, Transition>();
+        var controls = new HashMap<String, List<String>>();
+        try (var proposals = Files.lines(Path.of("TAX-CONFIG-B2-G-PROPOSED-ADMISSION-TRANSITIONS.csv"));
+             var inventory = Files.lines(Path.of("docs", "STATE-RESTORE-1-PROPOSED-ADMISSION-TRANSITION-INVENTORY.csv"))) {
+            proposals.skip(1).map(ApprovedAdmissions::fields).filter(r -> r.get(6).equals("T05"))
+                    .forEach(r -> assertNull(controls.put(r.get(18), r)));
+            inventory.skip(1).map(ApprovedAdmissions::fields)
+                    .filter(r -> r.get(0).equals("A") && r.get(1).equals("T05")).forEach(r -> {
+                var id = r.get(3);
+                var prior = Objects.requireNonNull(controls.remove(id), id);
+                assertEquals("I05-" + r.get(2) + "-single", id);
+                assertEquals("EXPECTED_REFUSAL", r.get(5));
+                assertEquals(prior.get(0), r.get(11), id);
+                assertEquals(prior.get(1), r.get(15), id);
+                assertEquals(prior.get(19), r.get(14), id);
+                assertEquals(prior.get(27), r.get(16), id);
+                assertEquals("1", r.get(13), id);
+                assertNull(result.put(id, new Transition("STATE_2A", r.get(14), r.get(16), prior.get(26),
+                        prior.get(24), "STATE_SPECIFIC_SCOPE_LIMITATION", "independent", "V4", "1",
+                        Map.of("planDigest", prior.get(20), "ledgerDigest", currentLedger(prior),
+                                "stamp", "INDEPENDENT_" + r.get(2) + "_DETAILED_NIIT_OFF_V1"))));
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        assertTrue(controls.isEmpty());
+        assertEquals(19, result.size());
+        return Map.copyOf(result);
+    }
+
+    // G1H-4's funded-cash cent check superseded exactly two B2-G ledgers in this set.
+    // These pins come from the certified B3A L04 zero-NIIT controls, independently of T05.
+    static String currentLedger(List<String> prior) {
+        return switch (prior.getFirst()) {
+            case "U02-NC-single" -> "03c286272fec0a126d5513f48bdedd7cca4a3931cbc39823568f34dac557a1a6";
+            case "U02-AL-single" -> "ce6d4525d78f78976db4f1e22d338172d2fca5c392b1985dd38f94703430889f";
+            default -> prior.get(16);
+        };
+    }
+
+    static List<String> fields(String line) {
+        return Arrays.stream(line.substring(1, line.length() - 1).split("\",\"", -1))
+                .map(field -> field.replace("\"\"", "\"")).toList();
+    }
+
     private static final String SEP = "I02-MI-product-SEP_IRA-PRIMARY";
     private static final Transition G2B = new Transition("G2B",
             "8f7b0cff39e5f7c9c35e6653fad3157bdeb4a897ac685b1714d7357374ae1123",
@@ -37,8 +86,7 @@ final class ApprovedAdmissions {
         var result = new LinkedHashMap<String, Transition>();
         try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-G-PROPOSED-ADMISSION-TRANSITIONS.csv"))) {
             // This inventory contains quoted empty fields. Split before unescaping doubled quotes.
-            lines.skip(1).map(line -> Arrays.stream(line.substring(1, line.length() - 1).split("\",\"", -1))
-                            .map(field -> field.replace("\"\"", "\"")).toList())
+            lines.skip(1).map(ApprovedAdmissions::fields)
                     .filter(r -> r.get(6).equals("T02") && r.get(10).equals("V9")).forEach(r -> {
                 assertEquals(44, r.size());
                 assertEquals("BOUNDED_NIIT", r.get(9));
@@ -375,7 +423,8 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
+        var change = DETAILED_A.get(id);
+        if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
                 FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
         if (change == null) return false;
         assertEquals(row.get("Scenario ID"), id);
@@ -460,8 +509,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "r1-tax-" + stream + ".jsonl");
     }
 
+    private static Path b3a(String stream) {
+        return Path.of("target", "b3a-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructB3a(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_A, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(b3a(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructR1(String stream) throws IOException {
-        var previous = reverse(stream, PENSIONS, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, PENSIONS, b3a(stream));
         Files.writeString(r1(stream), previous);
         return digest(previous);
     }
@@ -593,7 +652,7 @@ final class ApprovedAdmissions {
                         assertFalse(row.required("alias").asBoolean(), id);
                         assertEquals("BOUNDED", row.required("niit").asText(), id);
                         row.put("niit", "STRICT");
-                    } else if (old == STRICT_ESTIMATOR) {
+                    } else if (old == STRICT_ESTIMATOR || old == DETAILED_A.get(id)) {
                         row.put("boundary", "CONFIGURATION").put("detail", old.diagnostic())
                                 .put("niit", "UNAVAILABLE").put("requiredEvidence", "UNRESOLVED");
                     } else if (BOUNDED.containsKey(id)) {

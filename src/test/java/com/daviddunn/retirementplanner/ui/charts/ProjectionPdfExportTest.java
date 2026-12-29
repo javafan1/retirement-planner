@@ -1044,6 +1044,98 @@ class ProjectionPdfExportTest {
         assertEquals(positive.annual(), recalculated.annual());
     }
 
+    static java.util.stream.Stream<StateTaxJurisdiction> ordinaryDetailedResidences() {
+        return StateTaxJurisdiction.productionChoices().stream()
+                .filter(state -> state != StateTaxJurisdiction.MI && state != StateTaxJurisdiction.AR);
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.MethodSource("ordinaryDetailedResidences")
+    void ordinaryDetailedResultsReportTheirFrozenState(StateTaxJurisdiction state,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var controller = pdfTestController(folder, true);
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
+                .planForResults(folder, "I05bas-" + state.name() + "-single");
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var original = controller.getAcceptedProjectionSnapshot();
+        var file = folder.resolve("detailed.json");
+        controller.saveAs(file);
+        controller.newPlan();
+        controller.open(file);
+        awaitProjectionRestoration(controller);
+        assertEquals(original.id(), controller.getAcceptedProjectionSnapshot().id());
+        ProjectionChartViewTest.fx(() -> {
+            var summary = new ResultsSummaryView(controller);
+            summary.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), original.restoreNonInvestable());
+            var pdf = runResultsPdf(summary, folder, true);
+            assertEquals(pdf, runResultsPdf(summary, folder, false));
+            assertTrue(pdf.contains(original.id().toString()), pdf);
+            assertTrue(pdf.contains("Detailed State Calculations | " + state.displayName() + " | NIIT: Not Modeled"), pdf);
+            assertFalse(pdf.contains("State income tax: OFF"), pdf);
+            assertFalse(pdf.contains("Federal calculation mode"), pdf);
+        });
+        controller.getSettingsService().close();
+    }
+
+    @Test
+    void detailedZeroAndPositiveReportsFollowBothSavedSwaps(@org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        var controller = pdfTestController(folder, false);
+        var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
+                .planForResults(folder, "I05null-AZ-single");
+        controller.newPlan(plan);
+        runIndependentNiit(controller);
+        var arizona = controller.getAcceptedProjectionSnapshot();
+        controller.saveAs(folder.resolve("original.json"));
+        controller.saveCurrentAsBaseline("Arizona");
+        plan.setPlanningAssumptions(plan.getPlanningAssumptions()
+                .withStateTaxAssumptions(StateTaxAssumptions.simplified(StateTaxJurisdiction.FL)));
+        controller.markModified();
+        controller.invalidateProjection();
+        runIndependentNiit(controller);
+        var florida = controller.getAcceptedProjectionSnapshot();
+        controller.save();
+        var fork = folder.resolve("roles.json");
+        controller.saveAs(fork);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        for (var expected : List.of(florida, arizona, florida)) {
+            if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
+                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                        .get(30, java.util.concurrent.TimeUnit.SECONDS)));
+                controller.save();
+            }
+            controller.newPlan();
+            controller.open(fork);
+            awaitProjectionRestoration(controller);
+            var current = controller.getAcceptedProjectionSnapshot();
+            assertEquals(expected.id(), current.id());
+            assertEquals(expected.annual(), current.annual());
+            var other = expected == florida ? arizona : florida;
+            assertEquals(other.id(), controller.getCurrentPlan().getBaseline().getProjectionSnapshotId());
+            assertEquals(other.annual(), controller.getCurrentPlan().getProjectionComponents().get(other.id()).annual());
+            assertTrue(current.matches(controller.getCurrentPlan()));
+            assertNull(controller.getCurrentPlan().getFinancialCalculationMode());
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(controller);
+                summary.load(controller.getCurrentPlan(), controller.peekCurrentProjection(), current.restoreNonInvestable());
+                var pdf = runResultsPdf(summary, folder, true);
+                assertEquals(pdf, runResultsPdf(summary, folder, false));
+                assertTrue(pdf.contains(expected.id().toString()), pdf);
+                assertTrue(pdf.contains(expected.independentTaxDisclosure()), pdf);
+                assertFalse(pdf.contains("State income tax: OFF"), pdf);
+                assertTrue(pdf.contains(expected == arizona ? "261.95" : "1,945.65"), pdf);
+                var ledger = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                ledger.refreshProjections();
+                var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");
+                var details = ((javafx.scene.control.Label) technical.getContent()).getText();
+                assertTrue(details.contains(expected.independentTaxDisclosure()), details);
+                assertTrue(details.contains(expected.id().toString()), details);
+            });
+        }
+        controller.getSettingsService().close();
+    }
+
     @org.junit.jupiter.api.Test
     void independentMichiganSurvivesProductionHistoryAndBothPdfActions(
             @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {

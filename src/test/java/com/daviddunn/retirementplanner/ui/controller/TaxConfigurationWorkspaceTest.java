@@ -235,6 +235,67 @@ class TaxConfigurationWorkspaceTest {
     }
 
     @Test
+    void detailedStateChangesPublishOnlyOnRequestAndRetainTheSelectedRole() throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I05null-MI-single").plan();
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            var desktop = Desktop.create(controller);
+            for (var state : new StateTaxJurisdiction[]{StateTaxJurisdiction.AZ, StateTaxJurisdiction.FL}) {
+                var previous = controller.getAcceptedProjectionSnapshot();
+                fx(() -> {
+                    desktop.residence(state);
+                    desktop.choose(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
+                    assertTrue(desktop.availability().contains("Eligibility will be checked"), desktop::availability);
+                    desktop.apply();
+                    assertFalse(controller.isArkansasProjectionRunning());
+                    assertSame(previous, controller.getAcceptedProjectionSnapshot());
+                    desktop.recalculate.fire();
+                    assertTrue(controller.isArkansasProjectionRunning(), desktop.status::getText);
+                });
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                while (controller.isArkansasProjectionRunning() && System.nanoTime() < deadline) pulses();
+                fx(() -> {
+                    var accepted = controller.getAcceptedProjectionSnapshot();
+                    assertNotNull(accepted, desktop.status::getText);
+                    assertNotSame(previous, accepted);
+                    assertEquals(state, accepted.annual().years().getFirst().state().jurisdiction());
+                    assertTrue(accepted.independentTaxDisclosure().contains(state.displayName()));
+                    assertNull(controller.getCurrentPlan().getFinancialCalculationMode());
+                    desktop.verifyFrozenRole(controller, accepted);
+                });
+            }
+            var original = controller.getAcceptedProjectionSnapshot();
+            fx(() -> {
+                desktop.recalculate.fire();
+                desktop.choose(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.ON);
+                desktop.apply();
+                assertFalse(controller.isArkansasProjectionRunning());
+                desktop.recalculate.fire();
+                assertTrue(desktop.status.getText().contains("Michigan only"), desktop.status::getText);
+                assertSame(original, controller.getAcceptedProjectionSnapshot());
+                assertFalse(controller.currentProjectionDeterministicallyApplicable());
+                desktop.verifyFrozenRole(controller, original);
+            });
+        }
+    }
+
+    @Test
+    void unsupportedDetailedIncomeExplainsTheApplicableProfile() throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I05-FL-singlePension").plan();
+        try (var session = new TaxCompatibilityTest.Session(directory, true)) {
+            session.controller.newPlan(plan);
+            var desktop = Desktop.create(session.controller);
+            fx(() -> {
+                assertTrue(desktop.availability().contains("one primary Traditional IRA"), desktop::availability);
+                desktop.recalculate.fire();
+                assertTrue(desktop.status.getText().contains("no other income"), desktop.status::getText);
+                assertNull(session.controller.getAcceptedProjectionSnapshot());
+            });
+        }
+    }
+
+    @Test
     void waitForHistoryBeforeApplyingWithoutLosingTheDraft() throws Exception {
         var plan = new CompatibilityFixtures(directory).create("I03adv-MI-single").plan();
         var before = CompleteProjectionSnapshot.freeze(plan);

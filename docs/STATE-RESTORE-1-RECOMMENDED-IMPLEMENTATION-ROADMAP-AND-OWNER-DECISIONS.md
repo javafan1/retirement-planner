@@ -1,6 +1,10 @@
 # STATE-RESTORE-1 — Recommended implementation roadmap and owner decisions
 
-**28 December 2026 · Owner disposition of STATE-RESTORE-1.** The owner accepted the audit and its nine decisions. The owner certified [B3A](B3A-IMPLEMENTATION-REPORT.md) on 29 December 2026 after [native Windows acceptance](B3A-NATIVE-WINDOWS-ACCEPTANCE.md). STATE-RESTORE-2A awaits separate implementation and admission authorization.
+**29 December 2026 · [STATE-RESTORE-2A Group A](STATE-RESTORE-2A-GROUP-A-IMPLEMENTATION-REPORT.md) CERTIFIED · [Owner Windows acceptance](STATE-RESTORE-2A-GROUP-A-NATIVE-WINDOWS-ACCEPTANCE.md) passed in all seven categories.** The permanent comparison confirmed exactly the 19 owner-approved T05 transitions. Detailed / NIIT Off increased from 58/123 to 77/123. Detailed / NIIT On remains at 27/123. T01–T04 and controlled Arkansas are unchanged.
+
+The shared calculation covers all 20 ordinary jurisdictions for one person filing Single with exactly one primary Traditional IRA, no opening RMD data, no income sources or conditional benefits and no enabled Roth conversion. Each state still checks qualification. Michigan retains its other supported profiles. The 3,095 permanent attempts yielded 1,823 calculations and 1,272 expected refusals, with zero unexplained differences and zero lost capabilities. V4 and annual schema 1 remain in use. Financial safeguards and historical qualifications remain in force. Full bounded regression remains deferred to STATE-RESTORE-4. **Group B is the next checkpoint and awaits separate owner authorization.**
+
+**28 December 2026 · Owner disposition of STATE-RESTORE-1.** The owner accepted the audit and its nine decisions. The owner certified [B3A](B3A-IMPLEMENTATION-REPORT.md) on 29 December 2026 after [native Windows acceptance](B3A-NATIVE-WINDOWS-ACCEPTANCE.md).
 
 1. Reuse the shared architecture across 20 ordinary jurisdictions. Keep controlled Arkansas separate.
 2. Deliver the permanent independent Tax Configuration workspace with zero financial admission changes.
@@ -137,4 +141,4 @@ No step authorizes the next. Financial transitions require explicit owner approv
 | 8 · Arkansas | Authorize controlled integration separately with current solver budgets, qualification, diagnostics and explicit federal reconciliation. No presumed success for the ordinary low-income singles. |
 | 9 · Verification | Accept focused tests and permanent comparisons during material incremental changes, with full bounded regression at consolidated certification unless earlier risk warrants escalation. |
 
-The disposition above governs these requests. Individual financial admission decisions remain open. Preserve the [AGENTS instructions](../AGENTS.md), existing modeling boundaries, financial oracles and approved roadmaps. No investment taxation expansion, pension qualification, standalone inherited IRA modeling, analyzer execution expansion, financial licensing tie, broad refactor or Git checkpoint is included. The owner subsequently certified B3A on 29 December 2026.
+The subsequent Group A decision covers only the T05 subset of item 3. Other financial admission decisions remain open. Preserve the [AGENTS instructions](../AGENTS.md), existing modeling boundaries, financial oracles and approved roadmaps. No investment taxation expansion, pension qualification, standalone inherited IRA modeling, analyzer execution expansion, financial licensing tie, or broad refactor is included. The owner authorized a Git checkpoint for Group A only.

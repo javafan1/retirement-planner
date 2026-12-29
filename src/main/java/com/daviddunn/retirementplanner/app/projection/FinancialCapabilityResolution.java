@@ -197,7 +197,7 @@ public record FinancialCapabilityResolution(
         var entry = entryFor(policy, state);
         if (policy.independent().isPresent()) {
             try {
-                policy.independent().orElseThrow().requireSupported(facts.residence());
+                IndependentTaxProjection.requireConfiguration(plan);
             } catch (UnsupportedOperationException unsupported) {
                 return new FinancialCapabilityResolution(policy, facts, entry, state, Niit.UNAVAILABLE,
                         Optional.empty(), Boundary.CONFIGURATION, unsupported.getMessage());

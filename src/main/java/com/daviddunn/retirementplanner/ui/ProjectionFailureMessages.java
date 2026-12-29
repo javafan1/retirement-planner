@@ -23,6 +23,21 @@ import java.util.regex.Pattern;
  */
 public final class ProjectionFailureMessages {
 
+    /** Preserve the historical refusal in the worker while explaining the narrower profile in the editor. */
+    public static String detailedReason(RetirementPlan plan, Throwable failure) {
+        var reason = Objects.toString(failure.getMessage(), "Review the plan inputs.");
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy != null && policy.detailedWithoutNiit()
+                && com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY.equals(reason)) {
+            var state = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            if (state.productionAdmitted() && state != StateTaxJurisdiction.AR) {
+                return "Detailed calculation for " + state.displayName() + " requires a single filer with one primary "
+                        + "Traditional IRA, no opening RMD data, no other income and no enabled Roth conversion.";
+            }
+        }
+        return reason;
+    }
+
     private static final String OPENING_RMD_PREFIX =
             "Opening RMD information";
     private static final int MAX_CAUSES = 16;

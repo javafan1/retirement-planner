@@ -9,6 +9,7 @@ import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasLowIncomeDiagnostic;
 import com.daviddunn.retirementplanner.domain.projection.ArkansasProjectionUnavailableException;
+import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.state.ArkansasPensionPreflight;
 import com.daviddunn.retirementplanner.domain.projection.Projection;
@@ -1408,7 +1409,7 @@ public class ApplicationController {
             if (policy.estimatorRequested()) {
                 requireBasicAdmission(draft);
             } else if (policy.options().stateMode() == StateIncomeTaxMode.FIFTY_STATES) {
-                com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.requireDetailedProfile(draft);
+                IndependentTaxProjection.requireDetailedProfile(draft);
             }
             if (!ProjectionReadiness.isReady(draft)) {
                 return "Complete the required plan information before recalculating.";
@@ -1419,7 +1420,9 @@ public class ApplicationController {
             }
             return "Eligibility will be checked when you select Recalculate Projection in Results.";
         } catch (BasicProjectionUnavailable | IllegalArgumentException | IllegalStateException | UnsupportedOperationException refusal) {
-            var reason = java.util.Objects.toString(refusal.getMessage(), "Review plan inputs.")
+            var reason = policy.detailedWithoutNiit()
+                    ? com.daviddunn.retirementplanner.ui.ProjectionFailureMessages.detailedReason(draft, refusal)
+                    : java.util.Objects.toString(refusal.getMessage(), "Review plan inputs.")
                     .replace("Basic state-tax assumptions", "State Tax Estimator assumptions")
                     .replace("Basic estimated state tax", "State Tax Estimator");
             return "Calculation unavailable for " + state.displayName() + ". " + reason
@@ -1434,7 +1437,7 @@ public class ApplicationController {
         }
         var request = TaxPolicyResolution.fresh(currentPlan, null);
         var policy = request.independent().orElseThrow();
-        policy.requireSupported(currentPlan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        IndependentTaxProjection.requireConfiguration(currentPlan);
         boolean estimated = FinancialCapabilityResolution.stateFor(currentPlan, request)
                 == FinancialCapabilityResolution.State.ESTIMATOR;
         if (estimated) requireBasicAdmission(currentPlan);

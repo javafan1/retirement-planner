@@ -1,6 +1,7 @@
 package com.daviddunn.retirementplanner.app.projection;
 
 import com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy;
+import com.daviddunn.retirementplanner.domain.tax.state.StateTaxCalculationStatus;
 
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.baseline.RetirementPlanSnapshot;
@@ -118,17 +119,18 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 throw new IllegalArgumentException("Invalid frozen independent federal authority.");
             }
             var policy = Objects.requireNonNull(inputs.getIndependentTaxPolicy());
-            policy.requireSupported(inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+            if (policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) {
+                IndependentTaxProjection.requireConfiguration(executionPlan(inputs));
+                if (!CERTIFIED_GOVERNMENT_RULE_DIGESTS.contains(governmentRules.sha256())) {
+                    throw new IllegalArgumentException("Detailed state calculation requires certified government rules.");
+                }
+            }
             boolean estimated = policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.ESTIMATOR;
             if (estimated != (estimator != null) || estimated &&
                     com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.readiness(estimator,
                             inputs.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction())
                             != com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions.Readiness.ACCEPTED) {
                 throw new IllegalArgumentException("Independent estimator requires frozen accepted assumptions for its residence.");
-            }
-            if (policy.options().stateMode() == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES
-                    && !CERTIFIED_GOVERNMENT_RULE_DIGESTS.contains(governmentRules.sha256())) {
-                throw new IllegalArgumentException("Michigan requires certified government rules.");
             }
             if (policy.options().niitMode() == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON) {
                 Objects.requireNonNull(niitRules, "NIIT requires verified frozen rules.");
@@ -409,11 +411,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED" + pensionDisclosure(restoreInputs())
                 : "State income tax: OFF | NIIT: Not Modeled";
         boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
-        String disclosure = "State income tax: Detailed State Calculations | Michigan | NIIT: "
+        var residence = annual.years().getFirst().state().jurisdiction();
+        String disclosure = "State income tax: Detailed State Calculations | " + residence.displayName() + " | NIIT: "
                 + (modeled ? "CALCULATED" : "Not Modeled");
         if (!modeled && hasFundedBrokerage(restoreInputs())) {
             return disclosure + " | Brokerage basis is unknown. Unmodeled income and gains are excluded."
-                    + " Actual federal and Michigan tax and MAGI may differ. NIIT may apply.";
+                    + " Actual federal and " + residence.displayName() + " tax and MAGI may differ. NIIT may apply.";
         }
         return disclosure;
     }
@@ -432,8 +435,13 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     private static String independentProvenance(FrozenIndependentTaxInputs inputs,
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
         if (inputs.estimator() != null) return inputs.niitRules() == null ? INDEPENDENT_ESTIMATOR_POLICY : ESTIMATOR_NIIT_POLICY;
-        if (inputs.plan().getIndependentTaxPolicy().detailedMichiganRequested()) return INDEPENDENT_MICHIGAN_POLICY;
-        if (inputs.plan().getIndependentTaxPolicy().options().stateMode()
+        var plan = inputs.plan();
+        if (plan.getIndependentTaxPolicy().detailedWithoutNiit()) {
+            var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            return residence == StateTaxJurisdiction.MI ? INDEPENDENT_MICHIGAN_POLICY
+                    : "INDEPENDENT_" + residence.name() + "_DETAILED_NIIT_OFF_V1";
+        }
+        if (plan.getIndependentTaxPolicy().options().stateMode()
                 == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) return INDEPENDENT_MICHIGAN_NIIT_POLICY;
         var evidence = Objects.requireNonNull(completed.federalOnly());
         boolean niit = inputs.niitRules() != null;
@@ -469,12 +477,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 throw new IllegalArgumentException("Independent federal NIIT-off evidence contains incompatible receipts.");
             return RetainedProjectionSnapshot.captureFederalOnly(completed);
         }
+        var expected = inputs.plan().getPlanningAssumptions().getStateTaxAssumptions();
         if (completed.federalOnly() != null || completed.completedYears().stream().anyMatch(year ->
-                year.stateTaxCalculation().map(state -> state.jurisdiction() != StateTaxJurisdiction.MI).orElse(true)
+                year.stateTaxCalculation().map(state -> state.jurisdiction() != expected.jurisdiction()
+                        || state.calculationMethod() != expected.calculationMethod()
+                        || state.calculationStatus() != StateTaxCalculationStatus.CALCULATED
+                        || state.incomeTax().compareTo(year.getStateIncomeTax()) != 0).orElse(true)
                 || year.getIncomeSources().stream().anyMatch(source -> source.calculationMode().isPresent())
                 || year.getIncomeSources().stream().filter(source -> source.niit().isPresent()).count()
                         != (inputs.niitRules() == null ? 0 : 1))) {
-            throw new IllegalArgumentException("Invalid Michigan independent annual evidence.");
+            throw new IllegalArgumentException("Invalid detailed independent annual evidence.");
         }
         return RetainedProjectionSnapshot.capture(completed.projection());
     }

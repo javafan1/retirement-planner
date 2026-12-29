@@ -1,12 +1,14 @@
 # Aledrix restoration and development roadmap
 
+**29 December 2026 · [STATE-RESTORE-2A Group A](STATE-RESTORE-2A-GROUP-A-IMPLEMENTATION-REPORT.md) CERTIFIED · [Owner Windows acceptance](STATE-RESTORE-2A-GROUP-A-NATIVE-WINDOWS-ACCEPTANCE.md) passed in all seven categories.** The permanent comparison confirmed exactly the 19 owner-approved T05 transitions. Detailed / NIIT Off increased from 58/123 to 77/123. Detailed / NIIT On remains at 27/123. T01–T04 and controlled Arkansas are unchanged.
+
+The shared calculation covers all 20 ordinary jurisdictions for one person filing Single with exactly one primary Traditional IRA, no opening RMD data, no income sources or conditional benefits and no enabled Roth conversion. Each state still checks qualification. Michigan retains its other supported profiles. The 3,095 permanent attempts yielded 1,823 calculations and 1,272 expected refusals, with zero unexplained differences and zero lost capabilities. V4 and annual schema 1 remain in use. Financial safeguards and historical qualifications remain in force. Full bounded regression remains deferred to STATE-RESTORE-4. **Group B is the next checkpoint and awaits separate owner authorization.**
+
 **29 December 2026 · B3A CERTIFIED** · `aledrix-tax-config-b3a-certified`
 
 The owner confirmed all 12 [native Windows acceptance categories](B3A-NATIVE-WINDOWS-ACCEPTANCE.md) passed with no defects or additional observations. The [implementation report](B3A-IMPLEMENTATION-REPORT.md) records 472 distinct focused tests passed, 3,095 permanent comparisons verified, all three certified fingerprints unchanged and zero financial admission changes. Certification reused this evidence without repeating tests or audits.
 
-B3A covers the workspace and dispatch for T01–T06. Independent detailed execution remains limited to eligible Michigan profiles with existing T06 pension, source and product restrictions. No financial rules, authorities, schemas or migrations changed. No full bounded suite ran for B3A. EST-RESTORE-10 retains its initial exit 1, targeted closure of 7,936 non-skipped cases across runs, 35 inherited skips, JavaFX timing sensitivity and two open excluded performance audit exceptions.
-
-**Next phase · STATE-RESTORE-2A** awaits separate owner authorization for implementation and financial admissions. Work has not started.
+B3A covers the workspace and dispatch for T01–T06. At certification, independent detailed execution was limited to eligible Michigan profiles with existing T06 pension, source and product restrictions. No financial rules, authorities, schemas or migrations changed. No full bounded suite ran for B3A. EST-RESTORE-10 retains its initial exit 1, targeted closure of 7,936 non-skipped cases across runs, 35 inherited skips, JavaFX timing sensitivity and two open excluded performance audit exceptions.
 
 **28 December 2026 · Owner disposition of STATE-RESTORE-1.** The owner accepted the audit and its nine decisions. The nine [approved decisions](STATE-RESTORE-1-RECOMMENDED-IMPLEMENTATION-ROADMAP-AND-OWNER-DECISIONS.md) remain in force.
 
@@ -144,7 +146,7 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 5 | EST-RESTORE-10 | [Certified](TAX-CONFIG-B2-EST-RESTORE-10-CONSOLIDATED-ESTIMATOR-CERTIFICATION.md). Deterministic T03/T04 restoration gate closed. |
 | 6a | STATE-RESTORE-1 | [Architecture and capability audit](STATE-RESTORE-1-ARCHITECTURE-AND-CAPABILITY-AUDIT.md) accepted. |
 | 6b | B3A | Permanent independent Tax Configuration workspace. **CERTIFIED** on 29 December 2026. |
-| 6c | STATE-RESTORE-2A | **Next. Awaiting separate implementation and admission authorization.** Shared detailed settlement with NIIT Off using AnnualStateTaxPolicy, existing detailed and affirmative-zero adapters and certified federal workers. |
+| 6c | STATE-RESTORE-2A | **Group A CERTIFIED.** V4 and annual schema 1 retain the selected state, including calculated zero. Separate approvals remain necessary for B, C and D. |
 | 6d | STATE-RESTORE-2B | Shared strict and bounded NIIT On, including eligible pensions under the approved future policy. |
 | 6e | STATE-RESTORE-3 | Controlled Arkansas with existing safeguards, proof and reconciliation. |
 | 6f | STATE-RESTORE-4 | Consolidated detailed certification of T05/T06 jurisdiction evidence, funding, financial behavior and replay. |
@@ -163,7 +165,7 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 18 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
 | 19 | STATE-EXPANSION | Add further detailed state calculators. |
 
-**Owner-approved sequence, 28 December 2026.** B3A follows the audit so the owner can exercise detailed state restoration as each group becomes available. The owner accepted the audit and certified B3A. Later work remains planned.
+**Owner-approved sequence, 28 December 2026.** B3A supplies the workspace for testing each group. Its certification precedes Group A. Later work remains planned.
 
 **B3A.** Let users select residence, review estimator assumptions and choose OFF, ESTIMATOR or INDIVIDUAL_STATE independently of Federal NIIT OFF or ON. All six combinations must be selectable and saveable, including unsupported combinations. Apply updates the plan explicitly. Cancel discards draft edits. Save and reopen preserve applied choices. Require explicit recalculation, explain validation failures and refuse unsupported execution without replacing accepted results. No silent fallback, automatic migration, financial formula changes or new licensing restrictions. Retain legacy controls and dependencies while existing analyzers need them.
 

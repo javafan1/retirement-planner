@@ -1369,7 +1369,7 @@ public class MainWindow {
         var cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
                 ? error.getCause() : error;
         String message = "Detailed state calculation unavailable. "
-                + java.util.Objects.toString(cause.getMessage(), "Review the plan inputs.")
+                + ProjectionFailureMessages.detailedReason(controller.getCurrentPlan(), cause)
                 + (controller.getAcceptedProjectionSnapshot() == null ? "" : " Previous results retained.");
         projectionFundingNotice.setText(message);
         statusLabel.setText(message);
