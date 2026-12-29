@@ -141,17 +141,11 @@ public class MainWindow {
         expensesView = new ExpensesView();
         assumptionsView = new AssumptionsView();
         assumptionsView.configureTaxPreference(controller::stateLocalIncomeTaxesEnabled, this::saveTaxPreference);
+        assumptionsView.setTaxConfigurationReady(() -> !planOperationActive && !swappingProjections
+                && !controller.isPlanFileBusy() && controller.getProjectionRestoration().toCompletableFuture().isDone());
         resultsView = new ResultsView();
         resultsSummaryView =
                 new ResultsSummaryView(controller);
-        assumptionsView.setOnBasicStateEstimatorApply((plan, assumptions) -> {
-            controller.applyBasicStateTaxEstimatorAssumptions(plan, assumptions);
-            if (plan.getIndependentTaxPolicy() != null && controller.selectsFreshBasicEstimate()) {
-                resultsSummaryView.refreshProjectionActions();
-                showBasicReadinessNotice();
-            }
-            updateWindowTitle();
-        });
         dashboardView = new DashboardView();
         portfolioChartView = new PortfolioChartView();
         rothConversionView =
@@ -214,11 +208,13 @@ public class MainWindow {
         assumptionsView.setOnPlanChanged(() -> {
             if (assumptionsView.lastApplyChangedTaxConfiguration()) {
                 controller.markModified();
-                refreshProjectionViews(false);
+                controller.invalidateTaxConfiguration();
+                dismissArkansasProgress();
+                refreshProjectionViews(false, controller.peekCurrentProjection() != null);
                 updateWindowTitle();
                 statusLabel.setText(controller.getCurrentPlan().getIndependentTaxPolicy() != null
-                        ? "Federal NIIT changed. Select Recalculate Projection in Results. Saved results are preserved."
-                        : "Financial calculation mode changed. Run a new projection; historical results are preserved.");
+                        ? "Tax configuration applied. Select Recalculate Projection in Results. Saved results retain their original settings."
+                        : "Legacy tax settings applied. Recalculate in Results. Historical results are preserved.");
                 return;
             }
             if (collectingViewEdits) {
@@ -240,6 +236,29 @@ public class MainWindow {
         resultsSummaryView.setOnBreakEvenAnalysis(this::showBreakEvenAnalysis);
         resultsSummaryView.setOnBaselineDetails(this::showBaselineDetails);
         resultsSummaryView.setOnSwapProjections(this::swapCurrentAndBaseline);
+        resultsSummaryView.setRecalculationGuard(() -> {
+            if (planOperationActive || swappingProjections || controller.isPlanFileBusy()
+                    || !controller.getProjectionRestoration().toCompletableFuture().isDone()) {
+                statusLabel.setText("Wait for the plan operation to finish before recalculating.");
+                return false;
+            }
+            if (!assumptionsView.hasPendingTaxConfiguration()) return true;
+            statusLabel.setText("Apply or cancel pending edits in Tax Configuration before recalculating.");
+            return false;
+        });
+        resultsSummaryView.setIndependentRecalculateAction(updated -> {
+            var plan = controller.getCurrentPlan();
+            var existing = plan.getPlanningAssumptions().getEconomicAssumptions();
+            var proposed = updated.getEconomicAssumptions();
+            if (existing.getExpectedAnnualInvestmentReturn().compareTo(proposed.getExpectedAnnualInvestmentReturn()) != 0
+                    || existing.getGeneralInflationRate().compareTo(proposed.getGeneralInflationRate()) != 0) {
+                plan.setPlanningAssumptions(updated);
+                controller.markModified();
+                assumptionsView.refresh(plan);
+                updateWindowTitle();
+            }
+            runControlledTaxProjection(controller.selectsFreshBasicEstimate());
+        });
         resultsSummaryView.setBasicRecalculateAction(() -> {
             assumptionsView.refresh(controller.getCurrentPlan());
             resultsSummaryView.refreshProjectionActions();
@@ -555,7 +574,7 @@ public class MainWindow {
                 "expenses", "Expenses",
                 "non-investable-assets", "Non-Investible Assets",
                 "assumptions", "Assumptions",
-                "planning-mode", "Planning Mode & State Taxes",
+                "planning-mode", "Tax Configuration",
                 "roth-conversions", "Roth Conversions");
 
         workspaceViews.forEach((id, view) -> {
@@ -585,7 +604,7 @@ public class MainWindow {
         addWorkspaceMenuItem(menu, selection, "expenses", "Expenses");
         addWorkspaceMenuItem(menu, selection, "non-investable-assets", "Non-Investible Assets");
         addWorkspaceMenuItem(menu, selection, "assumptions", "Assumptions");
-        addWorkspaceMenuItem(menu, selection, "planning-mode", "Planning Mode & State Taxes");
+        addWorkspaceMenuItem(menu, selection, "planning-mode", "Tax Configuration");
         addWorkspaceMenuItem(menu, selection, "roth-conversions", "Roth Conversions");
         workspaceMenuItems.get(selectedWorkspaceId).setSelected(true);
         return menu;
@@ -740,21 +759,22 @@ public class MainWindow {
 
         // Validate Assumptions and Roth before Household's atomic validation/apply.
         if (!assumptionsView.validateChanges()) {
-            statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
+            statusLabel.setText("Please correct the Assumptions or Tax Configuration edits before saving.");
             return false;
         }
         if (!rothConversionView.validateChanges()) {
             statusLabel.setText("Please correct the Roth Conversion edits before saving.");
             return false;
         }
-        boolean viewsHadEdits = householdView.isDirty() || assumptionsView.hasPlanEdits()
+        boolean viewsHadEdits = householdView.isDirty()
+                || assumptionsView.hasPlanEdits() && !assumptionsView.hasPendingTaxConfiguration()
                 || rothConversionView.isDirty();
         boolean householdApplied;
         collectingViewEdits = true;
         try {
             householdApplied = householdView.save(plan);
             if (householdApplied && !assumptionsView.save(plan)) {
-                statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
+                statusLabel.setText("Please correct the Assumptions or Tax Configuration edits before saving.");
                 return false;
             }
             if (householdApplied && !rothConversionView.save(plan)) {
@@ -802,7 +822,9 @@ public class MainWindow {
 
             updateWindowTitle();
 
-            statusLabel.setText(controller.isModified() ? "Captured plan saved; newer changes remain unsaved." : "Plan saved.");
+            statusLabel.setText(assumptionsView.hasPendingTaxConfiguration()
+                    ? "Applied plan saved. Pending Tax Configuration and Assumptions edits remain in the editor."
+                    : controller.isModified() ? "Captured plan saved. Newer changes remain unsaved." : "Plan saved.");
             showPersistenceWarnings();
 
         } catch (Exception ex) {
@@ -825,7 +847,7 @@ public class MainWindow {
 
         // Invalid drafts must also block Save before an untitled plan opens the file chooser.
         if (!assumptionsView.validateChanges()) {
-            statusLabel.setText("Please correct the Assumptions or Planning Mode edits before saving.");
+            statusLabel.setText("Please correct the Assumptions or Tax Configuration edits before saving.");
             return false;
         }
 
@@ -854,7 +876,9 @@ public class MainWindow {
             controller.markPlanSaveDiagnosticStage(PlanSaveDiagnostics.Stage.COMPLETE);
             observeSnapshotCopyWarnings();
 
-            statusLabel.setText(controller.isModified() ? "Captured plan saved; newer changes remain unsaved." : "Plan saved.");
+            statusLabel.setText(assumptionsView.hasPendingTaxConfiguration()
+                    ? "Applied plan saved. Pending Tax Configuration and Assumptions edits remain in the editor."
+                    : controller.isModified() ? "Captured plan saved. Newer changes remain unsaved." : "Plan saved.");
 
             updateWindowTitle();
             showPersistenceWarnings();
@@ -1127,7 +1151,7 @@ public class MainWindow {
         Alert alert = new Alert(Alert.AlertType.CONFIRMATION);
         alert.setTitle("Unsaved Changes");
         alert.setHeaderText("Save changes before continuing?");
-        alert.setContentText("The plan has unsaved changes or unapplied Household, Assumptions, Planning Mode, or Roth Conversion edits.");
+        alert.setContentText("The plan has unsaved changes or unapplied Household, Assumptions, Tax Configuration, or Roth Conversion edits.");
         ButtonType save = new ButtonType("Save");
         ButtonType discard = new ButtonType("Discard");
         alert.getButtonTypes().setAll(save, discard, ButtonType.CANCEL);
@@ -1139,6 +1163,10 @@ public class MainWindow {
             return true;
         }
         if (choice == save) {
+            if (assumptionsView.hasPendingTaxConfiguration()) {
+                statusLabel.setText("Apply or cancel Tax Configuration edits before saving and leaving this plan.");
+                return false;
+            }
             return onSave();
         }
         return false;
@@ -1274,17 +1302,19 @@ public class MainWindow {
         dismissProjectionFailureWarning();
         boolean independent = controller.getCurrentPlan().getIndependentTaxPolicy() != null;
         boolean independentFederal = independent && controller.federalOnlyForFreshProjection();
-        String name = independentFederal ? "federal projection"
+        boolean independentDetailed = independent && !independentFederal && !basic;
+        String name = independentDetailed ? "detailed state projection"
+                : independentFederal ? "federal projection"
                 : basic && independent ? "State Tax Estimator projection"
                 : basic ? "Basic estimated projection" : "Arkansas projection";
         try {
             var plan = controller.getCurrentPlan();
-            if (basic && independent && plan.getIndependentTaxPolicy().estimatorRequested()
-                    && !prepareRothRollovers(plan)) return;
+            if (independentFederal) SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
+            if (independent && !independentDetailed && !prepareRothRollovers(plan)) return;
             var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
             arkansasProgress = feedback;
             int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();
-            var run = independentFederal || basic && independent ? controller.beginIndependentTaxProjection()
+            var run = independent ? controller.beginIndependentTaxProjection()
                     : basic ? controller.beginBasicProjection() : controller.beginArkansasProjection(completed -> javafx.application.Platform.runLater(() -> {
                 if (arkansasProgress == feedback && controller.isArkansasProjectionRunning()) {
                     var message = "Arkansas projection running… " + completed + " of " + totalYears + " years completed.";
@@ -1306,7 +1336,9 @@ public class MainWindow {
                 try {
                     outcome = controller.finishControlledArkansasProjection(run);
                 } catch (Exception error) {
-                    if (independentFederal) {
+                    if (independentDetailed) {
+                        if (controller.canPresentControlledArkansasFailure(run)) presentDetailedFailure(error);
+                    } else if (independentFederal) {
                         if (controller.canPresentControlledArkansasFailure(run)) presentFederalFailure(error);
                     } else if (basic) presentBasicWorkerFailure(error, run);
                     else presentArkansasProjectionFailure(error, run);
@@ -1324,11 +1356,24 @@ public class MainWindow {
             }));
         } catch (Exception error) {
             dismissArkansasProgress();
-            if (independentFederal) presentFederalFailure(error);
+            if (independentDetailed) presentDetailedFailure(error);
+            else if (independentFederal) presentFederalFailure(error);
             else if (basic) {
                 showEstimatorMessage(error.getMessage());
             } else presentArkansasProjectionFailure(error, null);
         }
+    }
+
+    private void presentDetailedFailure(Exception error) {
+        if (ProjectionFailureMessages.isCancelled(error)) return;
+        var cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null
+                ? error.getCause() : error;
+        String message = "Detailed state calculation unavailable. "
+                + java.util.Objects.toString(cause.getMessage(), "Review the plan inputs.")
+                + (controller.getAcceptedProjectionSnapshot() == null ? "" : " Previous results retained.");
+        projectionFundingNotice.setText(message);
+        statusLabel.setText(message);
+        resultsSummaryView.refreshProjectionActions();
     }
 
     private void presentFederalFailure(Exception error) {
@@ -1536,6 +1581,10 @@ public class MainWindow {
     }
 
     private void refreshProjectionViews(boolean runProjection, boolean restored, boolean preparedStartup) {
+        if (runProjection && !restored && !preparedStartup && assumptionsView.planningModeView().reviewRequired()) {
+            statusLabel.setText("Review Tax Configuration before the first calculation.");
+            return;
+        }
         if (runProjection && !restored && !preparedStartup) dismissProjectionFailureWarning();
         var pensions = pensionsToReview(controller.getCurrentPlan());
         projectionPensionNotice.update(pensions);
@@ -1573,17 +1622,16 @@ public class MainWindow {
                 var plan = controller.getCurrentPlan();
                 rothConversionView.refresh(plan);
                 resultsSummaryView.refreshRothEditor(plan);
-                if (independentFederal) {
-                    SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
-                }
-                if (!prepareRothRollovers(plan)) return;
+                if (!independentFederal && !prepareRothRollovers(plan)) return;
                 if (independentFederal && controller.isCurrentPlanReadyForProjection()) {
                     runControlledTaxProjection(false);
                     return;
                 }
                 if (independentFederal) controller.invalidateProjection();
             }
-            Projection projection = restored || preparedStartup ? controller.peekCurrentProjection()
+            boolean displayDetailedHistory = evaluatingCurrent && !federalOnly
+                    && controller.getCurrentPlan().getIndependentTaxPolicy() != null;
+            Projection projection = restored || preparedStartup || displayDetailedHistory ? controller.peekCurrentProjection()
                     : !runProjection ? null
                     : federalOnly && !independentFederal ? controller.recalculateLegacyFederalProjection()
                     : controller.getCurrentProjection();
@@ -1633,7 +1681,8 @@ public class MainWindow {
                     && controller.getProjectionRestoration().toCompletableFuture().isDone()) {
                 showBasicReadinessNotice();
             }
-            if (restored) statusLabel.setText(controller.getProjectionSnapshotNotice());
+            if (restored || displayDetailedHistory && projection != null)
+                statusLabel.setText(controller.getProjectionSnapshotNotice());
             if (selectedWorkspaceId.equals("account-projection-ledger")) accountProjectionLedgerView.refreshProjections();
         }
         catch (Exception ex) {
@@ -1650,7 +1699,8 @@ public class MainWindow {
     }
 
     private List<Pension> pensionsToReview(RetirementPlan plan) {
-        return controller.stateLocalIncomeTaxesEnabled() && !controller.federalOnlyForFreshProjection()
+        return (plan.getIndependentTaxPolicy() != null || controller.stateLocalIncomeTaxesEnabled())
+                && !controller.federalOnlyForFreshProjection()
                 && !controller.selectsFreshBasicEstimate()
                 ? AlabamaPensionPreflight.pensionsToReview(plan.getHousehold(), plan.getPlanningAssumptions())
                 : List.of();
@@ -1774,26 +1824,10 @@ public class MainWindow {
                         return;
                     }
                     controller.newUserPlan(plan);
-                    // Legal empty plans retain Phase 5A's deferred projection; populated plans use the normal engine.
                     loadCurrentPlan(false);
-                    if (pensionsToReview(plan).isEmpty() && (!plan.getAccountPortfolio().getAccounts().isEmpty()
-                            || plan.getHousehold().members().stream().anyMatch(person -> !person.getIncomeSources().isEmpty())
-                            || !plan.getHousehold().getExpenses().isEmpty())) {
-                        refreshProjectionViews();
-                    }
-                    selectWorkspace("results-summary");
-                    if (controller.selectsFreshBasicEstimate()) {
-                        showBasicReadinessNotice();
-                        return;
-                    }
-                    if (controller.isArkansasProjectionRunning()) return;
-                    if (controller.getCurrentFundingFailure().isPresent()) {
-                        projectionFundingNotice.setText("Plan created successfully. " + projectionFundingNotice.getText());
-                        statusLabel.setText("New plan created; projection not completed. Continue editing using View.");
-                    }
-                    else {
-                        statusLabel.setText("New plan. Continue editing using View.");
-                    }
+                    assumptionsView.planningModeView().requireReview();
+                    selectWorkspace("planning-mode");
+                    statusLabel.setText("New plan. Review Tax Configuration before the first calculation.");
                 });
     }
 

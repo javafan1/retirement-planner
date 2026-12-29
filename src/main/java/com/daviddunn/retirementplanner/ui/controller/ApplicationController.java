@@ -182,12 +182,14 @@ public class ApplicationController {
         }
         var policy = currentPlan == null ? null : currentPlan.getIndependentTaxPolicy();
         boolean estimator = TaxPolicyResolution.independentEstimator(currentPlan);
-        if (estimator || policy != null && policy.options().stateMode() == StateIncomeTaxMode.OFF) {
+        if (policy != null) {
             // The Florida spousal schema and legacy mode checks below do not describe federal results.
             if (currentFundingFailure != null) return "Projection not completed: insufficient eligible funds.";
             if (accepted == null) return projectionSnapshotNotice;
             if (!accepted.independentTaxPolicy() || !accepted.matches(currentPlan)) {
                 if (estimator) return "Outdated projection. Review the state estimate and recalculate for the current inputs.";
+                if (policy.options().stateMode() == StateIncomeTaxMode.FIFTY_STATES)
+                    return "Outdated projection. Recalculate for the selected detailed state and NIIT settings.";
                 return "Outdated projection. Recalculate to use the current inputs with state income tax OFF and NIIT "
                         + policy.options().niitMode() + ".";
             }
@@ -505,7 +507,7 @@ public class ApplicationController {
     public boolean currentProjectionTaxPolicyMatches() {
         var snapshot = getAcceptedProjectionSnapshot();
         return snapshot != null && (snapshot.independentTaxPolicy() ? snapshot.matches(currentPlan)
-                : snapshot.federalOnly() != stateLocalIncomeTaxesEnabled());
+                : currentPlan.getIndependentTaxPolicy() == null && snapshot.federalOnly() != stateLocalIncomeTaxesEnabled());
     }
 
     public boolean currentProjectionInputsMatch() {
@@ -1398,6 +1400,33 @@ public class ApplicationController {
         return FinancialCapabilityResolution.stateFor(currentPlan, policy) == FinancialCapabilityResolution.State.OFF;
     }
 
+    /** Advisory only. Run admission and pricing still belong to the existing worker. */
+    public static String taxConfigurationNotice(RetirementPlan draft) {
+        var policy = java.util.Objects.requireNonNull(draft.getIndependentTaxPolicy());
+        var state = draft.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        try {
+            if (policy.estimatorRequested()) {
+                requireBasicAdmission(draft);
+            } else if (policy.options().stateMode() == StateIncomeTaxMode.FIFTY_STATES) {
+                com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection.requireDetailedProfile(draft);
+            }
+            if (!ProjectionReadiness.isReady(draft)) {
+                return "Complete the required plan information before recalculating.";
+            }
+            var capability = FinancialCapabilityResolution.Inputs.capture(draft, null).resolve();
+            if (capability.boundary() != FinancialCapabilityResolution.Boundary.EXECUTION_REQUIRED) {
+                return "Review before calculating. " + capability.detail();
+            }
+            return "Eligibility will be checked when you select Recalculate Projection in Results.";
+        } catch (BasicProjectionUnavailable | IllegalArgumentException | IllegalStateException | UnsupportedOperationException refusal) {
+            var reason = java.util.Objects.toString(refusal.getMessage(), "Review plan inputs.")
+                    .replace("Basic state-tax assumptions", "State Tax Estimator assumptions")
+                    .replace("Basic estimated state tax", "State Tax Estimator");
+            return "Calculation unavailable for " + state.displayName() + ". " + reason
+                    + " You can still apply and save these choices.";
+        }
+    }
+
     public synchronized ControlledProjectionRun beginIndependentTaxProjection() {
         if (!isCurrentPlanReadyForProjection() || currentPlan.getIndependentTaxPolicy() == null
                 || planFileBusy || swapPreparing || !projectionRestoration.toCompletableFuture().isDone()) {
@@ -1817,7 +1846,10 @@ public class ApplicationController {
         var taxPreference = settingsService.taxPreference();
         if (restoredProjectionMode) return currentProjection;
         var entry = freshProjectionEntry(taxPreference.enabled());
-        if (entry == Entry.INDEPENDENT) return currentProjection;
+        if (entry == Entry.INDEPENDENT) {
+            // A retained role is still displayable through peekCurrentProjection, even after adoption.
+            return currentProjectionDeterministicallyApplicable() ? currentProjection : null;
+        }
         if (entry == Entry.UNRESOLVED || !isCurrentPlanReadyForProjection()) return null;
         if (entry == Entry.ESTIMATOR || entry == Entry.ARKANSAS) return currentProjection;
         boolean federalOnly = entry == Entry.FEDERAL;
@@ -2131,8 +2163,9 @@ public class ApplicationController {
         Projection baseline =
                 common == null ? getBaselineProjection() : common.baseline();
 
-        Projection current =
-                common == null ? getCurrentProjection() : common.current();
+        // Comparison reads the displayed accepted pair even while the edited plan is stale.
+        Projection current = common != null ? common.current()
+                : currentPlan.getIndependentTaxPolicy() != null ? peekCurrentProjection() : getCurrentProjection();
 
         if (baseline == null || current == null) throw new IllegalStateException("A frozen baseline and current projection are required.");
         if (baseline.getYears().getFirst().stateLocalTaxesDisabled() != current.getYears().getFirst().stateLocalTaxesDisabled()) {
@@ -2570,7 +2603,15 @@ public class ApplicationController {
         return currentFile;
     }
 
-    private synchronized void projectionChanged() {
+    public void invalidateTaxConfiguration() {
+        projectionChanged(true);
+    }
+
+    private void projectionChanged() {
+        projectionChanged(false);
+    }
+
+    private synchronized void projectionChanged(boolean retainTaxHistory) {
         cancelControlledProjection();
         controlledArkansasProjectionId = null;
         cancelProjectionSwap();
@@ -2582,6 +2623,13 @@ public class ApplicationController {
         insightBaselineIdentity = null;
         projectionEpoch.incrementAndGet();
         var accepted = getAcceptedProjectionSnapshot();
+        if (currentPlan != null && (retainTaxHistory || currentPlan.getIndependentTaxPolicy() != null)
+                && accepted != null && currentDetailsContext != null && accepted.id().equals(currentDetailsContext.runId())) {
+            restoredProjectionMode = false;
+            currentFundingFailure = null;
+            projectionSnapshotNotice = "Previous accepted projection retained with its original inputs.";
+            return;
+        }
         if (selectsFreshBasicEstimate() && accepted != null
                 && currentDetailsContext != null && accepted.id().equals(currentDetailsContext.runId())) {
             restoredProjectionMode = false;

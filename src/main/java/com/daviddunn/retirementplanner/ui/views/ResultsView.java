@@ -344,7 +344,11 @@ public class ResultsView extends BorderPane {
     public void load(Projection projection, List<NonInvestableAssetProjection> nonInvestableAssetProjections,
                      com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot accepted) {
         setBreakEvenAnalysis(null);
-        appliedPolicy.setText(projection == null || accepted == null ? "" : accepted.yearlyFederalDisclosure());
+        String disclosure = projection == null || accepted == null ? "" : accepted.yearlyFederalDisclosure();
+        if (projection != null && accepted != null && accepted.independentTaxPolicy() && disclosure.isBlank()) {
+            disclosure = accepted.independentTaxDisclosure();
+        }
+        appliedPolicy.setText(disclosure);
 
         detailsYears = projection == null ? List.of() : projection.getYears();
 

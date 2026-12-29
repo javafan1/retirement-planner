@@ -71,7 +71,7 @@ class EstimatorDesktopTest {
                 ComboBox<StateTaxJurisdiction> residence = field(editor, "residence");
                 assertEquals(50, residence.getItems().size());
                 residence.setValue(StateTaxJurisdiction.NY);
-                assertTrue(pane.isDisabled());
+                assertFalse(pane.isDisabled(), "Residence changes must be reviewable before Apply");
                 assumptions.cancelChanges();
                 assertFalse(pane.isDisabled());
                 assertEquals(saved.jurisdiction(), residence.getValue());
@@ -80,12 +80,15 @@ class EstimatorDesktopTest {
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
                 var recalculate = (Button) results.lookup("#recalculate-projection");
                 ((Button) pane.getContent().lookup("#basic-state-save-draft")).fire();
+                assertEquals(saved, active.getBasicStateTaxEstimatorAssumptions());
+                ((Button) editor.lookup("#apply-configuration")).fire();
                 recalculate.fire();
                 assertFalse(controller.isArkansasProjectionRunning());
                 assertNull(controller.getAcceptedProjectionSnapshot());
                 Label status = field(window.get(), "statusLabel");
                 assertTrue(status.getText().contains("Review and Apply"), status::getText);
                 ((Button) pane.getContent().lookup("#basic-state-accept")).fire();
+                ((Button) editor.lookup("#apply-configuration")).fire();
                 assertEquals(saved, active.getBasicStateTaxEstimatorAssumptions());
                 recalculate.fire();
                 assertTrue(controller.isArkansasProjectionRunning());
@@ -124,6 +127,8 @@ class EstimatorDesktopTest {
                 var content = ((TitledPane) editor.lookup("#basic-state-estimator")).getContent();
                 ((TextField) content.lookup("#basic-state-rate")).setText("3");
                 ((Button) content.lookup("#basic-state-accept")).fire();
+                assertTrue(controller.currentProjectionDeterministicallyApplicable());
+                ((Button) editor.lookup("#apply-configuration")).fire();
                 assertFalse(controller.currentProjectionDeterministicallyApplicable());
                 assertTrue(controller.getProjectionSnapshotNotice().contains("Outdated"));
                 assertEquals(original.id(), controller.getAcceptedProjectionSnapshot().id());
@@ -175,7 +180,7 @@ class EstimatorDesktopTest {
                             controller.basicProjectionReadinessNotice());
                 }
                 var revision = controller.getSourcePlanRevision();
-                var choice = (CheckBox) editor.lookup("#independent-estimator");
+                var choice = (CheckBox) editor.lookup("#adopt-independent-tax");
                 assertNotNull(choice);
                 choice.fire();
                 assertNull(active.getIndependentTaxPolicy());
@@ -184,6 +189,8 @@ class EstimatorDesktopTest {
                 assertNull(active.getIndependentTaxPolicy());
                 assertEquals(revision, controller.getSourcePlanRevision());
                 choice.fire();
+                ((RadioButton) editor.lookup("#tax-method-estimator")).fire();
+                ((ComboBox<NiitCalculationMode>) editor.lookup("#federal-niit")).setValue(NiitCalculationMode.OFF);
                 ((Button) editor.lookup("#apply-configuration")).fire();
                 assertTrue(active.getIndependentTaxPolicy().estimatorWithoutNiit());
                 assertFalse(choice.isVisible());
@@ -208,6 +215,7 @@ class EstimatorDesktopTest {
                 pane.setExpanded(true);
                 ((TextField) pane.getContent().lookup("#basic-state-rate")).setText("3");
                 ((Button) pane.getContent().lookup("#basic-state-accept")).fire();
+                ((Button) assumptions.planningModeView().lookup("#apply-configuration")).fire();
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
                 ((Button) results.lookup("#recalculate-projection")).fire();
             });
@@ -234,11 +242,11 @@ class EstimatorDesktopTest {
                 window.createScene().getRoot().applyCss();
                 AssumptionsView assumptions = field(window, "assumptionsView");
                 var editor = assumptions.planningModeView();
-                var choice = (CheckBox) editor.lookup("#independent-estimator");
+                var choice = (CheckBox) editor.lookup("#adopt-independent-tax");
                 choice.fire();
                 assertTrue(assumptions.save(controller.getCurrentPlan()));
                 assertNull(controller.getCurrentPlan().getIndependentTaxPolicy());
-                choice.fire();
+                assertTrue(choice.isSelected());
                 ((Button) editor.lookup("#apply-configuration")).fire();
                 assertEquals(legacy.id(), controller.getAcceptedProjectionSnapshot().id());
                 assertFalse(controller.currentProjectionDeterministicallyApplicable());

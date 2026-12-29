@@ -83,7 +83,8 @@ class EstimatorHistoryRepairTest {
                     window.createScene().getRoot().applyCss();
                     AssumptionsView assumptions = field(window, "assumptionsView");
                     var editor = assumptions.planningModeView();
-                    ((CheckBox) editor.lookup("#independent-estimator")).fire();
+                    ((CheckBox) editor.lookup("#adopt-independent-tax")).fire();
+                    ((javafx.scene.control.RadioButton) editor.lookup("#tax-method-estimator")).fire();
                     ((Button) editor.lookup("#apply-configuration")).fire();
                     results.set(field(window, "resultsSummaryView"));
                     ((Button) results.get().lookup("#recalculate-projection")).fire();
@@ -253,6 +254,7 @@ class EstimatorHistoryRepairTest {
                 pane.setExpanded(true);
                 ((TextField) pane.getContent().lookup("#basic-state-rate")).setText(rate);
                 ((Button) pane.getContent().lookup("#basic-state-accept")).fire();
+                ((Button) assumptions.planningModeView().lookup("#apply-configuration")).fire();
                 ResultsSummaryView results = field(window.get(), "resultsSummaryView");
                 ((Button) results.lookup("#recalculate-projection")).fire();
             });

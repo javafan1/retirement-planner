@@ -80,9 +80,14 @@ class BasicStateTaxEstimatorPaneTest {
             accept.fire();
             assertTrue(status.getText().contains("nonnegative"));
             deduction.setText("1600.00");
+            var apply = (Button) root.lookup("#apply-configuration");
             saveDraft.fire();
+            assertNull(plan.getBasicStateTaxEstimatorAssumptions());
+            apply.fire();
             assertEquals(Review.DRAFT, plan.getBasicStateTaxEstimatorAssumptions().review());
             accept.fire();
+            assertEquals(Review.DRAFT, plan.getBasicStateTaxEstimatorAssumptions().review());
+            apply.fire();
             var reviewed = plan.getBasicStateTaxEstimatorAssumptions();
             assertEquals(Review.ACCEPTED, reviewed.review());
             assertEquals(new BigDecimal("20.000"), reviewed.planningRate());
@@ -103,6 +108,8 @@ class BasicStateTaxEstimatorPaneTest {
             assertTrue(status.getText().startsWith("Residence mismatch"));
             assertEquals(reviewed, plan.getBasicStateTaxEstimatorAssumptions());
             accept.fire();
+            assertEquals(reviewed, plan.getBasicStateTaxEstimatorAssumptions());
+            apply.fire();
             var rebound = plan.getBasicStateTaxEstimatorAssumptions();
             assertEquals(StateTaxJurisdiction.FL, rebound.jurisdiction());
             assertEquals(reviewed.planningRate(), rebound.planningRate());

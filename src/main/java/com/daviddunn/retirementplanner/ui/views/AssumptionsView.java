@@ -5,10 +5,7 @@ import com.daviddunn.retirementplanner.domain.model.StateTaxAssumptions;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
 
 import com.daviddunn.retirementplanner.domain.income.Pension;
-import com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy;
-import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
-import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
 import com.daviddunn.retirementplanner.domain.tax.state.AlabamaPensionPreflight;
 import com.daviddunn.retirementplanner.ui.controls.AlabamaPensionNotice;
 
@@ -142,6 +139,12 @@ public class AssumptionsView extends VBox {
     private java.util.function.Consumer<Boolean> saveTaxPreference = enabled -> savedTaxPreference = enabled;
     private boolean calculationModeEdited;
     private boolean planEdits;
+    private java.util.function.BooleanSupplier taxConfigurationReady = () -> true;
+
+    public void setTaxConfigurationReady(java.util.function.BooleanSupplier ready) {
+        taxConfigurationReady = Objects.requireNonNull(ready);
+    }
+
     private boolean lastApplyChangedTaxConfiguration;
     public boolean lastApplyChangedTaxConfiguration() { return lastApplyChangedTaxConfiguration; }
 
@@ -262,6 +265,10 @@ public class AssumptionsView extends VBox {
                 new Label();
 
         applyButton.setOnAction(e -> {
+            if (hasPendingTaxConfiguration()) {
+                statusLabel.setText("Use Apply Configuration or Cancel in Tax Configuration first.");
+                return;
+            }
             if (applyChanges() && onWorkspaceEditCompleted != null) onWorkspaceEditCompleted.run();
         });
         cancelButton.setOnAction(e -> {
@@ -489,9 +496,10 @@ public class AssumptionsView extends VBox {
         filingStatusComboBox.valueProperty().addListener((observable, oldValue, newValue) -> updateDirty());
         refreshResidenceChoices(true);
         stateJurisdictionComboBox.setVisibleRowCount(11);
+        enableStateSearch();
         stateJurisdictionComboBox.setId("state-of-residence");
         InputHelp.install(stateJurisdictionComboBox, "Full-year residence for every projection year. Michigan uses the modeled retirement rules; Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming have no modeled individual state income tax under validated 2026 rules, projected forward without tax-law forecasting. Illinois subtracts assessed federally taxable qualified retirement income; unassessed pension qualification is conservatively taxable. Pennsylvania supports ordinary IRA retirement receipts, complete IRA-to-Roth IRA transfers, Social Security and ordinary investments; missing plan qualification or basis/history makes the projection unavailable. Illinois and Pennsylvania use the 2026 baseline without future indexing. Arizona uses a bounded full-year domestic Single/MFJ planning estimate. Federally taxable Social Security is subtracted; ordinary retirement income and taxable Roth conversions remain taxable. Brokerage proceeds are not automatically taxable income; Arizona uses modeled taxable investment income. Unmodeled realized gains may cause actual tax to be higher, while omitted qualifying Arizona gain subtractions may overestimate tax. Government/military pension exclusions, special bond adjustments, itemization and dependent/refundable credits are outside the estimate. Arizona holds baseline state parameters nominally fixed for planning, with the temporary senior subtraction ending after 2028. Local taxes, part-year moves and income sourced to other states are not modeled. " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.NorthCarolinaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.KentuckyProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.GeorgiaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.VirginiaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.OklahomaProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.MississippiProductionTaxCalculator.planningLimitations(2026, 2026)) + " " + String.join(" ", com.daviddunn.retirementplanner.domain.tax.state.AlabamaProductionTaxCalculator.planningLimitations(2026, 2026)) + " Arkansas uses the reviewed statutory schedule at cents precision. Future years use fixed reviewed parameters. Verify employer pension origin from the plan documents. The estimate is unavailable when retirement source, timing, basis, additional tax, or low-income rules require material evidence.");
-        Label stateLabel = new Label("State of Residence");
+        Label stateLabel = new Label(guidedCreation ? "State of Residence" : "Designated State");
         stateLabel.setLabelFor(stateJurisdictionComboBox);
         grid.add(stateLabel, 0, row);
         Label requiredLegend = guidedCreation
@@ -728,9 +736,14 @@ public class AssumptionsView extends VBox {
                 }, enabled -> {
                     populateResidenceChoices(enabled);
                     updateDirty();
-                }, this::applyIndependentEstimator, niit -> {
-                    if (applyChanges(niit) && onWorkspaceEditCompleted != null) onWorkspaceEditCompleted.run();
+                }, this::updateDirty, () -> {
+                    if (applyConfiguration() && onWorkspaceEditCompleted != null) onWorkspaceEditCompleted.run();
                 });
+        basicStateEstimator.onDraftChanged(this::updateDirty);
+        basicStateEstimator.setOnApply((draft, proposal) -> {
+            draft.setBasicStateTaxEstimatorAssumptions(proposal);
+            planningMode.render();
+        });
         VBox tax = section(original, "Income Tax Assumptions", filingStatusComboBox,
                 federalBracketGrowthField, standardDeductionGrowthField);
         VBox adjustment = new VBox(8, inputRow(original, futureFederalMarginalRateAdjustmentField),
@@ -784,7 +797,7 @@ public class AssumptionsView extends VBox {
         buttons.getChildren().add(required);
         statusLabel.setWrapText(true);
         statusLabel.setMinHeight(javafx.scene.layout.Region.USE_PREF_SIZE);
-        Label scope = new Label("Apply and Cancel include pending Planning Mode & State Taxes edits.");
+        Label scope = new Label("Assumptions and Tax Configuration share a draft. Confirm tax edits in Tax Configuration. Cancel discards both sets of edits.");
         scope.setWrapText(true);
         VBox footer = new VBox(8, buttons, scope, statusLabel);
         footer.getStyleClass().add("assumptions-footer");
@@ -1363,7 +1376,6 @@ public class AssumptionsView extends VBox {
 
         updateOpeningRmdButtonVisibility();
         if (!guidedCreation) {
-            basicStateEstimator.load(plan);
             planningMode.load(plan, stateLocalTaxesEnabled);
         }
         loading = false;
@@ -1427,7 +1439,9 @@ public class AssumptionsView extends VBox {
     }
 
     public boolean save(RetirementPlan plan) {
-        return plan == currentPlan && applyChanges();
+        if (plan != currentPlan) return false;
+        // File Save persists the applied policy. Only Apply Configuration may adopt or change it.
+        return hasPendingTaxConfiguration() || applyChanges();
     }
 
     public void refresh(RetirementPlan plan) {
@@ -1436,6 +1450,7 @@ public class AssumptionsView extends VBox {
         }
         else {
             updateHouseholdPresentation();
+            if (!guidedCreation) planningMode.refreshPlanInputs();
             updateDirty();
             updateOpeningRmdButtonVisibility();
         }
@@ -1455,11 +1470,6 @@ public class AssumptionsView extends VBox {
             load(currentPlan);
             if (!guidedCreation) basicStateEstimator.reset();
         }
-    }
-
-    public void setOnBasicStateEstimatorApply(java.util.function.BiConsumer<RetirementPlan,
-            com.daviddunn.retirementplanner.domain.model.BasicStateTaxEstimatorAssumptions> callback) {
-        basicStateEstimator.setOnApply(callback);
     }
 
     public void setOnReviewPension(java.util.function.Consumer<Pension> action) {
@@ -1484,23 +1494,31 @@ public class AssumptionsView extends VBox {
         }
     }
 
-    // Only the explicit Planning Mode Apply action may change routes. Save also calls applyChanges().
-    private void applyIndependentEstimator() {
-        if (currentPlan == null || isDirty() || currentPlan.getIndependentTaxPolicy() != null) return;
-        currentPlan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(1,
-                new TaxCalculationOptions(StateIncomeTaxMode.ESTIMATOR, NiitCalculationMode.OFF)));
-        lastApplyChangedTaxConfiguration = false;
-        load(currentPlan);
-        notifyPlanChanged();
-        statusLabel.setText("Independent estimator applied with NIIT OFF. Review assumptions before recalculating.");
+    public boolean hasPendingTaxConfiguration() {
+        if (guidedCreation || currentPlan == null) return false;
+        var state = currentPlan.getPlanningAssumptions().getStateTaxAssumptions();
+        return planningMode.pending() || preferenceChanged() || calculationModeEdited
+                && currentPlan.getFinancialCalculationMode() != planningMode.mode()
+                || state.jurisdiction() != stateJurisdictionComboBox.getValue()
+                || state.arkansasLowIncomePolicy() != arkansasLowIncomePolicy.getValue();
     }
 
     public boolean applyChanges() {
-        return applyChanges(null);
+        if (!guidedCreation && currentPlan != null && planningMode.pending()) {
+            statusLabel.setText("Use Apply Configuration or Cancel in Tax Configuration first.");
+            return false;
+        }
+        return applyConfiguration();
     }
 
-    private boolean applyChanges(NiitCalculationMode niit) {
-        if (currentPlan == null) {
+    private boolean applyConfiguration() {
+        if (currentPlan == null) return false;
+        if (hasPendingTaxConfiguration() && !taxConfigurationReady.getAsBoolean()) {
+            statusLabel.setText("Wait for the plan and saved results to finish loading or saving, then apply again.");
+            return false;
+        }
+        if (!guidedCreation && !planningMode.validateDraft()) {
+            statusLabel.setText("Complete the tax settings. Review, save a draft or revert any pending estimator edits.");
             return false;
         }
         clearGuidedErrors();
@@ -1532,23 +1550,29 @@ public class AssumptionsView extends VBox {
         boolean assumptionsChanged = !values(updated).equals(values(currentPlan.getPlanningAssumptions()));
         boolean modeChanged = calculationModeEdited && currentPlan.getFinancialCalculationMode() != planningMode.mode();
         var policy = currentPlan.getIndependentTaxPolicy();
-        boolean niitChanged = niit != null && policy != null
-                && policy.options().stateMode() != StateIncomeTaxMode.FIFTY_STATES
-                && niit != policy.options().niitMode();
-        lastApplyChangedTaxConfiguration = modeChanged || niitChanged;
-        boolean changed = assumptionsChanged || socialSecurityChanged(updatedSocialSecurity) || modeChanged || niitChanged;
+        var proposed = guidedCreation ? policy : planningMode.proposedPolicy();
+        var estimate = guidedCreation ? currentPlan.getBasicStateTaxEstimatorAssumptions() : planningMode.proposedEstimate();
+        boolean estimateChanged = !Objects.equals(estimate, currentPlan.getBasicStateTaxEstimatorAssumptions());
+        boolean policyChanged = !Objects.equals(policy, proposed);
+        boolean residenceChanged = !updated.getStateTaxAssumptions().equals(
+                currentPlan.getPlanningAssumptions().getStateTaxAssumptions());
+        if (residenceChanged) {
+            var residenceOnly = currentPlan.getPlanningAssumptions().withStateTaxAssumptions(updated.getStateTaxAssumptions());
+            if (values(updated).equals(values(residenceOnly))) updated = residenceOnly;
+        }
+        lastApplyChangedTaxConfiguration = modeChanged || policyChanged || estimateChanged || residenceChanged;
+        boolean changed = assumptionsChanged || socialSecurityChanged(updatedSocialSecurity) || lastApplyChangedTaxConfiguration;
         if (changed) {
-            // All parsing and domain validation completes before the single model write.
-            if (niitChanged) {
-                currentPlan.setIndependentTaxPolicy(new IndependentPlanTaxPolicy(policy.version(),
-                        new TaxCalculationOptions(policy.options().stateMode(), niit)));
-            }
+            // Every proposal has been validated before changing the plan or notifying listeners.
+            if (policyChanged) currentPlan.setIndependentTaxPolicy(proposed);
+            if (estimateChanged) currentPlan.setBasicStateTaxEstimatorAssumptions(estimate);
             if (assumptionsChanged) currentPlan.setPlanningAssumptions(updated);
             if (modeChanged) currentPlan.setFinancialCalculationMode(Objects.requireNonNull(planningMode.mode()));
             applySocialSecuritySources(updatedSocialSecurity);
         }
+        if (!guidedCreation) planningMode.reviewed();
         load(currentPlan);
-        statusLabel.setText(niitChanged ? "Federal NIIT updated. Recalculate Projection in Results."
+        statusLabel.setText(lastApplyChangedTaxConfiguration ? "Tax configuration applied. Recalculate Projection in Results."
                 : "Assumptions applied.");
         if (changed) {
             notifyPlanChanged();
@@ -1563,6 +1587,24 @@ public class AssumptionsView extends VBox {
         populateResidenceChoices(taxesEnabled);
     }
 
+    private void enableStateSearch() {
+        var prefix = new StringBuilder();
+        var reset = new javafx.animation.PauseTransition(javafx.util.Duration.seconds(1));
+        reset.setOnFinished(event -> prefix.setLength(0));
+        stateJurisdictionComboBox.addEventFilter(javafx.scene.input.KeyEvent.KEY_TYPED, event -> {
+            if (event.isControlDown() || event.isMetaDown() || event.isAltDown()
+                    || !event.getCharacter().matches("[A-Za-z]")) return;
+            prefix.append(event.getCharacter());
+            var choices = stateJurisdictionComboBox.getItems();
+            var match = choices.stream().filter(state ->
+                    state.displayName().regionMatches(true, 0, prefix.toString(), 0, prefix.length())).findFirst();
+            match.ifPresent(stateJurisdictionComboBox::setValue);
+            if (match.isEmpty()) prefix.setLength(0);
+            reset.playFromStart();
+            event.consume();
+        });
+    }
+
     private void populateResidenceChoices(boolean taxesEnabled) {
         stateLocalTaxesEnabled = taxesEnabled;
         if (!taxesEnabled) alabamaPensionNotice.update(List.of());
@@ -1570,7 +1612,8 @@ public class AssumptionsView extends VBox {
         loading = true;
         try {
             var selected = stateJurisdictionComboBox.getValue();
-            var choices = taxesEnabled && !TaxPolicyResolution.independentEstimator(currentPlan)
+            var choices = taxesEnabled && (currentPlan == null || currentPlan.getIndependentTaxPolicy() == null)
+                    && (wasLoading || planningMode == null || !planningMode.independent())
                     ? StateTaxJurisdiction.alphabeticalChoices()
                     : java.util.Arrays.stream(StateTaxJurisdiction.values())
                             .sorted(java.util.Comparator.comparing(StateTaxJurisdiction::displayName)).toList();
@@ -1596,7 +1639,7 @@ public class AssumptionsView extends VBox {
                     .anyMatch(row -> row.age.getValue() == null || row.age.getValue() != row.source.getClaimingAge());
             planEdits = currentPlan != null && (assumptionsDiffer || socialSecurityDiffers || calculationModeEdited
                     && (planningMode.mode() == null || currentPlan.getFinancialCalculationMode() != planningMode.mode()));
-            dirty.set(planEdits || preferenceChanged());
+            dirty.set(planEdits || preferenceChanged() || !guidedCreation && planningMode.pending());
         }
         catch (InputException exception) {
             planEdits = currentPlan != null;
@@ -1608,8 +1651,8 @@ public class AssumptionsView extends VBox {
     }
 
     private void refreshPensionNotice(PlanningAssumptions draft) {
-        alabamaPensionNotice.update(draft == null || !stateLocalTaxesEnabled
-                || TaxPolicyResolution.independentEstimator(currentPlan) ? List.of()
+        alabamaPensionNotice.update(draft == null || planningMode == null
+                || !planningMode.detailed() ? List.of()
                 : AlabamaPensionPreflight.pensionsToReview(currentPlan.getHousehold(), draft));
     }
 

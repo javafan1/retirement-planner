@@ -137,6 +137,16 @@ public final class IndependentTaxProjection {
         return new Result(options, residence, outcome);
     }
 
+    /** Read-only preview of the same preliminary check used by detailed execution. */
+    public static void requireDetailedProfile(RetirementPlan plan) {
+        var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy());
+        if (policy.options().stateMode() != StateIncomeTaxMode.FIFTY_STATES) {
+            throw new IllegalArgumentException("A detailed state policy is required.");
+        }
+        policy.requireSupported(plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction());
+        requireCapability(plan, policy.options());
+    }
+
     private static void requireCapability(RetirementPlan plan, TaxCalculationOptions options) {
         // Explicit federal execution binds the selected worker and its own source,
         // retirement and frozen-rule checks. Only compatibility callers need a raw mode.

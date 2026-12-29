@@ -1,0 +1,78 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Sample",
+      "birthDate" : [ 1961, 1, 1 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ ]
+    },
+    "spouse" : null,
+    "expenses" : [ {
+      "description" : "Spending",
+      "annualAmount" : 30000,
+      "growthCategory" : "GENERAL",
+      "startDate" : null,
+      "endDate" : null,
+      "expenseType" : "RECURRING"
+    } ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "A0 Traditional IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 500000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "SINGLE",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "BOTH_SURVIVE",
+      "deathYear" : null,
+      "survivorClaimingAge" : null,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 2,
+    "projectionStartDate" : [ 2026, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "IL",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : null,
+  "nonInvestableAssets" : [ ],
+  "planId" : "9ada120d-1505-46ee-bc70-7e54a9144815",
+  "financialCalculationMode" : "ADVANCED",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "ON"
+    }
+  },
+  "baseline" : null
+}

@@ -30,7 +30,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-/** Residence-bound review is separate from applying the other assumptions. */
+/** Review binds to the displayed residence. The workspace supplies a private draft plan. */
 final class BasicStateTaxEstimatorPane extends TitledPane {
     private final TextField rate = field("basic-state-rate");
     private final TextField socialSecurity = field("basic-state-social-security");
@@ -56,6 +56,16 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
     private BasicStateTaxEstimatorAssumptions saved;
     private boolean loading;
     private boolean edited;
+    private boolean pendingInput;
+    private Runnable draftChanged = () -> { };
+
+    void onDraftChanged(Runnable listener) {
+        draftChanged = Objects.requireNonNull(listener);
+    }
+
+    boolean hasPendingInput() {
+        return pendingInput;
+    }
     private BiConsumer<RetirementPlan, BasicStateTaxEstimatorAssumptions> onApply =
             RetirementPlan::setBasicStateTaxEstimatorAssumptions;
 
@@ -79,8 +89,8 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         referenceStatus.setWrapText(true);
         referenceGuidance.setWrapText(true);
         indexed.setId("basic-state-indexing");
-        var notice = new Label("Review and Apply saves these assumptions for the selected residence. "
-                + "Use Recalculate Projection in Results to update the estimate for a supported plan.");
+        var notice = new Label("Review the values for this residence, then choose Review and Apply or Save Draft. "
+                + "Apply Configuration commits all settings together. Recalculate separately in Results.");
         notice.setWrapText(true);
         status.setWrapText(true);
         summary.setWrapText(true);
@@ -109,7 +119,7 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         restoreDefaults.setId("basic-state-restore-reference");
         restoreDefaults.setDisable(true);
         restoreDefaults.setOnAction(event -> restoreReference());
-        InputHelp.install(restoreDefaults, "Preview the saved residence's reference values. Applying the preview replaces only the editable draft.");
+        InputHelp.install(restoreDefaults, "Preview the designated state's reference values. Applying the preview replaces only the editable draft.");
         var buttons = new FlowPane(8, 8, apply, draft, revert);
         householdPolicy.setWrapText(true);
         householdPolicy.managedProperty().bind(householdPolicy.visibleProperty());
@@ -173,30 +183,34 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         indexed.setSelected(saved == null || saved.indexDeduction());
         loading = false;
         edited = false;
+        pendingInput = false;
         draftReference = null;
         refreshStatus();
+        draftChanged.run();
     }
 
     private void edited() {
         if (loading) return;
         edited = true;
+        pendingInput = true;
         refreshStatus();
+        draftChanged.run();
     }
 
     private void refreshStatus() {
         if (plan == null) return;
         var current = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
-        residence.setText("Saved plan residence: " + current.displayName());
+        residence.setText("Designated State    " + current.displayName());
         summary.setText("Retirement income inclusion: pension " + displayed(pension)
                 + ", traditional distributions " + displayed(pretax) + ", Roth conversions " + displayed(conversion));
         var readiness = BasicStateTaxEstimatorAssumptions.readiness(saved, current);
         if (readiness == BasicStateTaxEstimatorAssumptions.Readiness.RESIDENCE_MISMATCH) {
             status.setText("Residence mismatch. Settings are bound to " + saved.jurisdiction().displayName()
-                    + ". Review and apply to bind them to the saved plan residence.");
+                    + ". Review and apply to bind them to the designated state.");
         } else if (edited) {
             status.setText(draftReference != null && draftReference != current
                     ? "Needs review. The editable draft began with " + draftReference.displayName()
-                            + " references. Review it for the saved plan residence."
+                            + " references. Review it for the designated state."
                     : "Needs review. Edits have not replaced saved settings.");
         } else {
             status.setText(switch (readiness) {
@@ -269,6 +283,8 @@ final class BasicStateTaxEstimatorPane extends TitledPane {
         preview.append("\nSaved settings stay in place until you save or apply this draft.");
         if (confirmRestore.test(preview.toString()) && plan == owner && isVisible() && entry == referenceEntry(catalog)) {
             applyReference(entry);
+            pendingInput = true;
+            draftChanged.run();
         }
     }
 

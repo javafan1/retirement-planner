@@ -46,7 +46,7 @@ class MainWindowViewNavigationTest {
             "expenses", "Expenses",
             "non-investable-assets", "Non-Investible Assets",
             "assumptions", "Assumptions",
-            "planning-mode", "Planning Mode & State Taxes",
+            "planning-mode", "Tax Configuration",
             "roth-conversions", "Roth Conversions");
 
     @BeforeAll static void initializeJavaFx() throws Exception { startFx(); }
@@ -70,7 +70,7 @@ class MainWindowViewNavigationTest {
                     menuBar.getMenus().stream().map(Menu::getText).toList());
             Menu viewMenu = menuBar.getMenus().get(1);
             assertEquals(List.of("Results Summary", "Account Projection Ledger", "|", "Household", "Accounts", "Income",
-                            "Expenses", "Non-Investible Assets", "Assumptions", "Planning Mode & State Taxes", "Roth Conversions"),
+                            "Expenses", "Non-Investible Assets", "Assumptions", "Tax Configuration", "Roth Conversions"),
                     viewMenu.getItems().stream().map(item -> item instanceof SeparatorMenuItem ? "|" : item.getText()).toList());
             assertEquals(10, viewMenu.getItems().stream().filter(RadioMenuItem.class::isInstance).count());
             assertTrue(viewMenu.getItems().stream().filter(item -> !(item instanceof SeparatorMenuItem))

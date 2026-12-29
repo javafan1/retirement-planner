@@ -190,7 +190,7 @@ class AssumptionsViewTest {
             assertMarked(horizon, true);
             assertMarked(investment, true); // Prefilled, but parsed on every Apply.
             assertMarked(state, true);
-            assertEquals("State of Residence", state.getText());
+            assertEquals("Designated State", state.getText());
             assertEquals(1, f.view.lookupAll(".required-field-legend").size());
             assertMarked(deathYear, true);
             assertMarked(futureRate, false);

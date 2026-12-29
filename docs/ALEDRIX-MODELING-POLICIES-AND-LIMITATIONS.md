@@ -10,6 +10,26 @@ Aledrix estimates year-by-year retirement cash flow, taxes, account balances and
 
 ## 2. Projection and calculation modes
 
+### Independent Tax Configuration and detailed state restoration
+
+**Certified B3A behavior.** An explicit plan can store a designated state and choose Off, State Tax Estimator or Detailed State Calculations independently of Federal NIIT Off or On. Apply Configuration commits the draft in memory. File saving and Results recalculation are separate. Accepted evidence retains its original settings. Legacy adoption is explicit and limits fresh analyzer access. Residence selection gives no assurance of a supported calculation. Independent detailed execution remains limited to eligible Michigan cases. Existing legacy state and analyzer dependencies remain in service.
+
+**28 December 2026 · Owner disposition of STATE-RESTORE-1.** The owner accepted the audit and its nine decisions. The owner certified [B3A](B3A-IMPLEMENTATION-REPORT.md) on 29 December 2026 after [native Windows acceptance](B3A-NATIVE-WINDOWS-ACCEPTANCE.md). STATE-RESTORE-2A awaits separate implementation and admission authorization.
+
+1. Reuse the shared architecture across 20 ordinary jurisdictions. Keep controlled Arkansas separate.
+2. Deliver the permanent independent Tax Configuration workspace with zero financial admission changes.
+3. Proceed in order through B3A → STATE-RESTORE-2A → 2B → 3 → 4 → B3B. Each later step needs its own implementation authorization.
+4. Return the original 38 proposals (19 T05 and 19 T06) and every further admission change for separate owner approval. The [inventory](STATE-RESTORE-1-PROPOSED-ADMISSION-TRANSITION-INVENTORY.csv) grants no transition.
+5. During 2B, extend the temporary ordinary and survivor pension NIIT assumption to eligible, separately approved T06 cases. This is future policy. Current T06 pension refusals remain.
+6. Keep Michigan qualification safeguards and defer deduction-election enhancements.
+7. Reuse historical evidence first. Any new authority, schema or migration needs separate approval.
+8. Retain controlled Arkansas execution, funding and conversion proof, qualification checks and annual reconciliation.
+9. Use focused tests and permanent comparisons during implementation. Defer full bounded regression to STATE-RESTORE-4 unless a material risk warrants earlier owner review.
+
+**Approved future policy for 2B.** For qualifying independent T06 scenarios, use the same disclosed temporary assumption as T02/T04 below. Count ordinary employer and unknown-origin pension payments, including survivor payments, in taxable income and MAGI, excluding them from investment income. Keep individual contracts and special arrangements outside that assumption. Preserve receipt matching and separate state qualification checks. Neither current T06 execution nor existing stored evidence changes in B3A.
+
+### Current federal and estimator policies
+
 **[G2D-R1 federal admission](TAX-CONFIG-B2-G2D-R1-FEDERAL-ADMISSION-REPAIR.md) · Certified with G2D.** With state and local taxes OFF and NIIT ON, the supported Traditional IRA survivor schedules accept all six cash products. Reviewed mixed retirement portfolios can calculate without a funded Brokerage account or taxable cash growth. Neither setup nor calculation of these plans requires selecting Basic or Advanced. The existing financial safeguards still apply.
 
 **[Pensions and NIIT](PENSION-NIIT-RESTORE.md) under the certified T02 and T04 modeling assumption.** For deterministic State OFF or ESTIMATOR with NIIT ON (T02 and T04), the selected calculation discloses the following whenever the frozen plan contains a pension, including years without payments.

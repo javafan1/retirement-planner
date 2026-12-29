@@ -49,7 +49,7 @@ class SpousalProjectionDesktopProvenanceTest {
             assertNotNull(initial);
             assertEquals(1, initial.annual().schemaVersion());
             assertEquals(DeathScenario.BOTH_SURVIVE, frozenDeath(initial).getDeathScenario());
-            trace(controller, "wizard created", null, null, "automatic generic success");
+            trace(controller, "wizard created", null, null, "explicit generic success");
             chooseElection(window, root, election);
             var summary = field(window, "resultsSummaryView");
             var beforeDeath = controller.getAcceptedProjectionSnapshot();
@@ -715,6 +715,11 @@ class SpousalProjectionDesktopProvenanceTest {
                 .filter(item -> item.getText().equals("New")).findFirst().orElseThrow().fire();
         if (failure.get() != null) throw new AssertionError(failure.get());
         assertNotSame(before, controller.getCurrentPlan());
+        assertNull(controller.getAcceptedProjectionSnapshot());
+        root.applyCss();
+        ((Button) root.lookup("#apply-configuration")).fire();
+        assertNull(controller.getAcceptedProjectionSnapshot());
+        ((Button) root.lookup("#recalculate-projection")).fire();
     }
 
     @SuppressWarnings("unchecked")
@@ -723,6 +728,7 @@ class SpousalProjectionDesktopProvenanceTest {
         root.applyCss();
         ((ComboBox<StateTaxJurisdiction>) root.lookup("#state-of-residence")).setValue(state);
         ((Button) root.lookup("#apply-configuration")).fire();
+        ((Button) root.lookup("#recalculate-projection")).fire();
     }
 
     private static void chooseElection(MainWindow window, Parent root, SpousalInheritanceAssumption.Treatment election) throws Exception {

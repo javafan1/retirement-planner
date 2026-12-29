@@ -968,7 +968,7 @@ public class ResultsSummaryView extends BorderPane {
                     if (economicAssumptionsHandler != null
                             && currentPlan != null) {
 
-                        applyEconomicAssumptions(true);
+                        if (canRecalculate.getAsBoolean()) applyEconomicAssumptions(true);
                     }
                 });
 
@@ -2615,6 +2615,13 @@ public class ResultsSummaryView extends BorderPane {
                 : displayedSnapshot != null && displayedSnapshot.independentTaxPolicy() ? displayedSnapshot.independentTaxDisclosure()
                 : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.disclosure(projection.getYearAt(0).getIncomeSources()));
 
+        if (displayedSnapshot != null && (!displayedSnapshot.matches(plan)
+                || !controller.currentProjectionTaxPolicyMatches())) {
+            calculationModeDisclosure.setText("Outdated projection. Showing results accepted "
+                    + displayedSnapshot.acceptedAt() + " with their original inputs. "
+                    + calculationModeDisclosure.getText());
+        }
+
         loadAssumptions(plan);
 
         loadRothConversion(plan);
@@ -2680,6 +2687,9 @@ public class ResultsSummaryView extends BorderPane {
                     ? "State income tax: ESTIMATOR | " + first.getStateTaxJurisdiction()
                             + " | State tax: $" + first.getStateIncomeTax().toPlainString()
                             + " | NIIT: CALCULATED (limited scope)"
+                    : !first.stateLocalTaxesDisabled()
+                    ? "Detailed state tax | " + first.getStateTaxJurisdiction() + " | State tax: $"
+                            + first.getStateIncomeTax().toPlainString() + " | NIIT: CALCULATED (limited scope)"
                     : "State income tax: OFF | NIIT: CALCULATED ON MODELED SOURCES"
                             + " | Investment income exclusions apply");
             var disclosure = new Tooltip(boundedNiit.orElseThrow().boundedExclusions().disclosure());
@@ -3092,6 +3102,16 @@ public class ResultsSummaryView extends BorderPane {
     }
 
     private Runnable basicRecalculateAction = () -> { };
+    private java.util.function.Consumer<PlanningAssumptions> independentRecalculate;
+    private java.util.function.BooleanSupplier canRecalculate = () -> true;
+
+    public void setRecalculationGuard(java.util.function.BooleanSupplier guard) {
+        canRecalculate = java.util.Objects.requireNonNull(guard);
+    }
+
+    public void setIndependentRecalculateAction(java.util.function.Consumer<PlanningAssumptions> action) {
+        independentRecalculate = java.util.Objects.requireNonNull(action);
+    }
 
     public void setBasicRecalculateAction(Runnable action) {
         basicRecalculateAction = java.util.Objects.requireNonNull(action);
@@ -3149,6 +3169,10 @@ public class ResultsSummaryView extends BorderPane {
                             current
                                     .getProjectionStartDate(), current.getStateTaxAssumptions());
 
+            if (recalculate && currentPlan.getIndependentTaxPolicy() != null && independentRecalculate != null) {
+                independentRecalculate.accept(updated);
+                return;
+            }
             economicAssumptionsHandler.accept(
                     updated);
             if (recalculate && controller.selectsFreshBasicEstimate()) basicRecalculateAction.run();

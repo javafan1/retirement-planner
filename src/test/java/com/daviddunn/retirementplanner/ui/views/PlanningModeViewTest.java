@@ -183,8 +183,8 @@ class PlanningModeViewTest {
                         assertTrue(text.contains("State Tax Method"));
                         assertFalse(text.contains("Basic") || text.contains("Advanced"));
                         var choice = (ComboBox<?>) editor.lookup("#federal-niit");
-                        assertEquals(state != StateIncomeTaxMode.FIFTY_STATES, choice.isVisible());
-                        assertEquals(state == StateIncomeTaxMode.FIFTY_STATES, choice.isDisabled());
+                        assertTrue(choice.isVisible());
+                        assertFalse(choice.isDisabled());
                         if (!choice.isDisabled()) assertEquals(niit, choice.getValue());
                         assertTrue(text.contains("Michigan"));
                         assertTrue(text.contains(switch (state) {
