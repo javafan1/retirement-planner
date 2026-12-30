@@ -497,7 +497,9 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         if (retirement.isPresent()) {
             return switch (retirement.get()) {
                 case ORDINARY_SEP -> RetainedProjectionSnapshot.capture(completed.projection());
-                case IRA_SUCCESSION -> RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(completed.projection());
+                case IRA_SUCCESSION, DIRECT_IRA ->
+                        RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(completed.projection());
+                case DIRECT_IRA_DEATH_YEAR -> RetainedProjectionSnapshot.captureSpousalIraDeathYear(completed.projection());
                 case EXPANDED_SUCCESSION -> RetainedProjectionSnapshot.captureDetailedRetirement(completed);
             };
         }
@@ -1260,6 +1262,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     private boolean independentDetailedSuccession() {
         return version == INDEPENDENT_FEDERAL_NIIT_VERSION
                 && (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA
+                    || annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                     || annual.schemaVersion() == RetainedProjectionSnapshot.DETAILED_RETIREMENT_SCHEMA);
     }
 

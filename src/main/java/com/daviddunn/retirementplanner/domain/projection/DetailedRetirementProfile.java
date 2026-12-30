@@ -14,6 +14,8 @@ import java.util.Optional;
 public enum DetailedRetirementProfile {
     ORDINARY_SEP,
     IRA_SUCCESSION,
+    DIRECT_IRA,
+    DIRECT_IRA_DEATH_YEAR,
     EXPANDED_SUCCESSION;
 
     public static Optional<DetailedRetirementProfile> select(RetirementPlan plan) {
@@ -49,7 +51,8 @@ public enum DetailedRetirementProfile {
                 ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
         var originals = EnumSet.noneOf(AccountOwnership.class);
         var products = EnumSet.noneOf(AccountType.class);
-        boolean postRbd = ProjectionEngine.modeledIraDeathYear(plan);
+        // The policy starts in the first distribution year. The worker separately checks the April RBD.
+        boolean deathYearPolicy = ProjectionEngine.modeledIraDeathYear(plan);
         for (var account : accounts) {
             var type = account.getType();
             var owner = account.getOwnership();
@@ -63,11 +66,11 @@ public enum DetailedRetirementProfile {
                     if (owner != AccountOwnership.JOINT) return Optional.empty();
                 }
                 case BROKERAGE, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> {
-                    if (!postRbd || owner != AccountOwnership.JOINT) return Optional.empty();
+                    if (!deathYearPolicy || owner != AccountOwnership.JOINT) return Optional.empty();
                 }
                 case ROLLOVER_IRA, SEP_IRA, SIMPLE_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
                      TRADITIONAL_GOVERNMENTAL_457B, ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B -> {
-                    if (!postRbd || owner != deceased) return Optional.empty();
+                    if (!deathYearPolicy || owner != deceased) return Optional.empty();
                 }
                 default -> { return Optional.empty(); }
             }
@@ -77,7 +80,13 @@ public enum DetailedRetirementProfile {
             }
         }
         if (originals.size() != 2) return Optional.empty();
-        if (!postRbd) {
+        if (accounts.size() == originals.size()
+                && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)
+                && household.peopleByOwner().values().stream().allMatch(person ->
+                        SpousalIraRmdPolicy.supportedCohort(person.getBirthDate()))) {
+            return Optional.of(deathYearPolicy ? DIRECT_IRA_DEATH_YEAR : DIRECT_IRA);
+        }
+        if (!deathYearPolicy) {
             return products.contains(AccountType.ROTH_IRA) && products.contains(AccountType.CHECKING)
                     && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)
                     ? Optional.of(IRA_SUCCESSION) : Optional.empty();

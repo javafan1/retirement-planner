@@ -462,8 +462,11 @@ public class ProjectionEngine {
     }
 
     FederalRetirementDecision requireDetailedRetirement(RetirementPlan plan) {
+        return requireDetailedRetirement(plan, DetailedRetirementProfile.select(plan).orElseThrow());
+    }
+
+    private FederalRetirementDecision requireDetailedRetirement(RetirementPlan plan, DetailedRetirementProfile profile) {
         IndependentTaxProjection.requireConfiguration(plan);
-        var profile = DetailedRetirementProfile.select(plan).orElseThrow();
         if (plan.getPlanningAssumptions().getProjectionStartDate().getYear() < governmentRules.getTaxYear()) {
             throw new UnsupportedOperationException("Detailed retirement requires a supported government rule year.");
         }
@@ -474,9 +477,15 @@ public class ProjectionEngine {
     }
 
     ProjectionExecutionResult projectDetailedRetirement(RetirementPlan plan) {
-        var decision = requireDetailedRetirement(plan);
+        var profile = DetailedRetirementProfile.select(plan).orElseThrow();
+        var decision = requireDetailedRetirement(plan, profile);
         boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
-        var engine = new ProjectionEngine(taxFundingCalculator, null, false, true,
+        // A trial debit from a successor IRA must reach the state adapter with the same recipient as the final debit.
+        var funding = switch (profile) {
+            case DIRECT_IRA, DIRECT_IRA_DEATH_YEAR -> taxFundingCalculator.withCanonicalTrialReceipts();
+            default -> taxFundingCalculator;
+        };
+        var engine = new ProjectionEngine(funding, null, false, true,
                 false, succession && needsOwnerAccessibleSuccessorPolicy(plan), governmentRules);
         var workers = succession ? engine.bindSuccession(plan, decision, null, true) : new Succession(null, null);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(

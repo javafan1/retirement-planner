@@ -64,6 +64,42 @@ final class ApprovedAdmissions {
                     "ledgerDigest", "3c05638c93d10e723bbe40f57205b271e042b4b770af5b2910b0f9ecba0b9109",
                     "replay", "a5c66ffc4ec7113480976cd42bb586f04fe46f3346ab7581e36c946ab66b9b8f")));
 
+    static final Map<String, Transition> DETAILED_CB = Map.of(
+            "I05-MI-couplePrimaryDiesYoung", directIra(2027, "8",
+                    "923ae58d129ed8b81b8115f6d307f365a093cae9e24310c8f490f525e057a3ac",
+                    "c19c11ae6f00795e70cd9e12c142c5dff8c670b6e0da1cdc2f832355915d5982",
+                    "b0b9f4bf391642f53f3f658562fe5359080e2acabce5b2d0bd13b1f10822d77a",
+                    "80da1ec8d2b2d4488b86d6592d6956205f1a327609ddaf306af479f53e25cd32"),
+            "I05-MI-couplePrimaryDiesRmd", directIra(2035, "9",
+                    "5dcde8d56713274625cf6c0cef5b26be2e2f6639cd7bab81e3eb192ab3f202ac",
+                    "477610307e8c751f6eb6d0154f02613cd235e615162f46a9e68f0f1c51da2e66",
+                    "82c2bab70341be1340d39de5a1186bb173e62ae8c70dd419a4d6dbb215f699a3",
+                    "823a260665baf73c62db704ef7118e34697127ed1cfba5116bb9364ac6adb7cb"),
+            "I05-MI-couplePrimaryDiesRmdBen", directIra(2035, "9",
+                    "5df7d5986e9900be000488d3da05ed1d75027a106db3a3c496887b074c464608",
+                    "083c8fc9c93e6cbd80c2bf4607068a27ad4a37ed91db2eca3d0bdaa081a6b359",
+                    "658baea5c03bd9c588c89a5d474a087b6227f0b6f8bb3af1dbc527e5e6684c93",
+                    "ecdea3b6b70e2665022e252ecabe52cd8293fba8b5659c6c2d3f5894c8777a4c"),
+            "I05-MI-coupleSpouseDiesRmdBen", directIra(2035, "9",
+                    "04aab1725457ef3a390e687566ad3c6178db16f4cf518db09d68a36e5acbdedb",
+                    "464f9034e184776f7bcc12d4b449b2efa513aeed4222989d68695c196b44ea5b",
+                    "5690e6efb1386039a08648ef1e5da729c6f2633d539a348cae31342bc71c3af4",
+                    "f2c43a5c2adaf81e80257ab30ac153d7e067a86349720ea7e2d822e790114218"),
+            "I05-MI-coupleSpouseDiesRmdPost", directIra(2036, "9",
+                    "390aa581f0108e019a3d3da644346571942a0528fcc1b89594f1e11277842ed6",
+                    "37142a8836885284fba091bbfef92aca5fd4519183755616ac7d465ae373ed43",
+                    "64b207203faf321467db6795ad724879db9bd7c84d879adc77dddcffa7f4542f",
+                    "aa2211afe47577c8ae8f3c296c0c702b9b2196d93534337fc8ac1e7657ace2db"));
+
+    private static Transition directIra(int deathYear, String schema, String fingerprint, String evidence,
+            String ledger, String replay) {
+        return new Transition("STATE_2A_CB", fingerprint,
+                "Spousal IRA RMD treatment unavailable (" + deathYear + "). Federal Traditional IRA succession is supported, "
+                        + "but the selected state tax integration is unavailable.",
+                "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                "independent", "V4", schema, Map.of("evidence", evidence, "ledgerDigest", ledger, "replay", replay));
+    }
+
     // Group A refusal fingerprints and B2-G Florida L01 ledger controls. Only these three are permanent.
     private static Map<String, Transition> sharedZeroAdmissions() {
         var result = new LinkedHashMap<String, Transition>();
@@ -502,7 +538,8 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_CA.getOrDefault(id, DETAILED_B.getOrDefault(id, DETAILED_A.get(id)));
+        var change = DETAILED_CB.getOrDefault(id, DETAILED_CA.getOrDefault(id,
+                DETAILED_B.getOrDefault(id, DETAILED_A.get(id))));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
                 FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
         if (change == null) return false;
@@ -600,8 +637,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-b-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupCA(String stream) {
+        return Path.of("target", "reconstructed-group-ca-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupCA(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_CB, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupCA(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructGroupB(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_CA, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_CA, groupCA(stream));
         Files.writeString(groupB(stream), previous);
         return digest(previous);
     }
@@ -769,7 +816,7 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
+                    } else if (!DETAILED_CB.containsKey(id) && !DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
                             && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
@@ -796,7 +843,7 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", DETAILED_CA.containsKey(id)
+                    row.put("comparison", DETAILED_CA.containsKey(id) || DETAILED_CB.containsKey(id)
                             ? (old.exception().equals("UnsupportedOperationException") ? "WORKER_RESTRICTION" : "POST_SELECTION_REFUSAL")
                             : SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"

@@ -22,7 +22,9 @@ class DetailedRetirementEvidenceTest {
     private final AnalysisSnapshotCodec codec = new AnalysisSnapshotCodec();
 
     @ParameterizedTest
-    @ValueSource(strings = {"reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY"})
+    @ValueSource(strings = {"reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
+            "couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
+            "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost"})
     void v4RejectsChangedOrIncompleteEvidence(String profile, @TempDir Path directory) throws Exception {
         var plan = CompatibilityFixtures.planForResults(directory, "I05-MI-" + profile);
         var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
@@ -40,7 +42,28 @@ class DetailedRetirementEvidenceTest {
         reject(document, a -> ((ObjectNode) a.at("/years/0/balances/0")).put("endingBalance", 0));
         reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).put("niit", 0));
         reject(document, a -> a.put("schemaVersion", 20));
-        if (profile.startsWith("reported")) {
+        if (profile.startsWith("couple")) {
+            boolean young = profile.endsWith("Young");
+            reject(document, a -> a.put("schemaVersion", young ? 9 : 8));
+            reject(document, a -> a.put("schemaVersion", 22));
+            reject(document, a -> ((ObjectNode) a.at("/years/1/balances/0")).put("endingBalance", 1));
+            reject(document, a -> ((ObjectNode) a.at("/years/2/sources/0"))
+                    .put("owner", profile.contains("PrimaryDies") ? "PRIMARY" : "SPOUSE"));
+            if (young) {
+                reject(document, a -> ((ObjectNode) a.at("/years/2/sources/1")).remove("successorOrdinaryTreatment"));
+                reject(document, a -> ((ObjectNode) a.at("/years/2")).put("taxFunding", 0));
+                reject(document, a -> ((ObjectNode) a.at("/years/2/state/michigan/decisions/0"))
+                        .put("qualification", "QUALIFYING"));
+            } else {
+                reject(document, a -> ((ObjectNode) a.at("/years/2")).put("rmdDuring", 1));
+                if (profile.endsWith("Ben")) {
+                    reject(document, a -> a.remove("beneficiaryIraObligations"));
+                    for (var field : java.util.List.of("firstDistributionYear", "divisor", "priorBalance", "requiredAmount")) {
+                        reject(document, a -> ((ObjectNode) a.at("/beneficiaryIraObligations/0")).put(field, 1));
+                    }
+                }
+            }
+        } else if (profile.startsWith("reported")) {
             reject(document, a -> ((ObjectNode) a.at("/years/4/sources/0")).put("owner", "SPOUSE"));
             reject(document, a -> a.put("schemaVersion", 1));
             if (profile.endsWith("Ben")) reject(document, a -> a.remove("beneficiaryIraObligations"));

@@ -245,6 +245,43 @@ class TaxConfigurationWorkspaceTest {
     }
 
     @Test
+    void youngIraStateRefusalRetainsThePriorDetailedRole() throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I05null-MI-couplePrimaryDiesYoung").plan();
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            var desktop = Desktop.create(controller);
+            for (var state : java.util.List.of(StateTaxJurisdiction.MI, StateTaxJurisdiction.PA, StateTaxJurisdiction.IA)) {
+                var previous = controller.getAcceptedProjectionSnapshot();
+                fx(() -> {
+                    desktop.residence(state);
+                    desktop.choose(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.OFF);
+                    desktop.apply();
+                    assertSame(previous, controller.getAcceptedProjectionSnapshot());
+                    assertFalse(controller.isArkansasProjectionRunning());
+                    desktop.recalculate.fire();
+                    assertTrue(controller.isArkansasProjectionRunning(), desktop.status::getText);
+                });
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+                while (controller.isArkansasProjectionRunning() && System.nanoTime() < deadline) pulses();
+                fx(() -> {
+                    assertFalse(controller.isArkansasProjectionRunning());
+                    var accepted = controller.getAcceptedProjectionSnapshot();
+                    assertNotNull(accepted, desktop.status::getText);
+                    assertEquals(StateTaxJurisdiction.MI, accepted.annual().years().getFirst().state().jurisdiction());
+                    assertTrue(accepted.appliesOwnerAccessibleSuccessors());
+                    if (state != StateTaxJurisdiction.MI) {
+                        assertSame(previous, accepted);
+                        assertFalse(controller.currentProjectionDeterministicallyApplicable());
+                        assertTrue(desktop.status.getText().contains(state.displayName()), desktop.status::getText);
+                    }
+                    desktop.verifyFrozenRole(controller, accepted);
+                });
+            }
+        }
+    }
+
+    @Test
     void retirementConfigurationsPublishOnlyOnRequestAndKeepHistoryAfterRefusal() throws Exception {
         for (var profile : java.util.List.of("reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY")) {
             checkDetailedChanges("I05null-MI-" + profile, StateTaxJurisdiction.MI, StateTaxJurisdiction.TX);

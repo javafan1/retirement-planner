@@ -1,0 +1,246 @@
+package com.daviddunn.retirementplanner.ui.controller;
+
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot.Annual;
+import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
+import com.daviddunn.retirementplanner.domain.tax.state.StateTaxCalculationStatus;
+import com.daviddunn.retirementplanner.ui.views.CompatibilityLedger;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.EnumMap;
+
+import static java.math.BigDecimal.ZERO;
+import static java.math.RoundingMode.HALF_UP;
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Independent worksheets for the paired, zero-growth, fully pretax IRA fixtures. */
+final class DirectIraOracles {
+    private DirectIraOracles() { }
+
+    static void verify(String profile, CompleteProjectionSnapshot saved) {
+        boolean young = profile.contains("Young");
+        boolean beneficiary = profile.endsWith("Ben");
+        boolean primaryDies = profile.contains("PrimaryDies");
+        int death = young ? 2027 : profile.contains("Post") ? 2036 : 2035;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var history = saved.annual();
+        boolean detailed = !saved.federalOnly() && !saved.independentEstimator();
+        var state = saved.restoreInputs().getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        assertEquals(4, saved.version());
+        assertEquals(detailed ? (young ? 8 : 9) : saved.independentEstimator() ? 21 : 16, history.schemaVersion());
+        assertTrue(saved.federalSuccessionApplied());
+        assertTrue(saved.usesFrozenFederalOwnershipForReporting());
+        assertEquals(young && !beneficiary, saved.appliesOwnerAccessibleSuccessors());
+        assertTrue(saved.inheritancePlanningDisclosure().contains(beneficiary ? "SPOUSE AS BENEFICIARY" : "SPOUSE AS OWNER"));
+        assertFalse(saved.inheritancePlanningDisclosure().contains("Florida Basic"));
+        assertNull(history.spousal401kRollovers());
+        assertNull(history.beneficiary401kObligations());
+        assertNull(history.rothSuccession());
+        assertEquals(2, history.accounts().size());
+        assertEquals(4, history.years().size());
+        CompatibilityLedger.verifySuccession(saved);
+        var years = saved.restoreProjection().getYears();
+        for (int index = 0; index < years.size(); index++) {
+            var year = years.get(index);
+            var row = history.years().get(index);
+            int when = row.year();
+            boolean joint = when <= death;
+            assertEquals((young ? 2026 : 2034) + index, when);
+            assertEquals(when, year.getCalendarYear());
+            assertEquals(joint ? "MARRIED_FILING_JOINTLY" : "SINGLE", row.medicare().bracket().filingStatus().name());
+            int covered = young ? 0 : when < death ? 2 : 1;
+            assertEquals(covered, row.medicare().participants());
+            equal(n("2434.80").multiply(BigDecimal.valueOf(covered)), row.medicare().total());
+            equal(row.medicare().total(), row.settlement().medicarePremiums());
+            equal(row.agi(), row.medicare().magi());
+            equal(ZERO, row.roth());
+            equal(ZERO, row.rmdBefore());
+            equal(row.rmd(), row.rmdDuring());
+            equal(row.rmd(), row.settlement().projectedPeriodRmdCash());
+            equal(n("30000"), row.expenses());
+            equal(row.federalTax().add(row.stateTax()), row.settlement().incomeTaxes());
+            equal(row.taxFunding(), row.settlement().taxFundingWithdrawal());
+            equal(row.withdrawal(), row.rmd().add(row.settlement().spendingWithdrawal()).add(row.taxFunding()));
+            var total = row.balances().stream().map(RetainedProjectionSnapshot.Balance::endingBalance)
+                    .reduce(row.retainedEnding(), BigDecimal::add);
+            equal(saved.independentEstimator() ? total : cents(total), row.ending());
+            var expected = row.beginning().subtract(row.expenses()).subtract(row.medicare().total())
+                    .subtract(row.federalTax()).subtract(row.stateTax());
+            assertTrue(expected.subtract(total).abs().compareTo(n(".01")) <= 0, row::toString);
+            var original = ZERO;
+            var recipients = new EnumMap<AccountOwnership, BigDecimal>(AccountOwnership.class);
+            var rmd = ZERO;
+            for (var receipt : row.sources()) {
+                assertNull(receipt.niit());
+                assertNull(receipt.calculationMode());
+                if (receipt.account() == null) continue;
+                var owner = history.accounts().get(receipt.account().account()).owner();
+                assertEquals(when < death ? owner : survivor, receipt.owner());
+                if (when == death) assertEquals(survivor, owner);
+                assertEquals(owner != receipt.owner(), receipt.successorOrdinaryTreatment() != null
+                        || receipt.successorRmdTreatment() != null);
+                equal(receipt.gross(), receipt.taxable());
+                recipients.merge(receipt.owner(), receipt.gross(), BigDecimal::add);
+                if (receipt.kind() == IncomeSourceAttribution.Kind.RMD) rmd = rmd.add(receipt.gross());
+                if (owner == receipt.owner()) original = original.add(receipt.gross());
+            }
+            equal(row.agi(), recipients.values().stream().reduce(ZERO, BigDecimal::add));
+            equal(row.rmd(), rmd);
+            if (when < 2035) {
+                equal(ZERO, row.rmd());
+            } else {
+                var previous = history.years().get(index - 1).balances();
+                var own = previous.get(primaryDies ? 1 : 0).endingBalance();
+                var other = previous.get(primaryDies ? 0 : 1).endingBalance();
+                var divisor = n(when == 2035 ? "24.6" : when == 2036 ? "23.7" : "22.9");
+                var minimum = own.divide(divisor, 2, HALF_UP);
+                if (when < death) {
+                    minimum = minimum.add(other.divide(divisor, 2, HALF_UP));
+                } else if (when > death && beneficiary) {
+                    var obligation = year.beneficiaryIraRmd();
+                    assertEquals(death + 1, obligation.firstDistributionYear());
+                    assertEquals(survivor, obligation.beneficiary());
+                    equal(other, obligation.priorBalance());
+                    equal(n(when == 2036 ? "14.1" : "13.3"), obligation.divisor());
+                    equal(other.divide(obligation.divisor(), 2, HALF_UP), obligation.requiredAmount());
+                    minimum = minimum.add(obligation.requiredAmount());
+                } else if (when > death) {
+                    minimum = own.add(other).divide(divisor, 2, HALF_UP);
+                }
+                equal(minimum, row.rmd());
+            }
+            if (detailed) {
+                equal(federal(row.agi(), joint, ZERO), row.federalTax());
+                assertFalse(year.stateLocalTaxesDisabled());
+                assertEquals(state, row.state().jurisdiction());
+                assertEquals(StateTaxCalculationStatus.CALCULATED, row.state().status());
+                equal(row.stateTax(), row.state().incomeTax());
+                verifyState(state, row, young, joint, original, recipients);
+            }
+        }
+    }
+
+    private static void verifyState(StateTaxJurisdiction state, Annual row, boolean young, boolean joint,
+            BigDecimal original, EnumMap<AccountOwnership, BigDecimal> recipients) {
+        var agi = row.agi();
+        var notes = row.state().limitations().toString();
+        if (state == StateTaxJurisdiction.MI) {
+            equal(young ? ZERO : original, row.michiganDeduction());
+            for (var decision : row.state().michigan().decisions()) {
+                var source = decision.source();
+                if (source.successorRmdTreatment() != null || source.successorOrdinaryTreatment() != null) {
+                    assertEquals("UNKNOWN", decision.qualification().name());
+                    assertEquals("SUCCESSOR_RETIREMENT_QUALIFICATION_UNAVAILABLE", decision.reason());
+                    equal(ZERO, decision.eligibleAmount());
+                } else {
+                    assertEquals(young ? "NONQUALIFYING" : "QUALIFYING", decision.qualification().name());
+                    equal(young ? ZERO : source.gross(), decision.eligibleAmount());
+                }
+            }
+            equal(row.agi().subtract(row.michiganDeduction()).subtract(n(joint ? "11800" : "5900"))
+                    .max(ZERO).multiply(n(".0425")), row.stateTax());
+            return;
+        }
+        var expected = switch (state) {
+            case AK, FL, NV, NH, SD, TN, TX, WY -> {
+                assertTrue(notes.contains(state.displayName()));
+                if (state != StateTaxJurisdiction.FL) {
+                    assertTrue(notes.contains("no-general-individual-income-tax-2026-v1"));
+                    assertTrue(notes.contains(Integer.toString(row.year())));
+                }
+                yield ZERO;
+            }
+            case AZ -> flat(agi, young ? joint ? "32200" : "16100" : joint ? "36400" : "18200", ".025");
+            case NC -> flat(agi, joint ? "25500" : "12750",
+                    young ? row.year() == 2026 ? ".0399" : ".0349" : ".0299");
+            case PA, IA -> {
+                assertFalse(young);
+                yield ZERO;
+            }
+            case IL -> {
+                assertFalse(notes.contains("no Illinois subtraction"));
+                yield ZERO;
+            }
+            case KY -> {
+                var aboveCap = agi.subtract(pool(recipients, "31110"));
+                var base = aboveCap.subtract(n(row.year() == 2026 ? "3360" : "3470")).max(ZERO);
+                yield cents(base.multiply(n(".035")).subtract(young ? ZERO : n(joint ? "80" : "40")).max(ZERO));
+            }
+            case GA -> young ? flat(agi, joint ? "30000" : "15000", ".0499") : ZERO;
+            case MS -> young ? flat(agi, joint ? "26600" : "18300", switch (row.year()) {
+                case 2026 -> ".04";
+                case 2027 -> ".0375";
+                case 2028 -> ".035";
+                case 2029 -> ".0325";
+                default -> throw new AssertionError(row.year());
+            }) : ZERO;
+            case OK -> {
+                var base = agi.subtract(pool(recipients, "10000")).subtract(n(joint ? "14700" : "7350"));
+                yield cents(above(base, joint ? "7500" : "3750", ".025")
+                        .add(above(base, joint ? "9800" : "4900", ".01"))
+                        .add(above(base, joint ? "14400" : "7200", ".01")));
+            }
+            case VA -> {
+                var age = young ? ZERO : n(joint ? "24000" : "12000")
+                        .subtract(agi.subtract(n(joint ? "75000" : "50000")).max(ZERO));
+                var adjusted = agi.subtract(age);
+                if (adjusted.compareTo(n(joint ? "23900" : "11950")) < 0) yield ZERO;
+                var standard = n(switch (row.year()) {
+                    case 2026 -> "8750";
+                    case 2027 -> "9200";
+                    case 2028, 2029 -> "9300";
+                    default -> "3000";
+                });
+                var base = adjusted.subtract(standard.add(n(young ? "930" : "1730")).multiply(n(joint ? "2" : "1")));
+                yield cents(above(base, "0", ".02").add(above(base, "3000", ".01"))
+                        .add(above(base, "5000", ".02")).add(above(base, "17000", ".0075")));
+            }
+            case AL -> {
+                var adjusted = agi.subtract(young ? ZERO : pool(recipients, "6000"));
+                var steps = adjusted.subtract(n("25500")).max(ZERO).divide(n("500"), 0, RoundingMode.DOWN);
+                var standard = n(joint ? "8500" : "3000").subtract(steps.multiply(n(joint ? "175" : "25")))
+                        .max(n(joint ? "5000" : "2500"));
+                var eligible = federal(agi, joint, young ? ZERO : n(joint ? "3400" : "2100"));
+                var base = adjusted.subtract(standard).subtract(n(joint ? "3000" : "1500")).subtract(eligible);
+                yield cents(above(base, "0", ".02").add(above(base, joint ? "1000" : "500", ".02"))
+                        .add(above(base, joint ? "6000" : "3000", ".01")));
+            }
+            default -> throw new AssertionError(state);
+        };
+        assertEquals(0, expected.compareTo(row.stateTax()), () -> state + " " + row.year() + " "
+                + expected + " vs " + row.stateTax() + " " + notes);
+    }
+
+    private static BigDecimal federal(BigDecimal agi, boolean joint, BigDecimal additional) {
+        var taxable = agi.subtract(n(joint ? "32200" : "16100")).subtract(additional);
+        return above(taxable, "0", ".10").add(above(taxable, joint ? "24800" : "12400", ".02"));
+    }
+
+    private static BigDecimal pool(EnumMap<AccountOwnership, BigDecimal> recipients, String cap) {
+        return recipients.values().stream().map(amount -> amount.min(n(cap))).reduce(ZERO, BigDecimal::add);
+    }
+
+    private static BigDecimal above(BigDecimal amount, String threshold, String rate) {
+        return amount.subtract(n(threshold)).max(ZERO).multiply(n(rate));
+    }
+
+    private static BigDecimal flat(BigDecimal amount, String deduction, String rate) {
+        return cents(above(amount, deduction, rate));
+    }
+
+    private static BigDecimal cents(BigDecimal amount) {
+        return amount.setScale(2, HALF_UP);
+    }
+
+    private static BigDecimal n(String value) {
+        return new BigDecimal(value);
+    }
+
+    private static void equal(BigDecimal expected, BigDecimal actual) {
+        assertEquals(0, expected.compareTo(actual), () -> expected + " vs " + actual);
+    }
+}

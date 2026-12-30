@@ -38,6 +38,64 @@ class DetailedRetirementTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
+            "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost"})
+    void directIraSuccessionUsesIndependentAuthority(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var before = CompleteProjectionSnapshot.freeze(plan);
+        var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before,
+                BasicEstimatedGovernmentRules.captureBundled(), null);
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, live, Instant.now());
+        boolean young = profile.endsWith("Young");
+        assertEquals(4, saved.version());
+        assertEquals(young ? 8 : 9, saved.annual().schemaVersion());
+        assertTrue(saved.usesFrozenFederalOwnershipForReporting());
+        assertEquals(young, saved.appliesOwnerAccessibleSuccessors());
+        CompatibilityLedger.verifySuccession(saved);
+        var years = saved.restoreProjection().getYears();
+        int death = plan.getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear();
+        var deceased = profile.contains("PrimaryDies") ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var deathYear = years.stream().filter(y -> y.getCalendarYear() == death).findFirst().orElseThrow();
+        assertTrue(deathYear.getIncomeSources().stream().noneMatch(source ->
+                source.account().filter(account -> account.owner() == deceased).isPresent()));
+        assertEquals(young, deathYear.getRequiredMinimumDistribution().signum() == 0);
+        var first = years.get(years.indexOf(deathYear) + 1);
+        if (young) {
+            var debits = first.getIncomeSources().stream().filter(s -> s.successorOrdinary().isPresent()).toList();
+            assertEquals(List.of(IncomeSourceAttribution.Purpose.CASH_FLOW, IncomeSourceAttribution.Purpose.TAX_FUNDING),
+                    debits.stream().map(IncomeSourceAttribution::purpose).toList());
+            assertTrue(debits.stream().allMatch(s -> s.account().orElseThrow().owner() == deceased
+                    && s.owner().orElseThrow() == AccountOwnership.SPOUSE));
+            assertEquals(0, first.getRequiredMinimumDistribution().signum());
+        } else if (profile.endsWith("Ben")) {
+            assertEquals(death + 1, first.beneficiaryIraRmd().firstDistributionYear());
+        } else {
+            assertNull(first.beneficiaryIraRmd());
+        }
+        assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"KY", "GA", "OK", "MS", "AL"})
+    void trialAndFinalTaxDrawsUseActiveRecipientForEachElection(String code) throws Exception {
+        for (var suffix : List.of("Young", "YoungBen")) {
+            var plan = plan("I05null-" + code + "-couplePrimaryDies" + suffix);
+            var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
+            var year = live.completedYears().get(2);
+            assertTrue(year.getTaxFundingWithdrawal().signum() > 0);
+            var funding = year.getIncomeSources().stream()
+                    .filter(s -> s.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING).toList();
+            assertEquals(1, funding.size());
+            var receipt = funding.getFirst();
+            assertTrue(receipt.successorOrdinary().isPresent());
+            assertEquals(AccountOwnership.PRIMARY, receipt.account().orElseThrow().owner());
+            assertEquals(AccountOwnership.SPOUSE, receipt.owner().orElseThrow());
+            assertEquals(0, year.getTaxFundingWithdrawal().compareTo(receipt.grossAmount()));
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void emptyEmployerPositionsDoNotEstablishExpandedExecution(boolean roth) throws Exception {
         var plan = plan("I05null-TX-all18Owner");
@@ -50,6 +108,30 @@ class DetailedRetirementTest {
         }
         assertTrue(DetailedRetirementProfile.select(plan).isEmpty());
         assertThrows(UnsupportedOperationException.class, () -> run(plan));
+    }
+
+    @Test
+    void directIrasRequireEvidenceAndDoNotAuthorizeConversionsOrDeathYearSpending() throws Exception {
+        var missing = plan("I05null-TX-couplePrimaryDiesRmd");
+        missing.setPlanningAssumptions(missing.getPlanningAssumptions().withEconomicAssumptions(
+                new EconomicAssumptions(ZERO, ZERO, ZERO, ZERO)));
+        assertEquals(SpousalIraRmdUnavailable.Reason.FEDERAL_EVIDENCE_REQUIRED,
+                assertThrows(SpousalIraRmdUnavailable.class, () -> run(missing)).reason());
+
+        var locked = plan("I05null-TX-couplePrimaryDiesYoung");
+        locked.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(BigDecimal.ONE);
+        assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, run(locked));
+
+        var unsupported = plan("I05null-TX-couplePrimaryDiesYoung");
+        unsupported.setRothConversionRequest(plan("I05-TX-singleConvert").getRothConversionRequest());
+        assertTrue(DetailedRetirementProfile.select(unsupported).isEmpty());
+        assertThrows(UnsupportedOperationException.class, () -> run(unsupported));
+
+        var opening = plan("I05null-TX-coupleSpouseDiesRmdPost");
+        opening.getAccountPortfolio().getAccounts().getLast().setOpeningRmdAccountData(
+                new OpeningRmdAccountData(2034, new BigDecimal("500000"), BigDecimal.ONE));
+        assertTrue(DetailedRetirementProfile.select(opening).isEmpty());
+        assertThrows(UnsupportedOperationException.class, () -> run(opening));
     }
 
     @Test

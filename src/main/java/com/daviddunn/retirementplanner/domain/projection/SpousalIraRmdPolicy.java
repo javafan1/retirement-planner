@@ -310,7 +310,7 @@ final class SpousalIraRmdPolicy {
         var birthDates = new EnumMap<AccountOwnership, LocalDate>(AccountOwnership.class);
         plan.getHousehold().peopleByOwner().forEach((owner, person) -> {
             var birth = person.getBirthDate();
-            if (birth == null || !birth.isBefore(death) || birth.isAfter(opening) || birth.getYear() < 1960) {
+            if (!supportedCohort(birth) || !birth.isBefore(death) || birth.isAfter(opening)) {
                 throw refusal(death.getYear(), INVALID_OWNERSHIP_CHRONOLOGY,
                         "This policy requires supported birth dates in the 1960-or-later cohort.");
             }
@@ -615,6 +615,10 @@ final class SpousalIraRmdPolicy {
             throw refusal(year, UNRESOLVED_MANDATORY_DISTRIBUTION, "The selected spousal retirement treatment could not be established.");
         }
         return result;
+    }
+
+    static boolean supportedCohort(LocalDate birth) {
+        return birth != null && birth.getYear() >= 1960;
     }
 
     /** Resolves authority alone, including restricted years without an executable withdrawal. */

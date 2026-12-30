@@ -1099,6 +1099,16 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "couplePrimaryDiesYoung,807.83", "couplePrimaryDiesRmd,'1,421.23'",
+            "couplePrimaryDiesRmdBen,'1,150.34'", "coupleSpouseDiesRmdBen,'1,256.34'",
+            "coupleSpouseDiesRmdPost,0.00"})
+    void directIraReportsFollowBothSavedSwaps(String profile, String tax,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1149,6 +1159,13 @@ class ProjectionPdfExportTest {
                             .getEconomicAssumptions().getSpousalInheritance().treatment();
                     assertTrue(pdf.contains(treatment.label()), pdf);
                     assertFalse(pdf.contains("Florida Basic"), pdf);
+                    if (id.contains("-couple")) {
+                        var normalized = pdf.replaceAll("\\s+", " ");
+                        assertEquals(id.endsWith("Young"), normalized.contains("Ordinary successor withdrawals use Owner-Accessible V1"));
+                        assertTrue(normalized.contains("ordinary access to eligible successor accounts from January 1, "
+                                + (id.endsWith("Young") ? 2028 : id.endsWith("Post") ? 2037 : 2036)), pdf);
+                        com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.verifySuccession(current);
+                    }
                     if (expected.annual().rothSuccession() != null) {
                         assertTrue(pdf.contains("Tax-free Roth rollover"), pdf);
                         assertTrue(pdf.contains("2041-01-01"), pdf);

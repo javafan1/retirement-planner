@@ -8,7 +8,8 @@ public interface StateIncomeTaxCalculator {
         boolean supports(com.daviddunn.retirementplanner.domain.projection.DetailedRetirementProfile profile) {
             return switch (profile) {
                 case ORDINARY_SEP, EXPANDED_SUCCESSION -> this == MIXED_RETIREMENT;
-                case IRA_SUCCESSION -> this == DIRECT_SPOUSAL_IRA || this == MIXED_RETIREMENT;
+                case IRA_SUCCESSION, DIRECT_IRA, DIRECT_IRA_DEATH_YEAR ->
+                        this == DIRECT_SPOUSAL_IRA || this == MIXED_RETIREMENT;
             };
         }
     }
