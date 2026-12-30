@@ -244,14 +244,19 @@ class TaxConfigurationWorkspaceTest {
         checkDetailedChanges("I05null-FL-positivePension", StateTaxJurisdiction.TX, StateTaxJurisdiction.FL);
     }
 
-    @Test
-    void youngIraStateRefusalRetainsThePriorDetailedRole() throws Exception {
-        var plan = new CompatibilityFixtures(directory).create("I05null-MI-couplePrimaryDiesYoung").plan();
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"Young", "PensionSurv", "Broker", "CondLife"})
+    void youngIraStateRefusalRetainsThePriorDetailedRole(String source) throws Exception {
+        var plan = new CompatibilityFixtures(directory).create("I05null-MI-couplePrimaryDies" + source).plan();
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             var controller = session.controller;
             controller.newPlan(plan);
             var desktop = Desktop.create(controller);
-            for (var state : java.util.List.of(StateTaxJurisdiction.MI, StateTaxJurisdiction.PA, StateTaxJurisdiction.IA)) {
+            var states = new java.util.ArrayList<>(java.util.List.of(
+                    StateTaxJurisdiction.MI, StateTaxJurisdiction.PA, StateTaxJurisdiction.IA));
+            if (source.equals("PensionSurv")) states.add(StateTaxJurisdiction.AL);
+            states.add(StateTaxJurisdiction.MI);
+            for (var state : states) {
                 var previous = controller.getAcceptedProjectionSnapshot();
                 fx(() -> {
                     desktop.residence(state);
@@ -269,12 +274,13 @@ class TaxConfigurationWorkspaceTest {
                     var accepted = controller.getAcceptedProjectionSnapshot();
                     assertNotNull(accepted, desktop.status::getText);
                     assertEquals(StateTaxJurisdiction.MI, accepted.annual().years().getFirst().state().jurisdiction());
-                    assertTrue(accepted.appliesOwnerAccessibleSuccessors());
+                    assertEquals(source.equals("Young"), accepted.appliesOwnerAccessibleSuccessors());
                     if (state != StateTaxJurisdiction.MI) {
                         assertSame(previous, accepted);
                         assertFalse(controller.currentProjectionDeterministicallyApplicable());
                         assertTrue(desktop.status.getText().contains(state.displayName()), desktop.status::getText);
                     }
+                    if (state == StateTaxJurisdiction.MI) assertTrue(controller.currentProjectionDeterministicallyApplicable());
                     desktop.verifyFrozenRole(controller, accepted);
                 });
             }

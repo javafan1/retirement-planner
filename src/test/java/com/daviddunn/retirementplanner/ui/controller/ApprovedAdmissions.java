@@ -91,6 +91,48 @@ final class ApprovedAdmissions {
                     "64b207203faf321467db6795ad724879db9bd7c84d879adc77dddcffa7f4542f",
                     "aa2211afe47577c8ae8f3c296c0c702b9b2196d93534337fc8ac1e7657ace2db"));
 
+    static final Map<String, Transition> DETAILED_CC = Map.of(
+            "I05-MI-couplePrimaryDiesPension", new Transition("STATE_2A_CC",
+                    "12d52e97cc92412dca1d95132edee9a20568dc27f629d2cda261d9ce94374a85",
+                    "Spousal IRA RMD treatment unavailable (2027). Federal Traditional IRA succession is supported, but the selected state tax integration is unavailable.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "27d9b16fdcd19be3b41383d33c41df8b75f5e14e5b4ef3d5f65eb9a3e62f3b8f",
+                    "ledgerDigest", "9bde6cbc41e5c98b12f6892aaf1dcc74ac9c4a7b0defce3ed72f9dfb147a423e",
+                    "replay", "be6e08a66130838784a41d80855abd7554b8971f3bdab22e0efd8655cad40fae")),
+            "I05-MI-couplePrimaryDiesPensionSurv", new Transition("STATE_2A_CC",
+                    "a7d1a9efb82f89a9e0a52b95696733e37c2e47e4b7cab0f3a06cacbb02ae92cd",
+                    "Spousal IRA RMD treatment unavailable (2027). Federal Traditional IRA succession is supported, but the selected state tax integration is unavailable.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "c4072ca0f7a811bf7e32e8a7610ed8eef5ce62c46a98ed7dd3211ad1c12ecbe2",
+                    "ledgerDigest", "d0ddee5317b333d96efd22fe7f3e7f5c607d3c492ac6b1b0a392151312879588",
+                    "replay", "7497540350738dd16c58a84c1dc0d7a0bdee14fc96db57b791af9f3851d29ea7")),
+            "I05-MI-coupleSpouseDiesBothPensionSurv", new Transition("STATE_2A_CC",
+                    "12559bcf76a77faab6b63e6bf9ca736be5d0736c50dd8388563006a720a81257",
+                    "Spousal IRA RMD treatment unavailable (2027). Federal Traditional IRA succession is supported, but the selected state tax integration is unavailable.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "bf47d931e845dd43e2f0086207571507bbc15722c1e47df5fc3ce758348a77d8",
+                    "ledgerDigest", "e1e3a93b1e33b2ed20cb72054dfb0eb9bce70a9032c7f3441624b2936a458ce9",
+                    "replay", "735640ba5b74b6845cc16eea86966c23684fc3d425f5274180dd197a1a17fe61")),
+            "I05-MI-couplePrimaryDiesCondLife", new Transition("STATE_2A_CC",
+                    "8adec3e9408ea6287e3b20450cf034c113a7878a87c0aa22b1297749f833dac3",
+                    "Spousal IRA RMD treatment unavailable (2027). Federal Traditional IRA succession is supported, but the selected state tax integration is unavailable.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "28a15b5cbbe4b0ed2e0ce50e46437cbe07939a327715785e2f9e087d8016623d",
+                    "ledgerDigest", "dc62b719b2a3d8de764d7d8a610af968dc992ab4008c16ba4cdc67e6941b4596",
+                    "replay", "c4898f04207e314742e2e75143b5ed32fc99965e89c3b312b30de64449a9cbc2")),
+            "I05-MI-couplePrimaryDiesBroker", new Transition("STATE_2A_CC",
+                    "fff3b112235e5796e8f74708448888d4ef0236c5713e3040d7a117d2142ad370",
+                    "Independent Michigan execution does not admit unclassified brokerage balances.",
+                    "UnsupportedOperationException", "controlled execution/publication", "NIIT_SOURCE_LIMITATION",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "9bf604acd92a9f6edb78ad16c51ebf817b969a278aeda1f550745ae930351793",
+                    "ledgerDigest", "678201a9a7fae0b8d61ba5e09f97800d98e49f406ae1f4ac565afd629a59391c",
+                    "replay", "cf27fb85b37c50019c8673d7edf4283df846c502665b9bdc7b7a7a188e6c3078")));
+
     private static Transition directIra(int deathYear, String schema, String fingerprint, String evidence,
             String ledger, String replay) {
         return new Transition("STATE_2A_CB", fingerprint,
@@ -538,7 +580,8 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_CB.getOrDefault(id, DETAILED_CA.getOrDefault(id,
+        var change = DETAILED_CC.get(id);
+        if (change == null) change = DETAILED_CB.getOrDefault(id, DETAILED_CA.getOrDefault(id,
                 DETAILED_B.getOrDefault(id, DETAILED_A.get(id))));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
                 FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
@@ -641,8 +684,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-ca-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupCB(String stream) {
+        return Path.of("target", "reconstructed-group-cb-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupCB(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_CC, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupCB(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructGroupCA(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_CB, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_CB, groupCB(stream));
         Files.writeString(groupCA(stream), previous);
         return digest(previous);
     }
@@ -816,7 +869,8 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!DETAILED_CB.containsKey(id) && !DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
+                    } else if (!DETAILED_CC.containsKey(id) && !DETAILED_CB.containsKey(id)
+                            && !DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
                             && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
@@ -843,7 +897,7 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", DETAILED_CA.containsKey(id) || DETAILED_CB.containsKey(id)
+                    row.put("comparison", DETAILED_CA.containsKey(id) || DETAILED_CB.containsKey(id) || DETAILED_CC.containsKey(id)
                             ? (old.exception().equals("UnsupportedOperationException") ? "WORKER_RESTRICTION" : "POST_SELECTION_REFUSAL")
                             : SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"

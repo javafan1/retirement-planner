@@ -24,7 +24,9 @@ class DetailedRetirementEvidenceTest {
     @ParameterizedTest
     @ValueSource(strings = {"reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
             "couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
-            "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost"})
+            "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost",
+            "couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv", "coupleSpouseDiesBothPensionSurv",
+            "couplePrimaryDiesCondLife", "couplePrimaryDiesBroker"})
     void v4RejectsChangedOrIncompleteEvidence(String profile, @TempDir Path directory) throws Exception {
         var plan = CompatibilityFixtures.planForResults(directory, "I05-MI-" + profile);
         var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
@@ -42,7 +44,30 @@ class DetailedRetirementEvidenceTest {
         reject(document, a -> ((ObjectNode) a.at("/years/0/balances/0")).put("endingBalance", 0));
         reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).put("niit", 0));
         reject(document, a -> a.put("schemaVersion", 20));
-        if (profile.startsWith("couple")) {
+        if (profile.contains("Pension") || profile.contains("CondLife") || profile.contains("Broker")) {
+            reject(document, a -> a.put("schemaVersion", 9));
+            reject(document, a -> a.put("schemaVersion", 22));
+            reject(document, a -> ((ObjectNode) a.at("/years/2")).put("taxFunding", 1));
+            reject(document, a -> ((ObjectNode) a.at("/years/1")).put("retainedEnding", 1));
+            if (profile.contains("Pension")) {
+                reject(document, a -> ((ObjectNode) a.at("/years/0/sources/1/pension")).put("monthly", 1));
+                reject(document, a -> ((ObjectNode) a.at("/years/0/state/michigan/decisions/1"))
+                        .put("qualification", "QUALIFYING"));
+                if (profile.endsWith("Surv")) {
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/sources").get(
+                            a.at("/years/1/sources").size() - 1)).put("owner", profile.contains("Both") ? "SPOUSE" : "PRIMARY"));
+                    reject(document, a -> ((ArrayNode) a.at("/years/1/sources")).remove(a.at("/years/1/sources").size() - 1));
+                }
+            } else if (profile.contains("CondLife")) {
+                reject(document, a -> ((ObjectNode) a.at("/years/1/sources/1/conditionalBenefit")).put("excluded", 0));
+                reject(document, a -> ((ObjectNode) a.at("/years/1/sources/1")).put("taxable", 10000));
+                reject(document, a -> ((ArrayNode) a.at("/years/1/sources")).add(a.at("/years/1/sources/1").deepCopy()));
+            } else {
+                reject(document, a -> ((ObjectNode) a.at("/years/1/sources/0")).put("taxable", 0));
+                reject(document, a -> ((ObjectNode) a.at("/years/1/sources/0")).put("owner", "JOINT"));
+                reject(document, a -> ((ObjectNode) a.at("/years/3/sources/2")).put("purpose", "CASH_FLOW"));
+            }
+        } else if (profile.startsWith("couple")) {
             boolean young = profile.endsWith("Young");
             reject(document, a -> a.put("schemaVersion", young ? 9 : 8));
             reject(document, a -> a.put("schemaVersion", 22));

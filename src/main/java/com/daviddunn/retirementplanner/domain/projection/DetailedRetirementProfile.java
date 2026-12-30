@@ -1,5 +1,6 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
@@ -20,15 +21,19 @@ public enum DetailedRetirementProfile {
 
     public static Optional<DetailedRetirementProfile> select(RetirementPlan plan) {
         var policy = plan.getIndependentTaxPolicy();
-        if (policy == null || !policy.detailedWithoutNiit()
-                || !FederalRetirementIntegration.supportsTaxSources(plan)) return Optional.empty();
+        if (policy == null || !policy.detailedWithoutNiit()) return Optional.empty();
+        var conversion = plan.getRothConversionRequest();
+        if (conversion != null && conversion.isEnabled()) return Optional.empty();
+        var benefits = plan.getConditionalBenefits();
+        boolean life = !benefits.isEmpty();
+        if (life && (benefits.size() != 1 || !benefits.getFirst().excludesLifePrincipal())) return Optional.empty();
 
         var accounts = plan.getAccountPortfolio().getAccounts();
         var household = plan.getHousehold();
         var assumptions = plan.getPlanningAssumptions();
         var filing = assumptions.getTaxAssumptions().getFilingStatus();
         if (!household.hasSpouse()) {
-            if (filing == FilingStatus.SINGLE && accounts.size() == 1
+            if (!life && filing == FilingStatus.SINGLE && accounts.size() == 1
                     && household.getPrimaryPerson().getIncomeSources().isEmpty()
                     && accounts.getFirst().getType() == AccountType.SEP_IRA
                     && accounts.getFirst().getOwnership() == AccountOwnership.PRIMARY
@@ -40,10 +45,16 @@ public enum DetailedRetirementProfile {
 
         if (filing != FilingStatus.MARRIED_FILING_JOINTLY
                 || FederalRetirementDecision.exposedDeath(plan).isEmpty()) return Optional.empty();
+        boolean pensions = false;
         for (var person : household.peopleByOwner().entrySet()) {
             for (var income : person.getValue().getIncomeSources()) {
-                if (!(income instanceof SocialSecurityIncome ss) || income.getOwnership() != person.getKey()
-                        || ss.getFullRetirementMonthlyBenefit().signum() != 0) return Optional.empty();
+                if (income.getOwnership() != person.getKey()) return Optional.empty();
+                if (income instanceof SocialSecurityIncome ss && ss.getFullRetirementMonthlyBenefit().signum() == 0) continue;
+                if (!(income instanceof Pension pension) || life) return Optional.empty();
+                switch (pension.getSourceOrigin()) {
+                    case UNKNOWN, EMPLOYER_RETIREMENT_PLAN -> pensions = true;
+                    default -> { return Optional.empty(); }
+                }
             }
         }
 
@@ -65,7 +76,10 @@ public enum DetailedRetirementProfile {
                 case CHECKING -> {
                     if (owner != AccountOwnership.JOINT) return Optional.empty();
                 }
-                case BROKERAGE, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> {
+                case BROKERAGE -> {
+                    if (owner != AccountOwnership.JOINT) return Optional.empty();
+                }
+                case SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> {
                     if (!deathYearPolicy || owner != AccountOwnership.JOINT) return Optional.empty();
                 }
                 case ROLLOVER_IRA, SEP_IRA, SIMPLE_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
@@ -80,12 +94,17 @@ public enum DetailedRetirementProfile {
             }
         }
         if (originals.size() != 2) return Optional.empty();
-        if (accounts.size() == originals.size()
+        // Only the direct pair uses ordinary pension, personal death principal or joint Brokerage
+        // before the first distribution year. Expanded portfolios retain their own evidence rules.
+        boolean brokerage = !deathYearPolicy && products.contains(AccountType.BROKERAGE);
+        if ((pensions || life) && (deathYearPolicy || brokerage)) return Optional.empty();
+        if (accounts.size() == originals.size() + (brokerage ? 1 : 0)
                 && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)
                 && household.peopleByOwner().values().stream().allMatch(person ->
                         SpousalIraRmdPolicy.supportedCohort(person.getBirthDate()))) {
             return Optional.of(deathYearPolicy ? DIRECT_IRA_DEATH_YEAR : DIRECT_IRA);
         }
+        if (pensions || life || brokerage) return Optional.empty();
         if (!deathYearPolicy) {
             return products.contains(AccountType.ROTH_IRA) && products.contains(AccountType.CHECKING)
                     && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)

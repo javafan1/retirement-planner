@@ -37,6 +37,42 @@ class DetailedRetirementTest {
         return IndependentTaxProjection.execute(plan, plan.getIndependentTaxPolicy().options()).outcome();
     }
 
+    @Test
+    void directIncomeSafeguards() throws Exception {
+        for (var suffix : List.of("PensionSurv", "CondLife", "Broker")) {
+            var locked = plan("I05null-TX-couplePrimaryDies" + suffix);
+            for (var account : locked.getAccountPortfolio().getAccounts()) {
+                if (account.getOwnership() != AccountOwnership.PRIMARY) account.setCurrentBalance(BigDecimal.ONE);
+            }
+            assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, run(locked));
+            locked.setRothConversionRequest(plan("I05-TX-singleConvert").getRothConversionRequest());
+            assertTrue(DetailedRetirementProfile.select(locked).isEmpty());
+        }
+        for (var suffix : List.of("CondDeath", "CondDate", "PensionBroker", "CondLifeBroker", "RmdPensionSurv")) {
+            assertTrue(DetailedRetirementProfile.select(plan("I05null-TX-couplePrimaryDies" + suffix)).isEmpty());
+        }
+        var young = plan("I05null-TX-couplePrimaryDiesYoungCondLife");
+        var result = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(young));
+        assertTrue(result.completedYears().get(2).getIncomeSources().stream().anyMatch(s -> s.successorOrdinary().isPresent()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv",
+            "coupleSpouseDiesBothPensionSurv", "couplePrimaryDiesCondLife", "couplePrimaryDiesBroker"})
+    void directIncomeSuccession(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var before = CompleteProjectionSnapshot.freeze(plan);
+        var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before,
+                BasicEstimatedGovernmentRules.captureBundled(), null);
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, live, Instant.now());
+        assertEquals(4, saved.version());
+        assertEquals(8, saved.annual().schemaVersion());
+        assertTrue(saved.usesFrozenFederalOwnershipForReporting());
+        assertEquals(4, saved.restoreProjection().getYears().size());
+        assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
             "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost"})

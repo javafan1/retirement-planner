@@ -100,10 +100,11 @@ public final class FederalRetirementIntegration {
     }
 
     private static boolean supportsConditionalSources(RetirementPlan plan) {
-        // Both independent NIIT-off workers bind ordinary owner access on execution and replay.
+        // Independent direct IRA succession binds the same owner access on execution and replay.
         var policy = plan.getIndependentTaxPolicy();
         if (policy != null && !policy.federalOnlyWithoutNiit() && !policy.estimatorWithoutNiit()
-                && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)) return false;
+                && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan)
+                && DetailedRetirementProfile.select(plan).orElse(null) != DetailedRetirementProfile.DIRECT_IRA) return false;
         boolean modeled = plan.getIndependentTaxPolicy() == null ? FinancialCalculationPolicy.modelsNiit(plan)
                 : plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON;
         // The only modeled-NIIT interaction here is qualified principal on the strict IRA path.

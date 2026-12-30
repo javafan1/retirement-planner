@@ -2,6 +2,9 @@ package com.daviddunn.retirementplanner.ui.controller;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.app.projection.FinancialCapabilityResolution;
+import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
+import com.daviddunn.retirementplanner.domain.income.Pension;
+import com.daviddunn.retirementplanner.domain.income.PensionPlanClassification;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.ui.views.CompatibilityLedger;
 import com.daviddunn.retirementplanner.domain.tax.state.StateTaxCalculationStatus;
@@ -25,6 +28,24 @@ class DetailedRetirementHistoryTest {
     @TempDir Path directory;
 
     @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv",
+            "coupleSpouseDiesBothPensionSurv", "couplePrimaryDiesCondLife", "couplePrimaryDiesBroker"})
+    void directIncomeHistory(String profile) throws Exception {
+        var id = "I05-MI-" + profile;
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var result = session.observe(id, fixtures.create(id));
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            var saved = session.controller.getAcceptedProjectionSnapshot();
+            ApprovedAdmissions.verifyAccepted(result, id, ApprovedAdmissions.DETAILED_CC.get(id));
+            var output = Files.createDirectories(Path.of("target", "2acc-observations"));
+            Files.writeString(output.resolve(id + ".json"), JSON.writeValueAsString(result));
+            Files.writeString(output.resolve(id + "-annual.json"), JSON.writeValueAsString(saved.annual()));
+            StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
             "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost"})
     void directIraHistory(String profile) throws Exception {
@@ -40,6 +61,145 @@ class DetailedRetirementHistoryTest {
             Files.writeString(output.resolve(id + ".json"), JSON.writeValueAsString(result));
             Files.writeString(output.resolve(id + "-annual.json"), JSON.writeValueAsString(saved.annual()));
             StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+        }
+    }
+
+    private static void fundingBalances(RetirementPlan plan) {
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        accounts.getFirst().setCurrentBalance(new BigDecimal("68000"));
+        accounts.get(1).setCurrentBalance(new BigDecimal("32800"));
+        var a = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(a.getEconomicAssumptions(), a.getTaxAssumptions(),
+                new WithdrawalAssumptions(WithdrawalStrategyType.TAX_DEFERRED_FIRST), a.getDeathScenarioAssumptions(),
+                a.getProjectionLengthYears(), a.getProjectionStartDate(), a.getStateTaxAssumptions()));
+    }
+
+    @Test
+    void youngOwnerReceivesLifePrincipalBeforeSuccessorAccess() throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            for (var route : List.of("I01", "I03", "I05null")) {
+                var id = route + "-TX-couplePrimaryDiesYoungCondLife";
+                var result = session.observe(id, fixtures.create(id));
+                assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                var saved = session.controller.getAcceptedProjectionSnapshot();
+                assertTrue(saved.appliesOwnerAccessibleSuccessors());
+                var years = saved.annual().years();
+                assertEquals(0, new BigDecimal("10000").compareTo(years.get(1).income()));
+                assertTrue(years.get(1).sources().stream().noneMatch(s -> s.successorOrdinaryTreatment() != null));
+                assertTrue(years.get(2).sources().stream().anyMatch(s -> s.successorOrdinaryTreatment() != null));
+            }
+        }
+    }
+
+    @Test
+    void jointBrokerageFundsSurvivorTaxes() throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            for (var route : List.of("I01", "I03", "I05")) {
+                var id = route + "-MI-couplePrimaryDiesBroker";
+                var scenario = fixtures.create(id);
+                fundingBalances(scenario.plan());
+                var result = session.observe(id, scenario);
+                assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                var saved = session.controller.getAcceptedProjectionSnapshot();
+                var year = saved.annual().years().get(2);
+                var funding = year.sources().stream()
+                        .filter(source -> source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING).toList();
+                var debit = funding.getLast();
+                assertEquals(2, debit.account().account());
+                assertEquals(AccountOwnership.JOINT, saved.annual().accounts().get(2).owner());
+                assertEquals(AccountOwnership.SPOUSE, debit.owner());
+                assertNull(debit.taxable());
+                assertTrue(debit.gross().signum() > 0);
+                assertEquals(0, funding.stream().map(s -> s.gross()).reduce(ZERO, BigDecimal::add).compareTo(year.taxFunding()));
+                var balance = new BigDecimal("100000");
+                for (var row : saved.annual().years()) {
+                    for (var source : row.sources()) {
+                        if (source.account() != null && source.account().account() == 2) {
+                            assertNull(source.taxable());
+                            balance = balance.subtract(source.gross());
+                        }
+                    }
+                    assertEquals(0, balance.compareTo(row.balances().getLast().endingBalance()), id);
+                }
+                if (route.equals("I05")) {
+                    assertEquals(0, new BigDecimal("2207.34285533").compareTo(debit.gross()));
+                    assertEquals(3, funding.size());
+                    assertNotNull(funding.getFirst().successorOrdinaryTreatment());
+                    StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesPensionSurv", "couplePrimaryDiesPensionSurvBen",
+            "coupleSpouseDiesBothPensionSurv", "coupleSpouseDiesBothPensionSurvBen"})
+    void alabamaClassifiedPensions(String profile) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            for (var type : List.of(PensionPlanClassification.DEFINED_BENEFIT_414J,
+                    PensionPlanClassification.DEFINED_CONTRIBUTION)) {
+                for (var route : List.of("I01", "I03", "I05")) {
+                    var id = route + "-AL-" + profile;
+                    var scenario = fixtures.create(id);
+                    scenario.plan().getHousehold().members().forEach(person -> person.getIncomeSources().stream()
+                            .filter(Pension.class::isInstance).map(Pension.class::cast).forEach(p -> p.setPlanClassification(type)));
+                    var result = session.observe(id, scenario);
+                    assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                    var saved = session.controller.getAcceptedProjectionSnapshot();
+                    DirectIraOracles.verifyIncome(profile, saved);
+                    for (var year : saved.annual().years()) {
+                        year.sources().stream().filter(s -> s.pension() != null)
+                                .forEach(s -> assertEquals(type, s.pension().planClassification()));
+                    }
+                    if (route.equals("I05")) {
+                        assertEquals(type == PensionPlanClassification.DEFINED_BENEFIT_414J,
+                                saved.annual().years().getFirst().stateTax().signum() == 0);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void directIncomeSamples() throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
+        var samples = Path.of("docs", "STATE-RESTORE-2A-samples");
+        for (var id : List.of("I05null-MI-couplePrimaryDiesPension", "I05bas-MI-couplePrimaryDiesPensionSurv",
+                "I05-MI-coupleSpouseDiesBothPensionSurv", "I05-MI-couplePrimaryDiesCondLife",
+                "I05bas-MI-couplePrimaryDiesBroker", "I05-MI-couplePrimaryDiesBrokerFunding",
+                "I05null-TX-coupleSpouseDiesCondLifeBen", "I05-AL-couplePrimaryDiesPensionSurvClassBen",
+                "I05bas-AL-couplePrimaryDiesPensionSurv", "I05null-PA-coupleSpouseDiesBrokerBen",
+                "I05-IA-couplePrimaryDiesCondLife", "I05bas-IA-coupleSpouseDiesBothPensionSurvBen")) {
+            var plan = fixtures.create(id).plan();
+            if (id.endsWith("BrokerFunding")) fundingBalances(plan);
+            plan.getHousehold().peopleByOwner().forEach((owner, person) ->
+                    person.setMortalityCategory(owner == AccountOwnership.PRIMARY ? MortalityCategory.MALE : MortalityCategory.FEMALE));
+            var copy = Files.copy(samples.resolve(id + ".json"), directory.resolve(id + ".json"));
+            var loaded = repository.load(copy);
+            assertEquals(CompleteProjectionSnapshot.freeze(plan), CompleteProjectionSnapshot.freeze(loaded));
+            try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+                var result = session.observe(id, new CompatibilityFixtures.Scenario(loaded, false));
+                if (id.contains("-IA-") || id.contains("-PA-") || id.startsWith("I05bas-AL")) {
+                    assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
+                } else {
+                    assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                    var saved = session.controller.getAcceptedProjectionSnapshot();
+                    CompatibilityLedger.verifySuccession(saved);
+                    if (id.contains("ClassBen")) {
+                        var receipt = saved.restoreProjection().getYears().get(1).getIncomeSources().stream()
+                                .flatMap(s -> s.pension().stream()).findFirst().orElseThrow();
+                        assertEquals(PensionPlanClassification.DEFINED_BENEFIT_414J, receipt.planClassification());
+                        assertEquals("EMPLOYER_RETIREMENT_PLAN", receipt.sourceOrigin().name());
+                        StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+                    }
+                }
+                var output = Files.createDirectories(Path.of("target", "2acc-sample-verification"));
+                Files.writeString(output.resolve(id + ".json"), JSON.writeValueAsString(result));
+            }
         }
     }
 
@@ -108,7 +268,24 @@ class DetailedRetirementHistoryTest {
         compareAcrossStates(profile, true);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "couplePrimaryDiesPension", "couplePrimaryDiesPensionBen",
+            "coupleSpouseDiesSpouseOnlyPension", "coupleSpouseDiesSpouseOnlyPensionBen",
+            "couplePrimaryDiesPensionSurv", "couplePrimaryDiesPensionSurvBen",
+            "coupleSpouseDiesSpouseOnlyPensionSurv", "coupleSpouseDiesSpouseOnlyPensionSurvBen",
+            "couplePrimaryDiesBothPensionSurv", "couplePrimaryDiesBothPensionSurvBen",
+            "coupleSpouseDiesBothPensionSurv", "coupleSpouseDiesBothPensionSurvBen",
+            "couplePrimaryDiesCondLife", "couplePrimaryDiesCondLifeBen",
+            "coupleSpouseDiesCondLife", "coupleSpouseDiesCondLifeBen",
+            "couplePrimaryDiesBroker", "couplePrimaryDiesBrokerBen",
+            "coupleSpouseDiesBroker", "coupleSpouseDiesBrokerBen"})
+    void directIncomeMatrix(String profile) throws Exception {
+        compareAcrossStates(profile, true);
+    }
+
     private void compareAcrossStates(String profile, boolean direct) throws Exception {
+        boolean income = direct && !profile.contains("Young") && !profile.contains("Rmd");
         var fixtures = new CompatibilityFixtures(directory);
         try (var on = new TaxCompatibilityTest.Session(directory, true);
              var off = new TaxCompatibilityTest.Session(directory, false)) {
@@ -123,13 +300,18 @@ class DetailedRetirementHistoryTest {
                 var estimated = off.controller.getAcceptedProjectionSnapshot();
                 assertEquals(21, estimated.annual().schemaVersion());
                 assertEquals(control.annual().accounts(), estimated.annual().accounts());
-                if (direct) {
+                if (income) {
+                    DirectIraOracles.verifyIncome(profile, control);
+                    DirectIraOracles.verifyIncome(profile, estimated);
+                } else if (direct) {
                     DirectIraOracles.verify(profile, control);
                     DirectIraOracles.verify(profile, estimated);
                 }
                 boolean refused = direct ? profile.contains("Young") && List.of("IA", "PA").contains(code)
                         : !profile.startsWith("reported")
                         && List.of("PA", "IA", "KY", "GA", "OK", "MS", "AL").contains(code);
+                if (income) refused = code.equals("PA") || code.equals("IA")
+                        || code.equals("AL") && profile.contains("Pension");
                 CompleteProjectionSnapshot reference = null;
                 for (var route : List.of("I05null", "I05bas", "I05")) {
                     for (var session : List.of(off, on)) {
@@ -145,6 +327,26 @@ class DetailedRetirementHistoryTest {
                         var capability = input.resolve();
                         var result = session.observe(id, new CompatibilityFixtures.Scenario(plan, session == on));
                         assertEquals(input.document(), CompleteProjectionSnapshot.freeze(plan), id);
+                        if (income && refused) {
+                            assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
+                            var message = result.get("msg").toString();
+                            if (profile.contains("Life")) {
+                                assertEquals(FinancialCapabilityResolution.Boundary.SOURCE, capability.boundary());
+                                assertEquals(capability.detail(), message);
+                            } else {
+                                assertEquals(FinancialCapabilityResolution.Boundary.EXECUTION_REQUIRED, capability.boundary());
+                                assertEquals("StateTaxUnavailableException", result.get("result"), result::toString);
+                                assertTrue(message.contains(state.displayName() + " in 2026"), message);
+                                var reason = code.equals("AL") ? "DB-versus-DC" : profile.contains("Broker")
+                                        ? "MISSING_DISTRIBUTION_BASIS" : "MISSING_RETIREMENT_QUALIFICATION";
+                                assertTrue(message.contains(reason), message);
+                            }
+                            if (route.equals("I05") && session == off) {
+                                var output = Files.createDirectories(Path.of("target", "2acc-matrix"));
+                                Files.writeString(output.resolve(code + "-" + profile + ".json"), JSON.writeValueAsString(result));
+                            }
+                            continue;
+                        }
                         if (direct && refused) {
                             assertEquals(FinancialCapabilityResolution.Boundary.EXECUTION_REQUIRED, capability.boundary());
                             assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
@@ -170,8 +372,9 @@ class DetailedRetirementHistoryTest {
                         assertEquals(plan.getFinancialCalculationMode(), saved.restoreInputs().getFinancialCalculationMode());
                         if (reference == null) {
                             if (direct) {
-                                DirectIraOracles.verify(profile, saved);
-                                var output = Files.createDirectories(Path.of("target", "2acb-matrix"));
+                                if (income) DirectIraOracles.verifyIncome(profile, saved);
+                                else DirectIraOracles.verify(profile, saved);
+                                var output = Files.createDirectories(Path.of("target", income ? "2acc-matrix" : "2acb-matrix"));
                                 Files.writeString(output.resolve(code + "-" + profile + ".json"),
                                         JSON.writeValueAsString(saved.annual()));
                             } else {

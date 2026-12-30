@@ -1109,6 +1109,16 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "couplePrimaryDiesPension,'1,271.84'", "couplePrimaryDiesPensionSurv,'1,271.84'",
+            "coupleSpouseDiesBothPensionSurv,'2,044.25'", "couplePrimaryDiesCondLife,'1,271.84'",
+            "couplePrimaryDiesBroker,'1,258.61'"})
+    void directIncomeReportsFollowBothSavedSwaps(String profile, String tax,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1163,7 +1173,7 @@ class ProjectionPdfExportTest {
                         var normalized = pdf.replaceAll("\\s+", " ");
                         assertEquals(id.endsWith("Young"), normalized.contains("Ordinary successor withdrawals use Owner-Accessible V1"));
                         assertTrue(normalized.contains("ordinary access to eligible successor accounts from January 1, "
-                                + (id.endsWith("Young") ? 2028 : id.endsWith("Post") ? 2037 : 2036)), pdf);
+                                + (expected.restoreInputs().getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear() + 1)), pdf);
                         com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.verifySuccession(current);
                     }
                     if (expected.annual().rothSuccession() != null) {
@@ -1171,7 +1181,12 @@ class ProjectionPdfExportTest {
                         assertTrue(pdf.contains("2041-01-01"), pdf);
                     }
                 }
-                if (id.endsWith("Pension")) {
+                if (id.endsWith("Broker")) assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
+                if (id.endsWith("CondLife")) assertTrue(pdf.contains("10,000"), pdf);
+                if (id.endsWith("PensionSurv")) {
+                    assertTrue(pdf.contains(id.contains("Both") ? "54,000" : "18,000"), pdf);
+                }
+                if (id.endsWith("positivePension")) {
                     assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
                     assertTrue(pdf.contains("Ending Actual Roth Conversions: $294,240"), pdf);
                     assertTrue(pdf.contains("Total Income $50,400.00"), pdf);

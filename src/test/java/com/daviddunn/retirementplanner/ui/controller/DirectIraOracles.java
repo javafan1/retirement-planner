@@ -124,6 +124,104 @@ final class DirectIraOracles {
         }
     }
 
+    static void verifyIncome(String profile, CompleteProjectionSnapshot saved) {
+        boolean primaryDies = profile.contains("PrimaryDies");
+        var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var survivor = primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        boolean both = profile.contains("Both");
+        boolean pension = profile.contains("Pension");
+        boolean brokerage = profile.contains("Broker");
+        boolean detailed = !saved.federalOnly() && !saved.independentEstimator();
+        var state = saved.restoreInputs().getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        var history = saved.annual();
+        assertEquals(4, saved.version());
+        assertEquals(detailed ? 8 : saved.independentEstimator() ? 21 : 16, history.schemaVersion());
+        assertEquals(brokerage ? 3 : 2, history.accounts().size());
+        assertEquals(4, history.years().size());
+        assertTrue(saved.inheritancePlanningDisclosure().contains(profile.endsWith("Ben")
+                ? "SPOUSE AS BENEFICIARY" : "SPOUSE AS OWNER"));
+        CompatibilityLedger.verifySuccession(saved);
+        var opening = n(brokerage ? "1100000" : "1000000");
+        for (var row : history.years()) {
+            boolean before = row.year() == 2026;
+            boolean joint = row.year() <= 2027;
+            boolean principal = profile.contains("CondLife") && row.year() == 2027;
+            var expectedPensions = new EnumMap<AccountOwnership, BigDecimal>(AccountOwnership.class);
+            if (both) expectedPensions.put(survivor, n("36000"));
+            if (pension && (before || profile.contains("Surv"))) {
+                expectedPensions.put(deceased, n(before ? "36000" : "18000"));
+            }
+            var income = expectedPensions.values().stream().reduce(principal ? n("10000") : ZERO, BigDecimal::add);
+            equal(income, row.income());
+            equal(ZERO, row.roth());
+            equal(ZERO, row.rmd());
+            assertEquals(before ? 2 : 1, row.medicare().participants());
+            assertEquals(joint ? "MARRIED_FILING_JOINTLY" : "SINGLE", row.medicare().bracket().filingStatus().name());
+            equal(n(before ? "4869.60" : "2434.80"), row.medicare().total());
+            equal(row.agi(), row.medicare().magi());
+            var taxable = ZERO;
+            var original = ZERO;
+            var funding = ZERO;
+            int benefits = 0;
+            for (var source : row.sources()) {
+                assertNull(source.niit());
+                assertNull(source.calculationMode());
+                if (source.pension() != null) {
+                    var owner = source.pension().owner();
+                    equal(expectedPensions.remove(owner), source.gross());
+                    assertEquals(before ? owner : survivor, source.owner());
+                    equal(source.gross(), source.taxable());
+                } else if (source.conditionalBenefit() != null) {
+                    benefits++;
+                    assertEquals(survivor, source.owner());
+                    equal(n("10000"), source.conditionalBenefit().excluded());
+                    equal(ZERO, source.taxable());
+                } else if (source.account() != null) {
+                    if (source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING) funding = funding.add(source.gross());
+                    var owner = history.accounts().get(source.account().account()).owner();
+                    assertEquals(before ? owner : survivor, source.owner());
+                    if (owner == AccountOwnership.JOINT) {
+                        assertTrue(brokerage);
+                        assertNull(source.taxable());
+                        continue;
+                    }
+                    if (row.year() == 2027) assertEquals(survivor, owner);
+                    assertEquals(owner != source.owner(), source.successorOrdinaryTreatment() != null);
+                    if (owner == source.owner()) original = original.add(source.gross());
+                    equal(source.gross(), source.taxable());
+                }
+                taxable = taxable.add(source.taxable());
+            }
+            assertTrue(expectedPensions.isEmpty());
+            assertEquals(principal ? 1 : 0, benefits);
+            equal(taxable, row.agi());
+            equal(funding, row.taxFunding());
+            equal(row.federalTax().add(row.stateTax()), row.settlement().incomeTaxes());
+            var total = row.balances().stream().map(RetainedProjectionSnapshot.Balance::endingBalance)
+                    .reduce(row.retainedEnding(), BigDecimal::add);
+            var expected = opening.add(income).subtract(n("30000")).subtract(row.medicare().total())
+                    .subtract(row.federalTax()).subtract(row.stateTax());
+            assertTrue(expected.subtract(total).abs().compareTo(n(".01")) <= 0, () -> expected + " vs " + total);
+            opening = total;
+            if (brokerage) equal(n(switch (row.year()) {
+                case 2026 -> "65130.40";
+                case 2027 -> "32695.60";
+                case 2028 -> "260.80";
+                default -> "0";
+            }), row.balances().getLast().endingBalance());
+            if (detailed) {
+                equal(federal(row.agi(), joint, ZERO), row.federalTax());
+                assertEquals(state, row.state().jurisdiction());
+                assertEquals(StateTaxCalculationStatus.CALCULATED, row.state().status());
+                equal(row.stateTax(), row.state().incomeTax());
+                if (state == StateTaxJurisdiction.MI) verifyState(state, row, false, joint, original, new EnumMap<>(AccountOwnership.class));
+                if (state == StateTaxJurisdiction.IL && pension && income.signum() > 0) {
+                    assertTrue(row.state().limitations().toString().contains("conservatively taxed"));
+                }
+            }
+        }
+    }
+
     private static void verifyState(StateTaxJurisdiction state, Annual row, boolean young, boolean joint,
             BigDecimal original, EnumMap<AccountOwnership, BigDecimal> recipients) {
         var agi = row.agi();
@@ -132,7 +230,11 @@ final class DirectIraOracles {
             equal(young ? ZERO : original, row.michiganDeduction());
             for (var decision : row.state().michigan().decisions()) {
                 var source = decision.source();
-                if (source.successorRmdTreatment() != null || source.successorOrdinaryTreatment() != null) {
+                if (source.pension() != null) {
+                    assertEquals("UNKNOWN", decision.qualification().name());
+                    assertEquals("PENSION_SOURCE_QUALIFICATION_UNAVAILABLE", decision.reason());
+                    equal(ZERO, decision.eligibleAmount());
+                } else if (source.successorRmdTreatment() != null || source.successorOrdinaryTreatment() != null) {
                     assertEquals("UNKNOWN", decision.qualification().name());
                     assertEquals("SUCCESSOR_RETIREMENT_QUALIFICATION_UNAVAILABLE", decision.reason());
                     equal(ZERO, decision.eligibleAmount());
