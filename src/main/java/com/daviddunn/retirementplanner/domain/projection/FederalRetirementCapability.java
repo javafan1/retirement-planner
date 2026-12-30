@@ -126,6 +126,9 @@ public record FederalRetirementCapability(
             if (policy.estimatorRequested()) {
                 return setup(plan, ProjectionEngine.requireIndependentEstimatedHousehold(plan));
             }
+            if (DetailedRetirementProfile.select(plan).orElse(null) == DetailedRetirementProfile.EXPANDED_SUCCESSION) {
+                return setup(plan, new ProjectionEngine().requireDetailedRetirement(plan));
+            }
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
                 throw new IllegalArgumentException("Federal rollover and scheduling require state tax OFF.");
             }

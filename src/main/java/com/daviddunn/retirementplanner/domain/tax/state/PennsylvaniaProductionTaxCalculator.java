@@ -16,6 +16,11 @@ import java.util.Optional;
 
 /** Bounded full-year resident estimate. Missing state basis or legal plan facts never mean zero tax. */
 public final class PennsylvaniaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.DIRECT_SPOUSAL_IRA;
+    }
+
     private static final StateTaxRules RULES = loadRules();
     private static final int IRA_ELIGIBILITY_MONTHS = RULES.adjustments().stream()
             .filter(rule -> rule.appliesTo().equals(List.of(StateTaxRules.IncomeType.TRADITIONAL_IRA)))

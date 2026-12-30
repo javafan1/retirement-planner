@@ -81,9 +81,9 @@ public class ProjectionEngine {
                     && !(frozenEmployer == FrozenEmployerProfile.PRETAX
                             && account.getType() == AccountType.TRADITIONAL_GOVERNMENTAL_457B)
                     && !(frozenEmployer == FrozenEmployerProfile.DESIGNATED_ROTH && account.getType().isRothEmployerPlan()))
+                && !independentFederalProducts
                 && (policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED
-                    || !independentFederalProducts
-                        && FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)) {
+                    || FinancialCalculationPolicy.resolved(plan) != FinancialCalculationMode.BASIC)) {
             throw new IllegalArgumentException("SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.");
         }
         if (plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
@@ -431,6 +431,16 @@ public class ProjectionEngine {
             throw new IllegalArgumentException("Married estimator plans require Married Filing Jointly through the death year.");
         }
         plan.validateHouseholdReferences();
+        var decision = requireRetirementSources(plan, rules);
+        if (plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON) {
+            var scope = IndependentTaxProjection.niitScope(plan).orElse(null);
+            FederalRetirementCapability.requireEstimatorSources(plan, rules, decision, scope);
+            return new EstimatedRetirement(decision, scope == IndependentTaxProjection.FederalScope.BOUNDED);
+        }
+        return new EstimatedRetirement(decision, false);
+    }
+
+    private static FederalRetirementDecision requireRetirementSources(RetirementPlan plan, GovernmentRules rules) {
         var decision = federalOnlyRetirementDecision(plan, rules);
         var request = plan.getRothConversionRequest();
         if (decision.status() == FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
@@ -448,12 +458,30 @@ public class ProjectionEngine {
                         "Survivor IRA sourcing requires an eligible original IRA.");
             }
         }
-        if (plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON) {
-            var scope = IndependentTaxProjection.niitScope(plan).orElse(null);
-            FederalRetirementCapability.requireEstimatorSources(plan, rules, decision, scope);
-            return new EstimatedRetirement(decision, scope == IndependentTaxProjection.FederalScope.BOUNDED);
+        return decision;
+    }
+
+    FederalRetirementDecision requireDetailedRetirement(RetirementPlan plan) {
+        IndependentTaxProjection.requireConfiguration(plan);
+        var profile = DetailedRetirementProfile.select(plan).orElseThrow();
+        if (plan.getPlanningAssumptions().getProjectionStartDate().getYear() < governmentRules.getTaxYear()) {
+            throw new UnsupportedOperationException("Detailed retirement requires a supported government rule year.");
         }
-        return new EstimatedRetirement(decision, false);
+        plan.validateHouseholdReferences();
+        var decision = requireRetirementSources(plan, governmentRules);
+        if (profile != DetailedRetirementProfile.ORDINARY_SEP) decision.requireSupported();
+        return decision;
+    }
+
+    ProjectionExecutionResult projectDetailedRetirement(RetirementPlan plan) {
+        var decision = requireDetailedRetirement(plan);
+        boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
+        var engine = new ProjectionEngine(taxFundingCalculator, null, false, true,
+                false, succession && needsOwnerAccessibleSuccessorPolicy(plan), governmentRules);
+        var workers = succession ? engine.bindSuccession(plan, decision, null, true) : new Succession(null, null);
+        return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
+                plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, workers.retirement(),
+                false, workers.roth(), false, FrozenEmployerProfile.NONE, engine.pricingFor(plan), true);
     }
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
@@ -730,10 +758,17 @@ public class ProjectionEngine {
     }
 
     public static boolean supportsFederalOnlyRothEmployerSetup(RetirementPlan plan) {
+        return supportsRothEmployerSetup(plan);
+    }
+
+    public static boolean supportsRothEmployerSetup(RetirementPlan plan) {
         if (!hasOriginalRothEmployer(plan)) return false;
         if (plan.getIndependentTaxPolicy() != null) {
             if (!plan.getIndependentTaxPolicy().estimatorRequested()
-                    && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF) return false;
+                    && plan.getIndependentTaxPolicy().options().stateMode() != StateIncomeTaxMode.OFF
+                    && DetailedRetirementProfile.select(plan).orElse(null) != DetailedRetirementProfile.EXPANDED_SUCCESSION) {
+                return false;
+            }
             return FederalRetirementCapability.requireSetup(plan, plan.getRothConversionRequest())
                     .retirement().status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
         }
@@ -1008,10 +1043,10 @@ public class ProjectionEngine {
 
     private record Succession(SpousalIraRmdPolicy retirement, RothEmployerSuccession roth) { }
 
-    /** Same federal succession workers for state OFF and independent estimated settlement. */
+    /** Bind federal ownership, mandatory distributions and transfers independently of state pricing. */
     private Succession bindSuccession(RetirementPlan plan, FederalRetirementDecision decision,
             com.daviddunn.retirementplanner.domain.rmd.FrozenSingleLifeRmdTable beneficiaryRules,
-            boolean independentOff) {
+            boolean requireRolloverMinimum) {
         RothEmployerSuccession roth = null;
         boolean mixedIras = hasOriginalRothIra(plan);
         if (mixedIras || hasOriginalRothEmployer(plan)) {
@@ -1024,7 +1059,7 @@ public class ProjectionEngine {
             }
         }
         // A post-RBD employer Owner rollover also pays a beneficiary minimum before transfer.
-        boolean rolloverMinimum = independentOff && decision.deathYearMinimumPolicy()
+        boolean rolloverMinimum = requireRolloverMinimum && decision.deathYearMinimumPolicy()
                 && hasPretaxEmployerPlan(plan);
         if (plan.getIndependentTaxPolicy() != null && beneficiaryRules == null
                 && (rolloverMinimum || decision.election() == SpousalInheritanceAssumption.Treatment.SPOUSE_AS_BENEFICIARY)) {
@@ -1799,7 +1834,8 @@ public class ProjectionEngine {
                 }
                 var annualReturn = economicPath.investmentReturnForYear(calendarYear);
                 if (rothSuccession != null) {
-                    projectedPortfolio = rothSuccession.applyOpeningTransfers(projectedPortfolio, calendarYear, rothOwners, rothTransfers, stateLocalTaxesDisabled());
+                    projectedPortfolio = rothSuccession.applyOpeningTransfers(projectedPortfolio, calendarYear,
+                            rothOwners, rothTransfers);
                 }
                 var mandatory = spousalIra == null ? null
                         : spousalIra.mandatoryBeforeRollover(calendarYear, projectedPortfolio, priorYearEndSnapshot);
@@ -1902,9 +1938,11 @@ public class ProjectionEngine {
         }
 
         return new ProjectionExecutionResult.Completed(projection.getYears(), rothSuccession == null ? null
-                : new RothSuccessionExecutionEvidence(stateLocalTaxesDisabled()
-                        ? rothTransfers.isEmpty() ? FederalRetirementIntegration.POLICY : FEDERAL_ONLY_ROTH_EMPLOYER_POLICY
-                        : spousalIra == null ? "NONE" : spousalIra.rothCompositionPolicy(),
+                : new RothSuccessionExecutionEvidence(!rothSuccession.federalAuthority()
+                        ? spousalIra == null ? "NONE" : spousalIra.rothCompositionPolicy()
+                        : pricing.settlement() instanceof AnnualStateTaxPolicy.Detailed
+                            ? FederalRetirementIntegration.POLICY
+                            : rothTransfers.isEmpty() ? FederalRetirementIntegration.POLICY : FEDERAL_ONLY_ROTH_EMPLOYER_POLICY,
                         rothOwners, rothTransfers));
     }
 

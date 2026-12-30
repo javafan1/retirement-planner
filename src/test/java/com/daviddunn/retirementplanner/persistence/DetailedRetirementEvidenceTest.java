@@ -1,0 +1,71 @@
+package com.daviddunn.retirementplanner.persistence;
+
+import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
+import com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult;
+import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
+import com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class DetailedRetirementEvidenceTest {
+    private final AnalysisSnapshotCodec codec = new AnalysisSnapshotCodec();
+
+    @ParameterizedTest
+    @ValueSource(strings = {"reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY"})
+    void v4RejectsChangedOrIncompleteEvidence(String profile, @TempDir Path directory) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(directory, "I05-MI-" + profile);
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(), null);
+        var done = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), frozen, done, Instant.now());
+        var encoded = codec.encodeProjectionDocument(saved);
+        var document = (ObjectNode) codec.rejectedProjectionDocument(encoded.bytes());
+        assertEquals(saved.annual(), codec.decodeDocument(codec.encodeProjectionDocument(document).bytes(),
+                CompleteProjectionSnapshot.class).annual());
+
+        reject(document, a -> ((ObjectNode) a.at("/years/0/state")).put("incomeTax", 99));
+        reject(document, a -> ((ObjectNode) a.at("/years/0")).remove("state"));
+        reject(document, a -> ((ObjectNode) a.at("/years/0")).remove("medicare"));
+        reject(document, a -> ((ObjectNode) a.at("/years/0/balances/0")).put("endingBalance", 0));
+        reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).put("niit", 0));
+        reject(document, a -> a.put("schemaVersion", 20));
+        if (profile.startsWith("reported")) {
+            reject(document, a -> ((ObjectNode) a.at("/years/4/sources/0")).put("owner", "SPOUSE"));
+            reject(document, a -> a.put("schemaVersion", 1));
+            if (profile.endsWith("Ben")) reject(document, a -> a.remove("beneficiaryIraObligations"));
+        } else if (profile.startsWith("all18")) {
+            reject(document, a -> a.remove("rothSuccession"));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0")).put("amount", 1));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0/authorization"))
+                    .put("destinationId", UUID.randomUUID().toString()));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0/destination")).put("account", 0));
+            reject(document, a -> ((ArrayNode) a.get("beneficiary401kObligations")).remove(1));
+            reject(document, a -> ((ObjectNode) a.at("/beneficiary401kObligations/0")).put("divisor", 1));
+            if (profile.endsWith("Owner")) reject(document, a -> a.remove("spousal401kRollovers"));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/state/michigan/decisions/0"))
+                    .put("qualification", "QUALIFYING"));
+        } else {
+            reject(document, a -> ((ObjectNode) a.at("/accounts/0")).put("type", "SIMPLE_IRA"));
+            reject(document, a -> ((ObjectNode) a.at("/years/0")).put("taxFunding", 0));
+        }
+    }
+
+    private void reject(ObjectNode document, Consumer<ObjectNode> mutation) throws IOException {
+        var altered = document.deepCopy();
+        mutation.accept((ObjectNode) altered.required("annual"));
+        assertNotEquals(document, altered);
+        var bytes = codec.encodeProjectionDocument(altered).bytes();
+        assertThrows(IOException.class, () -> codec.decodeDocument(bytes, CompleteProjectionSnapshot.class));
+    }
+}

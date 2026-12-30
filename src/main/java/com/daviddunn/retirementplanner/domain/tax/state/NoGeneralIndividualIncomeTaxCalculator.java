@@ -8,6 +8,11 @@ import java.util.Optional;
 
 /** Stateless, shared strategy for admitted full-year-resident 2026 individual income rules. */
 final class NoGeneralIndividualIncomeTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     static final int VALIDATED_RULE_YEAR = 2026;
     static final String RULE_VERSION = "no-general-individual-income-tax-2026-v1";
 

@@ -33,6 +33,11 @@ import java.util.Objects;
 public final class IndependentTaxProjection {
     private IndependentTaxProjection() { }
 
+    private static final class DetailedAdapters {
+        private static final com.daviddunn.retirementplanner.domain.tax.state.ProductionStateTaxService SERVICE =
+                new com.daviddunn.retirementplanner.domain.tax.state.ProductionStateTaxService();
+    }
+
     /** Only these fresh federal requests need evidence beyond the strict V4 contract. */
     public enum FederalScope { STRICT_SUCCESSOR, BOUNDED }
 
@@ -178,6 +183,11 @@ public final class IndependentTaxProjection {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
         var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
         policy.requireSupported(residence);
+        var retirement = DetailedRetirementProfile.select(plan);
+        if (retirement.isPresent()) {
+            DetailedAdapters.SERVICE.requireRetirement(residence, retirement.get());
+            return;
+        }
         if (policy.detailedWithoutNiit() && !sharedDetailedProfile(plan) && residence != StateTaxJurisdiction.MI) {
             throw new UnsupportedOperationException(IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY);
         }
@@ -207,6 +217,9 @@ public final class IndependentTaxProjection {
     private static ProjectionExecutionResult projectDetailed(RetirementPlan plan, ProjectionEngine engine,
             TaxCalculationOptions options) {
         var policy = plan.getIndependentTaxPolicy();
+        if (policy != null && options.equals(policy.options()) && DetailedRetirementProfile.select(plan).isPresent()) {
+            return engine.projectDetailedRetirement(plan);
+        }
         if (policy != null && options.equals(policy.options()) && policy.detailedWithoutNiit() && sharedDetailedProfile(plan)) {
             if (FederalRetirementCapability.select(plan, engine) != FederalRetirementCapability.Profile.ORDINARY
                     || engine.federalRetirementDecision(plan).status()
@@ -268,7 +281,8 @@ public final class IndependentTaxProjection {
         }
 
         if (ordinarySingleIra(plan) || policy != null && options.equals(policy.options())
-                && policy.detailedWithoutNiit() && sharedZeroAnnuity(plan)) return;
+                && policy.detailedWithoutNiit()
+                && (sharedZeroAnnuity(plan) || DetailedRetirementProfile.select(plan).isPresent())) return;
 
         var accounts = plan.getAccountPortfolio().getAccounts();
         var income = plan.getHousehold().getPrimaryPerson().getIncomeSources();

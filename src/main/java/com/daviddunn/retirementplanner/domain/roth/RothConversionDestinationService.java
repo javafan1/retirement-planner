@@ -161,7 +161,7 @@ public final class RothConversionDestinationService {
 
     private static RolloverSetup rolloverSetup(RetirementPlan plan) {
         if (plan == null || !plan.getHousehold().hasSpouse()
-                || !ProjectionEngine.supportsFederalOnlyRothEmployerSetup(plan)) return null;
+                || !ProjectionEngine.supportsRothEmployerSetup(plan)) return null;
         var assumptions = plan.getPlanningAssumptions();
         var scenario = assumptions.getDeathScenarioAssumptions();
         if (scenario.getDeathYear() == null) return null;

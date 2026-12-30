@@ -1090,6 +1090,15 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-TX-positivePension", "Total Taxes $58,108.00", "Total Taxes $58,108.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "reportedOwner,386.75", "reportedBen,142.30", "all18Owner,'2,558.50'",
+            "all18Ben,'2,558.50'", "product-SEP_IRA-PRIMARY,'1,271.84'"})
+    void detailedRetirementReportsFollowBothSavedSwaps(String profile, String tax,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1135,6 +1144,16 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(expected.independentTaxDisclosure()), pdf);
                 assertFalse(pdf.contains("State income tax: OFF"), pdf);
                 assertTrue(pdf.contains(expected == original ? initialAmount : floridaAmount), pdf);
+                if (expected.federalSuccessionApplied()) {
+                    var treatment = expected.restoreInputs().getPlanningAssumptions()
+                            .getEconomicAssumptions().getSpousalInheritance().treatment();
+                    assertTrue(pdf.contains(treatment.label()), pdf);
+                    assertFalse(pdf.contains("Florida Basic"), pdf);
+                    if (expected.annual().rothSuccession() != null) {
+                        assertTrue(pdf.contains("Tax-free Roth rollover"), pdf);
+                        assertTrue(pdf.contains("2041-01-01"), pdf);
+                    }
+                }
                 if (id.endsWith("Pension")) {
                     assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
                     assertTrue(pdf.contains("Ending Actual Roth Conversions: $294,240"), pdf);

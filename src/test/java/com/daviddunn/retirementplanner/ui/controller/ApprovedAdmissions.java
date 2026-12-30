@@ -22,6 +22,47 @@ final class ApprovedAdmissions {
     static final Map<String, Transition> BOUNDED = boundedAdmissions();
     static final Map<String, Transition> DETAILED_A = detailedAdmissions();
     static final Map<String, Transition> DETAILED_B = sharedZeroAdmissions();
+    static final Map<String, Transition> DETAILED_CA = Map.of(
+            "I05-MI-reportedOwner", new Transition("STATE_2A_CA",
+                    "922590b1506134aeaae30db9cc50137c20005d4af5bcd3aeb387efc7bd533cce",
+                    "Spousal IRA RMD treatment unavailable (2033). A deceased-owned Traditional IRA requires certified retirement treatment. The selected inheritance route does not support this account family.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "fc3a75a29ff0ff6b579b0535c1af719bfc666d944909e2ced332fa7f8e23b419",
+                    "ledgerDigest", "62163d796d823fd5140bef9765ad81144d9d5bc048bf4c1e2e374756a93872a9",
+                    "replay", "1cdf64aebb3d752035547a3cc0c7164d6a29ce83e7174aa2c043068b34d4624f")),
+            "I05-MI-reportedBen", new Transition("STATE_2A_CA",
+                    "80e1f529b78b466784220897554a26df53878b4d4831afae352bfa5ddb4c82ce",
+                    "Spousal IRA RMD treatment unavailable (2033). A deceased-owned Traditional IRA requires certified retirement treatment. The selected inheritance route does not support this account family.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "8", Map.of(
+                    "evidence", "dab307d0af8e79805749be27a7b6e1014d69be7f9ff975072882437cb7eb9e48",
+                    "ledgerDigest", "448038723a6ccbd5b7977331d086854b5b6dea40cc1e6f08a0e0f0c4f6ee3eab",
+                    "replay", "4f449ae1d54a70cd44931369c7a4e9a4e16be143eaa8871325538dda2c715de7")),
+            "I05-MI-all18Owner", new Transition("STATE_2A_CA",
+                    "5bc3a7f0a5051c129243a772f38e260ddae4a007d4799f0ac4147dc00cc06640",
+                    "Independent Michigan execution does not admit unclassified brokerage balances.",
+                    "UnsupportedOperationException", "controlled execution/publication", "NIIT_SOURCE_LIMITATION",
+                    "independent", "V4", "22", Map.of(
+                    "evidence", "fe44e85bc93784d823a3797266eb65d4f298b30e46190f7fc5dbbff0249b6dd7",
+                    "ledgerDigest", "438a13e6a8cbd0e2df46afe5709f7d3580f6b7b4af4aab32d006d0045cc89005",
+                    "replay", "a6c1d85b9d1ecd7953a5be4b4e857625186808bd5dbab7d2da29116ef920af63")),
+            "I05-MI-all18Ben", new Transition("STATE_2A_CA",
+                    "be5d917d599b45974909eb9e1009c94eb6ba97ab45a757062bd064fcd0e2c8d4",
+                    "Independent Michigan execution does not admit unclassified brokerage balances.",
+                    "UnsupportedOperationException", "controlled execution/publication", "NIIT_SOURCE_LIMITATION",
+                    "independent", "V4", "22", Map.of(
+                    "evidence", "7c3937ec9ce1dea2db2ef015162f20de7858bd86d79f77cdfa0a03aacd141733",
+                    "ledgerDigest", "b5a04e49f3c0cd2a4acd0837bc10e66aa8124cb8396748d2dc95173083bd10b3",
+                    "replay", "1711c0945da059e364046ac86c71856b0abc564a54a73b5fc38c16465f6f7eae")),
+            "I05-MI-product-SEP_IRA-PRIMARY", new Transition("STATE_2A_CA",
+                    "ae59da55b09a19a32fc18d362e05a198d522aed5f7e0f6fd5d6c6d67af358852",
+                    "SEP, SIMPLE and the expanded employer accounts require Basic mode with state and local income taxes OFF.",
+                    "IllegalArgumentException", "controlled execution/publication", "TEMPORARY_RESTORATION_BLOCKER",
+                    "independent", "V4", "1", Map.of(
+                    "evidence", "ef194a31507da6d6b780cd601e67aa516e2955acc211043d5e30a3407ccce938",
+                    "ledgerDigest", "3c05638c93d10e723bbe40f57205b271e042b4b770af5b2910b0f9ecba0b9109",
+                    "replay", "a5c66ffc4ec7113480976cd42bb586f04fe46f3346ab7581e36c946ab66b9b8f")));
 
     // Group A refusal fingerprints and B2-G Florida L01 ledger controls. Only these three are permanent.
     private static Map<String, Transition> sharedZeroAdmissions() {
@@ -461,7 +502,7 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_B.getOrDefault(id, DETAILED_A.get(id));
+        var change = DETAILED_CA.getOrDefault(id, DETAILED_B.getOrDefault(id, DETAILED_A.get(id)));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
                 FORWARD.getOrDefault(id, REGISTER.getOrDefault(id, FEDERAL.get(id))));
         if (change == null) return false;
@@ -555,8 +596,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-a-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupB(String stream) {
+        return Path.of("target", "reconstructed-group-b-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupB(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_CA, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupB(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructGroupA(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_B, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_B, groupB(stream));
         Files.writeString(groupA(stream), previous);
         return digest(previous);
     }
@@ -718,7 +769,8 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!REGISTER.containsKey(id) && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
+                    } else if (!DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
+                            && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
                         var federal = (ObjectNode) row.required("federal");
                         String reason = switch (old.group()) {
@@ -744,7 +796,9 @@ final class ApprovedAdmissions {
                         row.putNull("funding").put("boundary", old.group().equals("C01") ? "SOURCE" : "RETIREMENT")
                                 .put("detail", old.diagnostic());
                     }
-                    row.put("comparison", SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
+                    row.put("comparison", DETAILED_CA.containsKey(id)
+                            ? (old.exception().equals("UnsupportedOperationException") ? "WORKER_RESTRICTION" : "POST_SELECTION_REFUSAL")
+                            : SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"
                             : REGISTER.containsKey(id) || (id.startsWith("I04") && old == PENSIONS.get(id))
                             || Set.of("C23", "C24", "C25", "C28", "EST9").contains(old.group())

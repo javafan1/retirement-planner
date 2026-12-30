@@ -69,6 +69,10 @@ class CompleteWizardEndToEndTest {
             assertEquals(MortalityCategory.FEMALE, ((ComboBox<?>) field(card, "mortalityCategory")).getValue());
             assertEquals(couple, ((CheckBox) field(household, "includeSpouse")).isSelected());
             ResultsView results = field(window, "resultsView");
+            assertTrue(results.getTable().getItems().isEmpty());
+            reviewNewPlanConfiguration(window);
+            assertTrue(results.getTable().getItems().isEmpty());
+            recalculateFromResults(window);
             assertEquals(30, results.getTable().getItems().size());
             assertEquals(30, controller.getCurrentProjection().getYears().size());
             assertEquals(Boolean.TRUE, invoke(window, "saveCurrentPlan"));

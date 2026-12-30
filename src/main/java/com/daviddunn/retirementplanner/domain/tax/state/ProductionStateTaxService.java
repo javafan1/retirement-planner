@@ -47,6 +47,20 @@ public final class ProductionStateTaxService {
         this.calculators = Map.copyOf(calculators);
     }
 
+    public void requireRetirement(StateTaxJurisdiction residence,
+            com.daviddunn.retirementplanner.domain.projection.DetailedRetirementProfile profile) {
+        var adapter = calculators.get(residence);
+        if (adapter == null || !adapter.retirementCoverage().supports(profile)) {
+            var reason = switch (profile) {
+                case ORDINARY_SEP -> "SEP IRA receipt classification";
+                case IRA_SUCCESSION -> "successor IRA qualification";
+                case EXPANDED_SUCCESSION -> "mixed retirement and employer plan qualification";
+            };
+            throw new UnsupportedOperationException(residence.displayName() + " detailed calculation requires verified "
+                    + reason + " that is unavailable for this portfolio.");
+        }
+    }
+
     public ProductionStateTaxResult calculate(StateTaxCalculationRequest request) {
         Objects.requireNonNull(request);
         if (request.assumptions().calculationMethod() != CalculationMethod.SIMPLIFIED_STATE_ESTIMATE) {

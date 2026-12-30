@@ -204,9 +204,10 @@ public class ProjectionPdfExporter {
                             + " (original owner: " + account.getOwnership() + ")", GRAY);
                 }
             }
-            writeRetirementSuccessionReceipts(projection, firstYear.basicEstimatedStateTax().isPresent() || firstYear.stateLocalTaxesDisabled()
-                    && (!report.independentTaxDisclosure().isEmpty() || plan.getFinancialCalculationMode()
-                            == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED));
+            writeRetirementSuccessionReceipts(projection, firstYear.basicEstimatedStateTax().isPresent()
+                    || !report.independentTaxDisclosure().isEmpty()
+                    || firstYear.stateLocalTaxesDisabled() && plan.getFinancialCalculationMode()
+                            == com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode.ADVANCED);
             if (!report.independentTaxDisclosure().isEmpty()) {
                 writeSectionHeading("INDEPENDENT TAX POLICY", BLUE);
                 writeKeyValue("Accepted source", report.independentTaxDisclosure(), GRAY);

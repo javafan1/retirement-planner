@@ -13,6 +13,11 @@ import java.util.*;
 
 /** Bounded actual-joint/Single estimate. Source evidence never creates another income channel. */
 public final class AlabamaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.DIRECT_SPOUSAL_IRA;
+    }
+
     static final int FIRST_SUPPORTED_YEAR = 2026;
     static final String UNKNOWN_PENSION_CLASSIFICATION =
             "Alabama pension DB-versus-DC classification is UNKNOWN and materially changes tax. Verify the original legal plan classification.";

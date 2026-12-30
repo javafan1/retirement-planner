@@ -1,0 +1,91 @@
+package com.daviddunn.retirementplanner.domain.projection;
+
+import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
+import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
+import com.daviddunn.retirementplanner.domain.model.DeathScenario;
+import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
+
+import java.util.EnumSet;
+import java.util.Optional;
+
+/** Financial inventory only. Federal evidence and state qualification are independent checks. */
+public enum DetailedRetirementProfile {
+    ORDINARY_SEP,
+    IRA_SUCCESSION,
+    EXPANDED_SUCCESSION;
+
+    public static Optional<DetailedRetirementProfile> select(RetirementPlan plan) {
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy == null || !policy.detailedWithoutNiit()
+                || !FederalRetirementIntegration.supportsTaxSources(plan)) return Optional.empty();
+
+        var accounts = plan.getAccountPortfolio().getAccounts();
+        var household = plan.getHousehold();
+        var assumptions = plan.getPlanningAssumptions();
+        var filing = assumptions.getTaxAssumptions().getFilingStatus();
+        if (!household.hasSpouse()) {
+            if (filing == FilingStatus.SINGLE && accounts.size() == 1
+                    && household.getPrimaryPerson().getIncomeSources().isEmpty()
+                    && accounts.getFirst().getType() == AccountType.SEP_IRA
+                    && accounts.getFirst().getOwnership() == AccountOwnership.PRIMARY
+                    && accounts.getFirst().getOpeningRmdAccountData() == null) {
+                return Optional.of(ORDINARY_SEP);
+            }
+            return Optional.empty();
+        }
+
+        if (filing != FilingStatus.MARRIED_FILING_JOINTLY
+                || FederalRetirementDecision.exposedDeath(plan).isEmpty()) return Optional.empty();
+        for (var person : household.peopleByOwner().entrySet()) {
+            for (var income : person.getValue().getIncomeSources()) {
+                if (!(income instanceof SocialSecurityIncome ss) || income.getOwnership() != person.getKey()
+                        || ss.getFullRetirementMonthlyBenefit().signum() != 0) return Optional.empty();
+            }
+        }
+
+        var deceased = assumptions.getDeathScenarioAssumptions().getDeathScenario() == DeathScenario.PRIMARY_DIES
+                ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var originals = EnumSet.noneOf(AccountOwnership.class);
+        var products = EnumSet.noneOf(AccountType.class);
+        boolean postRbd = ProjectionEngine.modeledIraDeathYear(plan);
+        for (var account : accounts) {
+            var type = account.getType();
+            var owner = account.getOwnership();
+            if (!type.allowsOwnership(owner)) return Optional.empty();
+            switch (type) {
+                case TRADITIONAL_IRA -> originals.add(owner);
+                case ROTH_IRA -> {
+                    if (owner == deceased || account.getOpeningRmdAccountData() != null) return Optional.empty();
+                }
+                case CHECKING -> {
+                    if (owner != AccountOwnership.JOINT) return Optional.empty();
+                }
+                case BROKERAGE, SAVINGS, CERTIFICATE_OF_DEPOSIT, MONEY_MARKET, TREASURY_BILLS, TAXABLE_OTHER -> {
+                    if (!postRbd || owner != AccountOwnership.JOINT) return Optional.empty();
+                }
+                case ROLLOVER_IRA, SEP_IRA, SIMPLE_IRA, TRADITIONAL_401K, TRADITIONAL_403B,
+                     TRADITIONAL_GOVERNMENTAL_457B, ROTH_401K, ROTH_403B, ROTH_GOVERNMENTAL_457B -> {
+                    if (!postRbd || owner != deceased) return Optional.empty();
+                }
+                default -> { return Optional.empty(); }
+            }
+            if (!type.isRothEmployerPlan() && !type.isPretaxEmployerPlan()
+                    || SpousalInheritanceAdmission.hasFinancialExposure(account)) {
+                products.add(type);
+            }
+        }
+        if (originals.size() != 2) return Optional.empty();
+        if (!postRbd) {
+            return products.contains(AccountType.ROTH_IRA) && products.contains(AccountType.CHECKING)
+                    && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)
+                    ? Optional.of(IRA_SUCCESSION) : Optional.empty();
+        }
+        // A receiving survivor Roth IRA may still require consent and creation during setup.
+        return products.stream().anyMatch(AccountType::isRothEmployerPlan)
+                && products.stream().anyMatch(AccountType::isPretaxEmployerPlan)
+                && products.stream().anyMatch(AccountType::isSepOrSimpleIra)
+                ? Optional.of(EXPANDED_SUCCESSION) : Optional.empty();
+    }
+}

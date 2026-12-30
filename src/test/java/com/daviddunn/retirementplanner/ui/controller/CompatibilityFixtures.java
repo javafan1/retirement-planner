@@ -60,7 +60,7 @@ public final class CompatibilityFixtures {
         var plan = build(profile, parts.length == 5 ? AccountType.valueOf(parts[3]) : null,
                 parts.length == 5 ? AccountOwnership.valueOf(parts[4]) : PRIMARY);
         if (route.endsWith("null") && (profile.equals("strictSavings") || profile.equals("sixFamily")
-                || profile.startsWith("positive"))) {
+                || profile.startsWith("positive") || profile.startsWith("reported") || profile.startsWith("all18"))) {
             // These historical builders supply a mode. The independent absent-field control omits it.
             plan.copyFinancialCalculationModeFrom(build("single", null, PRIMARY));
         }
@@ -191,6 +191,20 @@ public final class CompatibilityFixtures {
                 profile.endsWith("Ben"));
         if (profile.equals("cutoff")) return MixedFederalRestorationTest.cutoff();
         if (profile.equals("funded")) return MixedFederalRestorationTest.fundedSurvivor();
+        if (profile.startsWith("reportedPrimaryDies")) {
+            var plan = SpousalIraRmdExecutionTest.fixture(DeathScenario.PRIMARY_DIES, 2033, "123000", "246000", false);
+            if (profile.endsWith("Ben")) SpousalBeneficiaryIraRmdExecutionTest.select(plan);
+            for (var entry : plan.getHousehold().peopleByOwner().entrySet()) {
+                var person = entry.getValue();
+                var birth = LocalDate.of(entry.getKey() == PRIMARY ? 1962 : 1960, 6, 15);
+                person.setBirthDate(birth);
+                person.replaceIncomeSource(person.getIncomeSources().getFirst(), new SocialSecurityIncome(
+                        "Own benefit", entry.getKey(), birth.plusYears(70), null, ZERO, 70, ZERO, 2033));
+            }
+            plan.getAccountPortfolio().getAccounts().stream().filter(a -> a.getType() == ROTH_IRA)
+                    .forEach(a -> a.setCurrentBalance(amount("10000")));
+            return plan;
+        }
         if (profile.startsWith("reported")) return MixedFederalRestorationTest.reportedMichigan(profile.endsWith("Ben"));
         if (profile.startsWith("preRbd")) return MixedFederalRestorationTest.preRbd(profile.endsWith("Ben"));
         if (profile.equals("estCA")) return BasicEstimatedLiveProjectionTest.plan();

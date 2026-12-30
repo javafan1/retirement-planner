@@ -536,6 +536,20 @@ For equivalent federal facts and reference balances, preserve federal ownership,
 
 A historical reference jurisdiction supplies comparison evidence. Do not turn its name into a production prerequisite. Within each authorized scope, remove artificial coupling where evidence permits, verify equivalent profiles across the applicable capability and preserve each jurisdiction's qualifications, calculated result and history. Preserve the controlled Arkansas exception. This invariant grants no additional admissions, global removal of legacy safeguards or unrelated refactoring.
 
+## Arkansas execution roadmap
+
+**STATE-RESTORE-3A — Arkansas Execution Architecture Review.** Preserve controlled Arkansas execution pending an owner decision. Before further Arkansas implementation or NIIT integration, identify the specific provisions and numerical failures that prompted separate execution. Check equivalent federal, estimator and other detailed calculations. Distinguish mathematical requirements from historical isolation and stricter certification requirements. Compare enhancing the shared solver, generalizing Arkansas components and choosing standard or controlled strategies by mathematical requirements. Evaluate duplication, maintenance, regression exposure and Monte Carlo performance. Present evidence, alternatives and a recommendation for owner approval.
+
+**STATE-RESTORE-3B — Arkansas implementation using the subsequently approved architecture.** Begin only after that decision and implementation authorization. Preserve existing safeguards, proof and reconciliation until then. Group C-A changes the roadmap only.
+
+## Mandatory Cross-Configuration Financial Capability Independence
+
+General financial capabilities must be independent of residence and state taxation method. This applies to remaining restoration, analyzers and future financial enhancements. For equivalent household, ownership, product, income, election and policy facts, T05 (Detailed, NIIT Off) may expand only when both T01 (Off) and T03 (Estimator) support the same financial capability. T06 (Detailed, NIIT On) requires equivalent T02 and T04 support with NIIT On.
+
+If an artificial federal or estimator restriction blocks a prerequisite, identify its cause and propose a targeted shared repair before enabling detailed calculations. Obtain owner approval and restore the shared capability first or together across affected configurations. Never disable certified functionality to establish consistency. Preserve genuine state taxation, qualification, deduction and NIIT safeguards.
+
+STATE-RESTORE-4 must verify cross-configuration consistency for both sets of three configurations. Compare equivalent inputs, document legitimate differences in tax, funding and resulting balances, and account for every capability gap and previously certified success. This policy grants no new admissions.
+
 ## Financial Calculation and Licensing Separation
 
 This approved target governs new work. Legacy execution still depends on modes. Decoupling and support for all six state-tax and NIIT combinations remain incomplete. Implementation requires separate owner authorization.

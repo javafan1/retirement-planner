@@ -5,6 +5,11 @@ import com.daviddunn.retirementplanner.domain.tax.state.michigan.MichiganTaxCont
 
 /** Preserves the independently tested Phase 6C3 arithmetic and conservative eligibility policy. */
 final class MichiganProductionTaxAdapter implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     private final MichiganTaxCalculator calculator = new MichiganTaxCalculator();
 
     @Override

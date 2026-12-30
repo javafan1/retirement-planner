@@ -244,6 +244,13 @@ class TaxConfigurationWorkspaceTest {
         checkDetailedChanges("I05null-FL-positivePension", StateTaxJurisdiction.TX, StateTaxJurisdiction.FL);
     }
 
+    @Test
+    void retirementConfigurationsPublishOnlyOnRequestAndKeepHistoryAfterRefusal() throws Exception {
+        for (var profile : java.util.List.of("reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY")) {
+            checkDetailedChanges("I05null-MI-" + profile, StateTaxJurisdiction.MI, StateTaxJurisdiction.TX);
+        }
+    }
+
     private void checkDetailedChanges(String id, StateTaxJurisdiction... residences) throws Exception {
         var plan = new CompatibilityFixtures(directory).create(id).plan();
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {

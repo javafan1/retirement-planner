@@ -1651,9 +1651,18 @@ public class AssumptionsView extends VBox {
     }
 
     private void refreshPensionNotice(PlanningAssumptions draft) {
-        alabamaPensionNotice.update(draft == null || planningMode == null
-                || !planningMode.detailed() ? List.of()
+        alabamaPensionNotice.update(draft == null || !usesDetailedStateTax() ? List.of()
                 : AlabamaPensionPreflight.pensionsToReview(currentPlan.getHousehold(), draft));
+    }
+
+    private boolean usesDetailedStateTax() {
+        if (planningMode != null) {
+            return planningMode.detailed();
+        }
+        return TaxPolicyResolution.fresh(currentPlan, stateLocalTaxesEnabled)
+                .prospective()
+                .map(options -> options.stateMode() == StateIncomeTaxMode.FIFTY_STATES)
+                .orElse(false);
     }
 
     private List<TextField> textFields() {

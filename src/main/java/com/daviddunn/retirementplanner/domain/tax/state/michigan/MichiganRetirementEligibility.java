@@ -40,6 +40,9 @@ public final class MichiganRetirementEligibility {
                 || source.modeledTaxableAmount().isEmpty()) {
             return denied(source, Qualification.UNKNOWN, "SOURCE_OWNER_OR_TAXABLE_AMOUNT_UNAVAILABLE");
         }
+        if (source.successorRmd().isPresent() || source.successorOrdinary().isPresent()) {
+            return denied(source, Qualification.UNKNOWN, "SUCCESSOR_RETIREMENT_QUALIFICATION_UNAVAILABLE");
+        }
         var owner = source.owner().get();
         if (!context.activeOwners().contains(owner)) {
             return denied(source, Qualification.UNKNOWN, "DECEASED_OWNER_OR_SUCCESSOR_QUALIFICATION_UNAVAILABLE");

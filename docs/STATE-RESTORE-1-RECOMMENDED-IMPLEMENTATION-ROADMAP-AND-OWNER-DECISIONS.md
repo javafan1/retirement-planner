@@ -1,8 +1,18 @@
 # STATE-RESTORE-1 — Recommended implementation roadmap and owner decisions
 
+**30 December 2026 · [STATE-RESTORE-2A Group C-A](STATE-RESTORE-2A-GROUP-C-A-IMPLEMENTATION-REPORT.md) · CERTIFIED · 7/7 passed in [owner Windows acceptance](STATE-RESTORE-2A-GROUP-C-A-NATIVE-WINDOWS-ACCEPTANCE.md).** The [admission matrix](STATE-RESTORE-2A-GROUP-C-A-ADMISSION-MATRIX.md) covers the two reported spousal IRA elections, ordinary primary SEP and both expanded elections under Detailed with NIIT Off. Five approved transitions raised T05 from 80/123 to 85/123. T06 remains at 27/123. V4 reuses annual schemas 1 and 8 and introduces annual 22 for expanded succession. Group C-B (C3/C4 younger survivor and survivor RMD restoration) is next for separate approval. C5–C9, D and T06 remain deferred.
+
 **29 December 2026 · [STATE-RESTORE-2A Group B](STATE-RESTORE-2A-GROUP-B-IMPLEMENTATION-REPORT.md) CERTIFIED. The owner confirmed all five [native Windows acceptance](STATE-RESTORE-2A-GROUP-B-NATIVE-WINDOWS-ACCEPTANCE.md) categories passed with no defects or additional observations.** The owner extended three Detailed / NIIT Off income profiles to all eight jurisdictions using the shared zero-tax policy. Florida supplies the three permanent transitions. The other seven supply 21 supplemental cases. T05 increased from 77/123 to 80/123. The 3,095 permanent attempts returned 1,826 calculations and 1,269 expected refusals. All three Group A fingerprints were reconstructed exactly. The decision leaves Groups C and D, T06 restoration, individual positive-tax expansion and Arkansas pending separate approval.
 
 **State Taxation Decoupling and Federal Retirement Calculation Independence.** Select capabilities by financial facts and policy. Historical jurisdictions provide comparison evidence. Use each applicable state adapter for tax, qualification and provenance. Keep named jurisdictions out of new engine and shared federal retirement, RMD, succession, conversion, income and funding logic. Equivalent federal facts and reference balances must retain the same federal authority and statutory method. State liabilities can affect funding and future balances. Remove artificial coupling only within approved, verified scope. Preserve genuine safeguards, existing history and controlled Arkansas.
+
+**Mandatory Cross-Configuration Financial Capability Independence.** General financial capabilities must be independent of residence and state taxation method. This applies to remaining restoration, analyzers and future financial enhancements. For equivalent household, ownership, product, income, election and policy facts, T05 (Detailed, NIIT Off) may expand only when both T01 (Off) and T03 (Estimator) support the same financial capability. T06 (Detailed, NIIT On) requires equivalent T02 and T04 support with NIIT On.
+
+If an artificial federal or estimator restriction blocks a prerequisite, identify its cause and propose a targeted shared repair before enabling detailed calculations. Obtain owner approval and restore the shared capability first or together across affected configurations. Never disable certified functionality to establish consistency. Preserve genuine state taxation, qualification, deduction and NIIT safeguards.
+
+STATE-RESTORE-4 must verify cross-configuration consistency for both sets of three configurations. Compare equivalent inputs, document legitimate differences in tax, funding and resulting balances, and account for every capability gap and previously certified success. This policy grants no new admissions.
+
+The [Group C-A readiness proposal](STATE-RESTORE-2A-GROUP-C-A-READINESS-AND-ADMISSION-PROPOSAL.md) established the T01 and T03 prerequisites for the five approved T05 profiles.
 
 **29 December 2026 · [STATE-RESTORE-2A Group A](STATE-RESTORE-2A-GROUP-A-IMPLEMENTATION-REPORT.md) CERTIFIED · [Owner Windows acceptance](STATE-RESTORE-2A-GROUP-A-NATIVE-WINDOWS-ACCEPTANCE.md) passed in all seven categories.** The permanent comparison confirmed exactly the 19 owner-approved T05 transitions. Detailed / NIIT Off increased from 58/123 to 77/123. Detailed / NIIT On remains at 27/123. T01–T04 and controlled Arkansas are unchanged.
 
@@ -12,12 +22,12 @@ The shared calculation covers all 20 ordinary jurisdictions for one person filin
 
 1. Reuse the shared architecture across 20 ordinary jurisdictions. Keep controlled Arkansas separate.
 2. Deliver the permanent independent Tax Configuration workspace with zero financial admission changes.
-3. Proceed in order through B3A → STATE-RESTORE-2A → 2B → 3 → 4 → B3B. Each later step needs its own implementation authorization.
+3. Proceed in order through B3A → STATE-RESTORE-2A → 2B → 3A → 3B → 4 → B3B. Each later step needs its own authorization.
 4. Return the original 38 proposals (19 T05 and 19 T06) and every further admission change for separate owner approval. The [inventory](STATE-RESTORE-1-PROPOSED-ADMISSION-TRANSITION-INVENTORY.csv) grants no transition.
 5. During 2B, extend the temporary ordinary and survivor pension NIIT assumption to eligible, separately approved T06 cases. This is future policy. Current T06 pension refusals remain.
 6. Keep Michigan qualification safeguards and defer deduction-election enhancements.
 7. Reuse historical evidence first. Any new authority, schema or migration needs separate approval.
-8. Retain controlled Arkansas execution, funding and conversion proof, qualification checks and annual reconciliation.
+8. Retain controlled Arkansas execution, funding and conversion proof, qualification checks and annual reconciliation pending the 3A architecture decision. Only the subsequently approved architecture may proceed to 3B.
 9. Use focused tests and permanent comparisons during implementation. Defer full bounded regression to STATE-RESTORE-4 unless a material risk warrants earlier owner review.
 
 ## Original recommendation
@@ -26,14 +36,15 @@ This recommendation preceded the owner disposition above. Read it with the [arch
 
 ## Sequence
 
-Use five phases after the audit. Shared detailed restoration has two separately approved and verified checkpoints. This allows one integration of state dispatch, household retirement selection, annual settlement and retained evidence while isolating the additional NIIT, pension and disclosure risks. Keep Arkansas controlled. One later consolidated financial certification covers both shared checkpoints and Arkansas.
+Separate the shared detailed checkpoints by NIIT selection. Follow them with an Arkansas architecture review and an owner decision before any Arkansas implementation. One later consolidated financial certification covers both shared checkpoints and the authorized Arkansas scope.
 
 | Phase or checkpoint | Scope | Relative effort | Recommended reasoning |
 |---|---|---|---|
 | B3A | Permanent independent Tax Configuration workspace | Medium–large | High |
 | STATE-RESTORE-2A | Shared detailed NIIT Off | Large | Extra high |
 | STATE-RESTORE-2B | Shared detailed strict and bounded NIIT On with pensions | Large | Extra high |
-| STATE-RESTORE-3 | Controlled Arkansas | Large | Extra high |
+| STATE-RESTORE-3A | Arkansas Execution Architecture Review | Review | Extra high |
+| STATE-RESTORE-3B | Arkansas implementation using the subsequently approved architecture | Pending decision | Extra high |
 | STATE-RESTORE-4 | Consolidated detailed state certification | Medium–large | Extra high |
 | B3B | Remaining UI integration and legacy dependency cleanup | Medium | High |
 
@@ -64,7 +75,7 @@ No step authorizes the next. Financial transitions require explicit owner approv
 - A, certified for the 19 T05 non-Michigan ordinary singles, increased T05 to 77/123.
 - B, certified for the three T05 Florida reference profiles across Alaska, Florida, Nevada, New Hampshire, South Dakota, Tennessee, Texas and Wyoming. Preserve actual annuity recovery, original and recipient ownership, settlement, Brokerage limits and each adapter's identity.
 - C1–C9, the 25 common Michigan T05 candidates, and D, five T05 conditional candidates, only for individual subsets whose required state facts and historical evidence are proven. Do not infer Michigan election or scheduling authority.
-- Compare the 106 non-Arkansas T05 legacy reference rows, including seven Michigan, 48 zero and 51 other ordinary successes. The three controlled T05 references remain for phase 3. Preserve all original legacy execution. A missing permanent counterpart does not authorize its addition.
+- Compare the 106 non-Arkansas T05 legacy reference rows, including seven Michigan, 48 zero and 51 other ordinary successes. The three controlled T05 references remain for 3B after the 3A review. Preserve all original legacy execution. A missing permanent counterpart does not authorize its addition.
 - Preserve the ten analogous federal refusals, both Michigan annuity refusals and controlled Arkansas boundary. An accurate later diagnostic may differ only under an approved and explained transition.
 
 **Future opportunities requiring approval.** For C, separate household and succession evidence from the reference residence and test equivalent ownership, RMD and conversion cases by capability. For D, prove receipt classification and state-specific deductions before sharing conditional income treatment. For 2B, distinguish strict and bounded NIIT, verify pension and Brokerage reconciliation and retain actual state settlement. Preserve the named-state bracket-fill safeguards until equivalent attribution is proven. None of these reviews grants new admission.
@@ -95,11 +106,20 @@ No step authorizes the next. Financial transitions require explicit owner approv
 
 **Native Windows.** Require strict, bounded and ordinary pension cases, including a positive result and a refusal, accurate state and NIIT disclosure, changed configurations, saved selection, ledger, historical replay, View PDF and Save PDF.
 
-## STATE-RESTORE-3 — Controlled Arkansas
+## STATE-RESTORE-3A — Arkansas Execution Architecture Review
 
-**Scope and gain.** Integrate independent T05/T06 into the existing Arkansas production route. Preserve dedicated annual, funding and target proofs. Supply the same frozen federal pricing policy to every trial, reconciliation and final candidate. Keep deterministic controls, progress, interruption and stale-result protection.
+This is a future investigation. Keep the current controlled path and its safeguards intact. Complete the review and obtain the owner's architecture decision before further Arkansas implementation or NIIT integration.
 
-**Components.** Use `ProjectionEngine.forArkansasProduction`, controlled execution, `ArkansasProjectionValidation`, `ArkansasAnnualFunding`, `ArkansasMinimumFundingSolver`, `ArkansasRothFunding`, `ArkansasTargetBounds`, `ArkansasProductionTaxCalculator`, `ArkansasIncomeReconciliation`, controller diagnostics and Arkansas retained evidence. Do not register Arkansas as an ordinary calculator.
+1. Identify each tax provision and the numerical failures that led to separate execution. Provide reproducible cases, inputs, trial values and expected results.
+2. Determine whether federal, estimator or other detailed calculations have equivalent problems. Separate mathematical requirements from historical isolation and stricter certification requirements.
+3. Compare improving the shared solver, generalizing Arkansas components and selecting standard or controlled shared strategies according to the mathematics of a request.
+4. Assess duplication, maintenance burden, regression risk, proof obligations and Monte Carlo cost on comparable workloads. Present evidence-based alternatives, tradeoffs and a recommendation for owner approval.
+
+## STATE-RESTORE-3B — Arkansas implementation using the subsequently approved architecture
+
+**Entry condition.** Obtain the 3A decision and separate implementation authorization. The existing controlled path remains in production until then. No particular solver or registration design is preselected.
+
+**Scope for subsequent approval.** Reconcile independent T05/T06 with the selected architecture. Preserve annual, funding and target evidence, consistent federal pricing across trials and final settlement, deterministic controls, progress, interruption and stale-result protection. The following candidates and verification needs are conditional on the approved design.
 
 **Proposed approval group F.** Compare the independent counterparts of `U02-AR-singleBroker`, `U02-AR-singleRegular`, `U02-AR-singleHigh`, `L04-AR-singleHigh` and `L04-AR-singleRmdHigh`. These five successful legacy controls are outside the permanent independent primary set. Assess `I05-AR-single` and `I06-AR-single` for truthful controlled diagnosis only. Their success is unproven. Preserve unresolved low-income refusal and the explicit regular-only selection boundary.
 
@@ -120,6 +140,7 @@ No step authorizes the next. Financial transitions require explicit owner approv
 3. Parameterize all 21 jurisdictions against existing state oracles. Cover affirmative zeros, individual adapters and gated Arkansas. Exercise applicable household, owner, mortality, election, account, RMD, conversion, conditional income, annuity, pension, NIIT, funding, filing, Medicare and partial-year boundaries from the audit.
 4. Verify production Save, Save As, Close/Open, Current and Baseline identities, both saved Swaps, historical replay, tamper rejection, cancellation, stale refusal and recovery. Exercise actual Results Summary, Yearly Details, Account Projection Ledger, View PDF and Save PDF. Confirm analyzer associations and existing launch restrictions.
 5. Run the unchanged approved bounded regression selector with the project-specified IntelliJ Maven and repository-local cache. Use [EST-RESTORE-10 reproduction and exceptions](TAX-CONFIG-B2-EST-RESTORE-10-CONSOLIDATED-ESTIMATOR-CERTIFICATION.md) as the reference. Account explicitly for all skips, previous timing sensitivity, separately excluded performance exceptions, failures and targeted closure. Do not add exclusions or count overlapping rechecks as unique coverage.
+6. Match each approved detailed capability to its Off and Estimator counterparts at the same NIIT setting. Verify federal authority and method at equal reference balances, explain state-specific outcomes, and check for lost capabilities across residences and supported analyzer paths.
 
 **Regression justification.** The combined implementation crosses shared annual settlement, source attribution, explicit NIIT, conversion trials, Medicare, state adapters, persistence and presentation. Permanent register coverage alone cannot establish all interactions. Defer broad regression until this checkpoint unless a material shared-engine change invalidates prior evidence or focused verification reveals unexplained differences or broader cross-feature risks. Document the justification before any earlier full invocation. Reuse successful unchanged evidence and retain all substantive assertions.
 
@@ -137,14 +158,14 @@ No step authorizes the next. Financial transitions require explicit owner approv
 
 | Decision | Recommendation and approval boundary |
 |---|---|
-| 1 · Audit disposition | Accept the 20 shared jurisdictions and separate controlled Arkansas architecture. No additional states or solver replacement. |
+| 1 · Audit disposition | Reuse the 20 shared jurisdictions. Preserve controlled Arkansas pending the 3A architecture decision. |
 | 2 · B3A | Authorize the permanent workspace first with zero admission changes, explicit adoption, retained legacy access and owner-operated native acceptance. |
 | 3 · Original 38 | Decide the exact 19 T05 and 19 T06 Group A transitions separately. Do not treat the previous proposal as authorization. |
 | 4 · Additional candidates | Decide B, C, D, E and F by phase and proven subset. Preserve all genuine limitations. Any transition beyond the listed cases needs explicit identification and approval. |
 | 5 · T06 pensions | Extend the existing ordinary employer and unknown-origin assumption, including survivor payments, to separately approved T06 cases. Retain unverified qualification disclosure and state safeguards. |
 | 6 · Michigan | Preserve existing estimates. Decide separately whether to commission deduction-election modeling. No silent expansion of retirement qualification, successor deductions or conversion schedules. |
 | 7 · Historical evidence | Require reuse-first proof. If existing contracts cannot retain approved behavior truthfully, bring the smallest evidence proposal and corruption checks for separate review before changing serialized meaning. No V11, annual schema, authority removal or migration is approved here. |
-| 8 · Arkansas | Authorize controlled integration separately with current solver budgets, qualification, diagnostics and explicit federal reconciliation. No presumed success for the ordinary low-income singles. |
+| 8 · Arkansas | Complete 3A before further Arkansas work or NIIT integration. Obtain approval for the architecture and 3B implementation. Low-income cases remain unproven. |
 | 9 · Verification | Accept focused tests and permanent comparisons during material incremental changes, with full bounded regression at consolidated certification unless earlier risk warrants escalation. |
 
-The subsequent Group A decision covers only the T05 subset of item 3. The separate Group B decision covers only the shared zero-tax T05 subset of item 4. All other financial admission decisions remain open. Preserve the [AGENTS instructions](../AGENTS.md), existing modeling boundaries, financial oracles and approved roadmaps. No investment taxation expansion, pension qualification, standalone inherited IRA modeling, analyzer execution expansion, financial licensing tie, or broad refactor is included. The owner authorized separate certification checkpoints for Groups A and B.
+The Group A decision covers only the T05 subset of item 3. Group B covers the shared zero-tax income profiles. Group C-A covers the five named profiles and equivalent qualified cases in its [matrix](STATE-RESTORE-2A-GROUP-C-A-ADMISSION-MATRIX.md), including the approved annual 22 exception to item 7. The owner split item 8 into 3A and 3B. No additional financial admission, outer authority, migration or solver work follows from these decisions. Preserve [AGENTS.md](../AGENTS.md), modeling boundaries and financial oracles.

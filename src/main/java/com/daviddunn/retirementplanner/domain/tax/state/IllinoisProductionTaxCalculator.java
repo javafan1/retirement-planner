@@ -20,6 +20,11 @@ import java.util.Set;
 
 /** Full-year resident planning estimate. Qualification decisions remain in the tax layer. */
 public final class IllinoisProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     private static final StateTaxRules RULES = loadRules();
 
     private static StateTaxRules loadRules() {

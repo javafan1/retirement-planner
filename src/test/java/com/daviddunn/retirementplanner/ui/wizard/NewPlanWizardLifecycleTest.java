@@ -149,6 +149,7 @@ class NewPlanWizardLifecycleTest {
                 assertEquals(LocalDate.of(1966, 7, 8), ((DatePicker) field(spouse, "birthDatePicker")).getValue());
                 assertEquals(MortalityCategory.MALE, ((ComboBox<?>) field(spouse, "mortalityCategory")).getValue());
             }
+            reviewNewPlanConfiguration(f.window);
             assertEquals("results-summary", field(f.window, "selectedWorkspaceId"));
             assertTrue(field(f.window, "resultsSummaryView").equals(
                     ((javafx.scene.layout.StackPane) f.root.getCenter()).getChildren().stream()
@@ -212,6 +213,8 @@ class NewPlanWizardLifecycleTest {
             assertNotSame(before, f.controller.getCurrentPlan());
             assertFalse(f.controller.hasCurrentFile());
             assertFalse(f.controller.isModified());
+            assertNotEquals("unapplied invalid draft", inflation.getText());
+            reviewNewPlanConfiguration(f.window);
             assertFalse(f.assumptions.isDirty());
             assertNotEquals("unapplied invalid draft", inflation.getText());
             assertTrue(Files.exists(directory.resolve("old.json")));

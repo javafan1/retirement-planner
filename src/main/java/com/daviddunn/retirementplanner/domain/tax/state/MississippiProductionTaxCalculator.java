@@ -11,6 +11,11 @@ import java.util.*;
 
 /** Bounded actual-joint/Single estimate. Source evidence never creates another income channel. */
 public final class MississippiProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.DIRECT_SPOUSAL_IRA;
+    }
+
     private final MississippiTaxRules rules = new MississippiTaxRules();
 
     @Override

@@ -1,0 +1,119 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Example",
+      "birthDate" : [ 1960, 6, 15 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2030, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "spouse" : {
+      "firstName" : "Spouse",
+      "lastName" : "Example",
+      "birthDate" : [ 1962, 6, 15 ],
+      "mortalityCategory" : "FEMALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "SPOUSE",
+        "startDate" : [ 2032, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "expenses" : [ ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "Original spouse IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 123000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "traditional",
+      "name" : "Original primary IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 246000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "checking",
+      "name" : "Household reserve",
+      "ownership" : "JOINT",
+      "currentBalance" : 100000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "roth",
+      "name" : "Synthetic survivor Roth IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0,
+      "spousalInheritance" : {
+        "version" : 1,
+        "treatment" : "SPOUSE_AS_OWNER"
+      }
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "MARRIED_FILING_JOINTLY",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "SPOUSE_DIES",
+      "deathYear" : 2033,
+      "survivorClaimingAge" : 67,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 5,
+    "projectionStartDate" : [ 2033, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : null,
+  "nonInvestableAssets" : [ ],
+  "planId" : "d6f5f905-3de4-491a-a80e-fa89e37e1afb",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "OFF"
+    }
+  },
+  "baseline" : null
+}

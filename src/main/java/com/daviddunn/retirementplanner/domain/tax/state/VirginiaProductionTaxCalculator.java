@@ -13,6 +13,11 @@ import java.util.Optional;
 
 /** Bounded ordinary resident estimate; see Phase 6E-I independent Virginia worksheets. */
 public final class VirginiaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     private final VirginiaTaxRules rules = new VirginiaTaxRules();
 
     @Override

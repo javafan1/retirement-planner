@@ -1310,7 +1310,7 @@ public class MainWindow {
         try {
             var plan = controller.getCurrentPlan();
             if (independentFederal) SpousalInheritanceAdmission.requireNoOpeningBeneficiaryObligation(plan);
-            if (independent && !independentDetailed && !prepareRothRollovers(plan)) return;
+            if (independent && !prepareRothRollovers(plan)) return;
             var feedback = new PlanOperationFeedback(stage, "Preparing " + name + "…");
             arkansasProgress = feedback;
             int totalYears = controller.getCurrentPlan().getPlanningAssumptions().getProjectionLengthYears();

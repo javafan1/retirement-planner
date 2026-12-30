@@ -1,7 +1,11 @@
 package com.daviddunn.retirementplanner.ui.wizard;
 
 import com.daviddunn.retirementplanner.domain.model.MortalityCategory;
+import com.daviddunn.retirementplanner.ui.MainWindow;
 import com.daviddunn.retirementplanner.ui.components.PersonCard;
+import com.daviddunn.retirementplanner.ui.controller.ApplicationController;
+import com.daviddunn.retirementplanner.ui.views.AssumptionsView;
+import com.daviddunn.retirementplanner.ui.views.ResultsSummaryView;
 import javafx.application.Platform;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
@@ -15,6 +19,8 @@ import java.util.List;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 public final class NewPlanWizardTestSupport {
 
@@ -67,6 +73,43 @@ public final class NewPlanWizardTestSupport {
         var field = owner.getClass().getDeclaredField(name);
         field.setAccessible(true);
         return (T) field.get(owner);
+    }
+
+    /** Complete the required post-wizard review without adopting a different tax policy. */
+    public static void reviewNewPlanConfiguration(MainWindow window) throws Exception {
+        ApplicationController controller = field(window, "controller");
+        AssumptionsView assumptions = field(window, "assumptionsView");
+        var editor = assumptions.planningModeView();
+        var plan = controller.getCurrentPlan();
+        var mode = plan.getFinancialCalculationMode();
+        assertEquals("planning-mode", field(window, "selectedWorkspaceId"));
+        assertTrue(editor.reviewRequired());
+        assertTrue(assumptions.hasPendingTaxConfiguration());
+        assertFalse(assumptions.hasPlanEdits());
+        assertNull(plan.getIndependentTaxPolicy());
+        assertNull(controller.peekCurrentProjection());
+        assertNull(controller.getAcceptedProjectionSnapshot());
+        var apply = (Button) editor.lookup("#apply-configuration");
+        assertFalse(apply.isDisabled());
+        apply.fire();
+        assertFalse(editor.reviewRequired());
+        assertFalse(assumptions.hasPendingTaxConfiguration());
+        assertFalse(assumptions.isDirty());
+        assertEquals("results-summary", field(window, "selectedWorkspaceId"));
+        assertSame(plan, controller.getCurrentPlan());
+        assertEquals(mode, plan.getFinancialCalculationMode());
+        assertNull(plan.getIndependentTaxPolicy());
+        assertFalse(controller.isModified());
+        assertNull(controller.peekCurrentProjection());
+        assertNull(controller.getAcceptedProjectionSnapshot());
+    }
+
+    public static void recalculateFromResults(MainWindow window) throws Exception {
+        ResultsSummaryView results = field(window, "resultsSummaryView");
+        assertEquals("results-summary", field(window, "selectedWorkspaceId"));
+        var recalculate = (Button) results.lookup("#recalculate-projection");
+        assertFalse(recalculate.isDisabled());
+        recalculate.fire();
     }
 
     public static PersonCard person(DialogPane pane, String id) {

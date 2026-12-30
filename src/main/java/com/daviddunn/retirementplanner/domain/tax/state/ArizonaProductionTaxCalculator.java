@@ -14,6 +14,11 @@ import java.util.Optional;
 
 /** Bounded domestic full-year estimate. See PHASE-6E-B2-ARIZONA-ADMISSION.md for rule derivation. */
 public final class ArizonaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     private static final String RULE_VERSION = "AZ-2026-1";
     // ARS 43-1041(A,H) adopts federal-style inflation; Rev. Proc. 2025-32 .14
     // establishes the 2026 adjustment of the enacted 2025 basic deduction.

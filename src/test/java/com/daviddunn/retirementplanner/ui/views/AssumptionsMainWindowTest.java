@@ -254,6 +254,9 @@ class AssumptionsMainWindowTest {
             invoke(f.window, "onNew");
             assertEquals(1, prompts.get());
             assertNotSame(before, f.controller.getCurrentPlan());
+            assertNotEquals("invalid", field(f.assumptions, "inflationRateField").getText());
+            assertFalse(f.household.isDirty());
+            com.daviddunn.retirementplanner.ui.wizard.NewPlanWizardTestSupport.reviewNewPlanConfiguration(f.window);
             clean(f.assumptions);
             assertFalse(f.household.isDirty());
             assertFalse(f.controller.isModified());

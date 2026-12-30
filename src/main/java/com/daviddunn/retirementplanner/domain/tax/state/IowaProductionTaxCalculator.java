@@ -17,6 +17,11 @@ import java.util.Optional;
 
 /** Bounded disclosed full-year resident planning estimate, never a complete Form 1040 reconstruction. */
 public final class IowaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.DIRECT_SPOUSAL_IRA;
+    }
+
     private final IowaTaxRules rules;
     private final IowaTaxBaseBridge bridge = new IowaTaxBaseBridge();
     private final IowaPersonalCreditCalculator credits = new IowaPersonalCreditCalculator();

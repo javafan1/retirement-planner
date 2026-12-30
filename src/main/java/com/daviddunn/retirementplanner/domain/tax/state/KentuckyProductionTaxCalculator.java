@@ -11,6 +11,11 @@ import java.util.*;
 
 /** Bounded actual-joint/Single estimate. Source evidence never creates another income channel. */
 public final class KentuckyProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.DIRECT_SPOUSAL_IRA;
+    }
+
     private final KentuckyTaxRules rules = new KentuckyTaxRules();
 
     @Override

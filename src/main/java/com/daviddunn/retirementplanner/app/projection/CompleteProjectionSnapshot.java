@@ -11,6 +11,7 @@ import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitEvaluato
 import com.daviddunn.retirementplanner.domain.breakeven.BreakEvenPlanSummary;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution.Kind;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
+import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.FinancialCalculationMode;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
 import com.daviddunn.retirementplanner.domain.model.StateTaxJurisdiction;
@@ -292,7 +293,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public boolean usesFrozenFederalOwnershipForReporting() {
         // Match the verified V4 worker stamp, including its tax options and actual succession decision.
-        return independentEstimator() && federalSuccessionApplied()
+        return independentDetailedSuccession() || independentEstimator() && federalSuccessionApplied()
                 || isFrozenAdvancedIraVersion(version) || version == FROZEN_INDEPENDENT_FEDERAL_VERSION
                 || version == INDEPENDENT_FEDERAL_NIIT_VERSION
                     && List.of(ProjectionEngine.FEDERAL_ONLY_POLICY, ProjectionEngine.FEDERAL_ONLY_MIXED_IRAS_POLICY,
@@ -414,6 +415,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         var residence = annual.years().getFirst().state().jurisdiction();
         String disclosure = "State income tax: Detailed State Calculations | " + residence.displayName() + " | NIIT: "
                 + (modeled ? "CALCULATED" : "Not Modeled");
+        if (independentDetailedSuccession() && annual.years().getFirst().state().michigan() != null) {
+            disclosure += " | Unverified successor distributions receive no Michigan retirement deduction."
+                    + " Original accounts are assessed separately.";
+        }
         if (!modeled && hasFundedBrokerage(restoreInputs())) {
             return disclosure + " | Brokerage basis is unknown. Unmodeled income and gains are excluded."
                     + " Actual federal and " + residence.displayName() + " tax and MAGI may differ. NIIT may apply.";
@@ -488,6 +493,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                         != (inputs.niitRules() == null ? 0 : 1))) {
             throw new IllegalArgumentException("Invalid detailed independent annual evidence.");
         }
+        var retirement = com.daviddunn.retirementplanner.domain.projection.DetailedRetirementProfile.select(inputs.plan());
+        if (retirement.isPresent()) {
+            return switch (retirement.get()) {
+                case ORDINARY_SEP -> RetainedProjectionSnapshot.capture(completed.projection());
+                case IRA_SUCCESSION -> RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(completed.projection());
+                case EXPANDED_SUCCESSION -> RetainedProjectionSnapshot.captureDetailedRetirement(completed);
+            };
+        }
         return RetainedProjectionSnapshot.capture(completed.projection());
     }
 
@@ -533,6 +546,13 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 .flatMap(year -> year.sources().stream()).anyMatch(source -> source.niit() != null
                         && source.niit().boundedExclusions() != null)) {
             throw new IllegalArgumentException("Bounded NIIT evidence requires its frozen execution authority.");
+        }
+        if (version != INDEPENDENT_FEDERAL_NIIT_VERSION
+                && (annual.schemaVersion() == RetainedProjectionSnapshot.DETAILED_RETIREMENT_SCHEMA
+                    || (annual.schemaVersion() == RetainedProjectionSnapshot.SCHEMA
+                        || annual.schemaVersion() == RetainedProjectionSnapshot.AVAILABILITY_SCHEMA)
+                        && annual.accounts().stream().anyMatch(account -> account.type() == AccountType.SEP_IRA))) {
+            throw new IllegalArgumentException("Detailed retirement evidence requires V4 replay.");
         }
         if (isIndependentVersion(version)) {
             replayIndependentTaxPolicy(version, inputsDocument, provenance, annual, nonInvestable, summary, people);
@@ -1237,12 +1257,22 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         return (schedule + " " + RothConversionReporting.totals(annual)).strip();
     }
 
+    private boolean independentDetailedSuccession() {
+        return version == INDEPENDENT_FEDERAL_NIIT_VERSION
+                && (annual.schemaVersion() == RetainedProjectionSnapshot.SPOUSAL_SUCCESSOR_ORDINARY_SCHEMA
+                    || annual.schemaVersion() == RetainedProjectionSnapshot.DETAILED_RETIREMENT_SCHEMA);
+    }
+
     public boolean federalSuccessionApplied() {
+        if (independentDetailedSuccession()) return true;
         return independentEstimator() ? FederalRetirementDecision.exposedDeath(restoreExecutionPlan()).isPresent()
                 : federalOnly() && provenance.contains("/" + FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED);
     }
 
     public String yearlyFederalDisclosure() {
+        if (independentDetailedSuccession()) {
+            return independentTaxDisclosure() + " | " + inheritancePlanningDisclosure();
+        }
         if (independentEstimator()) {
             var inputs = restoreInputs();
             String conversion = rothConversionDisclosure();
@@ -1281,6 +1311,11 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     private String recordedInheritancePlanningDisclosure() {
+        if (independentDetailedSuccession()) {
+            return annual.rothSuccession() == null ? ""
+                    : "Each employer position pays its own minimum before any eligible rollover. "
+                    + rothSuccessionDisclosure();
+        }
         if (version == FROZEN_INDEPENDENT_FEDERAL_VERSION) {
             var election = restoreInputs().getPlanningAssumptions().getEconomicAssumptions().getSpousalInheritance();
             var frozen = election != null && provenance.contains("/FEDERAL_COMPOSITION_SUPPORTED")
@@ -1360,14 +1395,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
         for (var event : evidence.transfers()) {
             description.append("Tax-free Roth rollover from ")
-                    .append(independentEstimator() ? annual.accounts().get(event.source().account()).type() + " " : "")
+                    .append(independentEstimator() || independentDetailedSuccession()
+                            ? annual.accounts().get(event.source().account()).type() + " " : "")
                     .append(annual.accounts().get(event.source().account()).name()).append(" to ")
                     .append(annual.accounts().get(event.destination().account()).name())
                     .append(" on ").append(event.effectiveDate()).append(" for $")
                     .append(event.amount().stripTrailingZeros().toPlainString()).append(". ");
             if (event.authorization().version()
                     == com.daviddunn.retirementplanner.domain.financial.SpousalRothRolloverAuthorization.FEDERAL_ASSUMPTION_VERSION) {
-                description.append(independentEstimator() ? "Employer permission is assumed. "
+                description.append(independentEstimator() || independentDetailedSuccession()
+                        ? "Employer permission is assumed. "
                         : "Employer permission is a federal-only planning assumption. ");
             }
         }
@@ -1398,13 +1435,16 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String survivorFundingPolicy() {
+        if (independentDetailedSuccession()) {
+            return com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.FUNDING;
+        }
         if (annual.schemaVersion() == RetainedProjectionSnapshot.FEDERAL_TRADITIONAL_IRA_SCHEMA) {
             return com.daviddunn.retirementplanner.domain.projection.FederalRetirementIntegration.FUNDING;
         }
         return usesAuthorizedSurvivorFunding(annual, provenance) ? SURVIVOR_FUNDING_POLICY : "";
     }
     public boolean spousalIraRmdApplied() {
-        return SpousalInheritancePlanningEvidence.applied(annual);
+        return independentDetailedSuccession() || SpousalInheritancePlanningEvidence.applied(annual);
     }
     public com.daviddunn.retirementplanner.domain.projection.Projection restoreProjection() {
         if (independentTaxPolicy()) return replayIndependentTaxPolicy(version, inputsDocument, provenance, annual, nonInvestable, summary, people);

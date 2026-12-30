@@ -124,6 +124,13 @@ class NewPlanFundingFailureTest {
             assertNotSame(previous, controller.getCurrentPlan());
             assertFalse(controller.hasCurrentFile());
             assertFalse(controller.isModified());
+            var created = controller.getCurrentPlan();
+            Label status = field(window, "statusLabel");
+            assertEquals("New plan. Review Tax Configuration before the first calculation.", status.getText());
+            reviewNewPlanConfiguration(window);
+            assertTrue(controller.getCurrentFundingFailure().isEmpty());
+            recalculateFromResults(window);
+            assertSame(created, controller.getCurrentPlan());
             var workspace = (javafx.scene.layout.StackPane) root.getCenter();
             assertSame(field(window, "resultsSummaryView"), workspace.getChildren().stream()
                     .filter(javafx.scene.Node::isVisible).findFirst().orElseThrow());
@@ -136,7 +143,10 @@ class NewPlanFundingFailureTest {
             }
             else {
                 assertTrue(notice.isVisible());
-                assertTrue(notice.getText().contains("Plan created successfully"));
+                assertTrue(notice.getText().contains("Your plan is preserved."));
+                assertEquals("Projection not completed: insufficient eligible funds.", status.getText());
+                assertEquals(com.daviddunn.retirementplanner.ui.ProjectionFailureMessages.insufficientFundingMessage(
+                        controller.getCurrentFundingFailure().orElseThrow()), notice.getText());
                 assertTrue(notice.getText().contains("projection could not be completed"));
                 assertTrue(notice.getText().contains(scenario == Case.LATER_YEAR ? "2028" : "2027"));
                 assertTrue(notice.getText().contains(scenario == Case.MEDICARE ? "$2,434.80" : scenario == Case.LATER_YEAR ? "$500.00" : "$900.00"));

@@ -12,6 +12,11 @@ import java.util.Optional;
 
 /** Bounded full-year resident estimate; see PHASE-6E-C-NORTH-CAROLINA-TAX-AUDIT.md. */
 public final class NorthCarolinaProductionTaxCalculator implements StateIncomeTaxCalculator {
+    @Override
+    public RetirementCoverage retirementCoverage() {
+        return RetirementCoverage.MIXED_RETIREMENT;
+    }
+
     private final NorthCarolinaTaxRules rules = new NorthCarolinaTaxRules();
 
     @Override

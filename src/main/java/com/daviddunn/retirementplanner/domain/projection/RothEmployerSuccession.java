@@ -20,7 +20,7 @@ import java.util.Optional;
 /** Scope and annual source access for the Roth employer opening-transfer route. */
 record RothEmployerSuccession(AccountPortfolio accounts, List<RothEmployerAccount> sources,
         List<RothIRA> inheritedIras, boolean traditionalIras, boolean traditionalEmployers,
-        AccountOwnership deceased, AccountOwnership survivor, LocalDate death) {
+        AccountOwnership deceased, AccountOwnership survivor, LocalDate death, boolean federalAuthority) {
 
     static RothEmployerSuccession requireSupported(RetirementPlan plan, boolean floridaBasic) {
         return requireSupported(plan, floridaBasic, false, false);
@@ -95,7 +95,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<RothEmployerAccoun
             throw new IllegalArgumentException("No eligible original Roth account requires succession.");
         }
         return new RothEmployerSuccession(accounts, List.copyOf(sources), List.copyOf(inheritedIras),
-                traditionalIras, traditionalEmployers, deceased, survivor, death);
+                traditionalIras, traditionalEmployers, deceased, survivor, death, federalOnly);
     }
 
     private static IllegalArgumentException unsupportedAccount(
@@ -120,7 +120,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<RothEmployerAccoun
 
     ProjectedPortfolio applyOpeningTransfers(ProjectedPortfolio opening, int year,
             List<RothSuccessionExecutionEvidence.OwnAccount> owners,
-            List<RothSuccessionExecutionEvidence.Transfer> transfers, boolean federalOnly) {
+            List<RothSuccessionExecutionEvidence.Transfer> transfers) {
         if (year != death.getYear() + 1) {
             return opening;
         }
@@ -131,7 +131,7 @@ record RothEmployerSuccession(AccountPortfolio accounts, List<RothEmployerAccoun
         }
         var updated = opening;
         for (var source : sources) {
-            var transfer = SpousalRothOpeningTransfer.apply(accounts, updated, source, death, death.plusYears(1), survivor, federalOnly);
+            var transfer = SpousalRothOpeningTransfer.apply(accounts, updated, source, death, death.plusYears(1), survivor, federalAuthority);
             transfers.add(new RothSuccessionExecutionEvidence.Transfer(
                     IncomeSourceAttribution.AccountReference.capture(source),
                     IncomeSourceAttribution.AccountReference.capture(transfer.destination()),

@@ -19,7 +19,12 @@ public record RothSuccessionExecutionEvidence(String traditionalPolicy, List<Own
         transfers = List.copyOf(transfers);
     }
 
+    public static final String EMPLOYER_SUCCESSION = "SPOUSAL-DESIGNATED-ROTH-TRANSFER-V1";
+
     public String policy() {
+        if (FederalRetirementIntegration.POLICY.equals(traditionalPolicy) && !transfers.isEmpty()) {
+            return EMPLOYER_SUCCESSION;
+        }
         if (ProjectionEngine.FEDERAL_ONLY_ROTH_EMPLOYER_POLICY.equals(traditionalPolicy)) return traditionalPolicy;
         return FederalRetirementIntegration.POLICY.equals(traditionalPolicy) ? FEDERAL_IRA_POLICY : POLICY;
     }
