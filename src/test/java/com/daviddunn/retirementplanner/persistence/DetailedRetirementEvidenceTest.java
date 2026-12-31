@@ -22,7 +22,7 @@ class DetailedRetirementEvidenceTest {
     private final AnalysisSnapshotCodec codec = new AnalysisSnapshotCodec();
 
     @ParameterizedTest
-    @ValueSource(strings = {"reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
+    @ValueSource(strings = {"scheduledOwner", "scheduledBen", "reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
             "couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
             "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost",
             "couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv", "coupleSpouseDiesBothPensionSurv",
@@ -44,7 +44,25 @@ class DetailedRetirementEvidenceTest {
         reject(document, a -> ((ObjectNode) a.at("/years/0/balances/0")).put("endingBalance", 0));
         reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).put("niit", 0));
         reject(document, a -> a.put("schemaVersion", 20));
-        if (profile.contains("Pension") || profile.contains("CondLife") || profile.contains("Broker")) {
+        if (profile.startsWith("scheduled")) {
+            reject(document, a -> a.put("schemaVersion", 8));
+            reject(document, a -> ((ObjectNode) a.at("/accounts/0/openingRmd")).put("priorBalance", 1));
+            for (var field : java.util.List.of("requestedRoth", "roth", "spouseRoth", "primaryRoth", "rmdDuring",
+                    "rmdBefore", "taxFunding", "retainedEnding")) {
+                reject(document, a -> ((ObjectNode) a.at("/years/0")).put(field, 1));
+            }
+            reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).remove("successorRmdTreatment"));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/sources/1")).put("owner", "PRIMARY"));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/sources/1/account")).put("account", 0));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/sources/1/destination")).put("account", 2));
+            reject(document, a -> ((ArrayNode) a.at("/years/0/sources")).remove(1));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/state/michigan/decisions/0"))
+                    .put("qualification", "QUALIFYING"));
+            if (profile.endsWith("Ben")) {
+                reject(document, a -> a.remove("beneficiaryIraObligations"));
+                reject(document, a -> ((ObjectNode) a.at("/beneficiaryIraObligations/0")).put("divisor", 1));
+            }
+        } else if (profile.contains("Pension") || profile.contains("CondLife") || profile.contains("Broker")) {
             reject(document, a -> a.put("schemaVersion", 9));
             reject(document, a -> a.put("schemaVersion", 22));
             reject(document, a -> ((ObjectNode) a.at("/years/2")).put("taxFunding", 1));

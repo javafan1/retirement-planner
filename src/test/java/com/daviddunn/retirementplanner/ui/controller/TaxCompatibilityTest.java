@@ -103,7 +103,7 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1801, "EXPECTED_REFUSAL", 1250), totals);
+            assertEquals(Map.of("CALCULATED", 1803, "EXPECTED_REFUSAL", 1248), totals);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -123,7 +123,13 @@ class TaxCompatibilityTest {
             capabilities.verify();
         }
         verifyAnnualControls(output);
-        // Reverse only the five direct income admissions before the existing reverse chain.
+        // Reverse just the two approved scheduled IRA profiles before the existing chain.
+        assertEquals("751a231764ae82e55509634ee45dcc7f5d60b9b08bf235eba133468ac84b48e7",
+                ApprovedAdmissions.reconstructGroupCC("compatibility"));
+        assertEquals("ae3de742848c02de00672b7db74a9c8bcf70e3a524dd8c8ab86c8dad6ba4a873",
+                ApprovedAdmissions.reconstructGroupCC("policy"));
+        assertEquals("f0f9aa93f89388daaa5268c8c8e8fcc24b725681c7cca081155f73387a59a50d",
+                ApprovedAdmissions.reconstructGroupCC("capability"));
         assertEquals("df2a9accbfaf4e1fd261261418ba61645ecdfbf8766bc95358a6d4f0f3b3d8ef",
                 ApprovedAdmissions.reconstructGroupCB("compatibility"));
         assertEquals("351217793f086d12a7e7dcef4279681cbceca69b609310ec765715d65f216ac4",
@@ -257,12 +263,12 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // Group C-B plus the five independently observed C-C profiles, fixed before the permanent run.
-        assertEquals("751a231764ae82e55509634ee45dcc7f5d60b9b08bf235eba133468ac84b48e7",
+        // Group C-C plus the two independently observed C-D1 profiles, fixed before the permanent run.
+        assertEquals("c5e296fa086013f1dd52adc27000d6d2028725258c46fa0afd94584d2adabf72",
                 digest(Files.readString(output)));
-        assertEquals("ae3de742848c02de00672b7db74a9c8bcf70e3a524dd8c8ab86c8dad6ba4a873",
+        assertEquals("634f62d24fcb6f0d23678b6ea6aa008c67d53ad663e4b6ca11cd84b606eba48a",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("f0f9aa93f89388daaa5268c8c8e8fcc24b725681c7cca081155f73387a59a50d",
+        assertEquals("203eb946a3cc5884a4103cfe8f9777b3f092bdfc9c90f54de057edaf17b71e22",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 
@@ -300,8 +306,8 @@ class TaxCompatibilityTest {
             rows.put(row.required("id").asText(), row);
         }
         assertEquals(3095, rows.size());
-        assertEquals(1841, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
-        assertEquals(1254, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
+        assertEquals(1843, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
+        assertEquals(1252, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
         for (var id : ApprovedAdmissions.DETAILED_B.keySet()) {
             var detailed = rows.get(id);
             for (var route : List.of("L01", "I01")) {

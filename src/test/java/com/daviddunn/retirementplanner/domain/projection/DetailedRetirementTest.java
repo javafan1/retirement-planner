@@ -6,7 +6,7 @@ import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.rmd.OpeningRmdAccountData;
 import com.daviddunn.retirementplanner.domain.rmd.SpousalIraRmdUnavailable;
-import com.daviddunn.retirementplanner.domain.roth.RothConversionDestinationService;
+import com.daviddunn.retirementplanner.domain.roth.*;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.domain.tax.state.StateTaxUnavailableException;
 import com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures;
@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -23,6 +24,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
+import static com.daviddunn.retirementplanner.domain.projection.EstimatorSuccessionTest.request;
+import static com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy.FIXED_AMOUNT;
+import static com.daviddunn.retirementplanner.domain.roth.RothRmdSchedulingPolicy.CONTINUE_THROUGH_END_YEAR;
 import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -35,6 +39,170 @@ class DetailedRetirementTest {
 
     private static ProjectionExecutionResult run(RetirementPlan plan) {
         return IndependentTaxProjection.execute(plan, plan.getIndependentTaxPolicy().options()).outcome();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"scheduledOwner", "scheduledBen"})
+    void scheduledSurvivor(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var before = CompleteProjectionSnapshot.freeze(plan);
+        var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before,
+                BasicEstimatedGovernmentRules.captureBundled(), null);
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, live, Instant.now());
+        assertEquals(4, saved.version());
+        assertEquals(9, saved.annual().schemaVersion());
+        var years = saved.restoreProjection().getYears();
+        assertEquals(2, years.size());
+        assertEquals(0, new BigDecimal("40000").compareTo(years.getFirst().getRequiredMinimumDistribution()));
+        assertEquals(0, new BigDecimal(profile.endsWith("Ben") ? "42666.67" : "0")
+                .compareTo(years.getLast().getRequiredMinimumDistribution()));
+        for (var year : years) {
+            assertEquals(0, new BigDecimal("20000").compareTo(year.getSpouseRothConversion()));
+            assertEquals(0, year.getPrimaryRothConversion().signum());
+        }
+        assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+    }
+
+    private static CompleteProjectionSnapshot scheduledSnapshot(RetirementPlan plan) {
+        var before = CompleteProjectionSnapshot.freeze(plan);
+        var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before,
+                BasicEstimatedGovernmentRules.captureBundled(), null);
+        var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, live, Instant.now());
+        assertEquals(9, saved.annual().schemaVersion());
+        assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
+        CompatibilityLedger.verifySuccession(saved);
+        return saved;
+    }
+
+    @ParameterizedTest
+    @EnumSource(RothRmdSchedulingPolicy.class)
+    void survivorStatutoryCutoff(RothRmdSchedulingPolicy policy) throws Exception {
+        for (boolean paid : List.of(false, true)) {
+            for (boolean beneficiary : List.of(false, true)) {
+                var plan = MixedFederalRestorationTest.scheduledIra(!beneficiary, beneficiary, false, 1965, "246000");
+                plan.setIndependentTaxPolicy(plan("I05-MI-scheduledOwner").getIndependentTaxPolicy());
+                plan.setPlanningAssumptions(plan.getPlanningAssumptions().withStateTaxAssumptions(StateTaxAssumptions.michigan()));
+                if (paid) {
+                    var survivor = plan.getAccountPortfolio().getAccounts().get(1);
+                    survivor.setCurrentBalance(new BigDecimal("236000"));
+                    survivor.setOpeningRmdAccountData(new OpeningRmdAccountData(2040, new BigDecimal("246000"),
+                            new BigDecimal("10000")));
+                }
+                plan.setRothConversionRequest(request(FIXED_AMOUNT, "20000", policy, false, 2040));
+                var years = scheduledSnapshot(plan).restoreProjection().getYears();
+                var first = years.getFirst();
+                assertEquals(0, new BigDecimal("50000").compareTo(first.getRequiredMinimumDistribution()));
+                assertEquals(0, new BigDecimal(paid ? "10000" : "0").compareTo(first.getRmdDistributedBeforeProjection()));
+                assertEquals(0, new BigDecimal(paid ? "40000" : "50000").compareTo(first.getRmdDistributedInProjection()));
+                for (var year : years) {
+                    assertEquals(0, new BigDecimal(policy == CONTINUE_THROUGH_END_YEAR ? "20000" : "0")
+                            .compareTo(year.getRothConversion()));
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RothConversionStrategy.class, mode = EnumSource.Mode.EXCLUDE, names = "FIXED_AMOUNT")
+    void scheduledFundedTargets(RothConversionStrategy strategy) throws Exception {
+        for (boolean primaryDies : List.of(true, false)) {
+            var plan = EstimatorSuccessionTest.fill(primaryDies, AccountType.TRADITIONAL_IRA, strategy);
+            var deceased = primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+            var portfolio = plan.getAccountPortfolio();
+            portfolio.getAccounts().stream().filter(a -> a.getType() == AccountType.ROTH_IRA
+                    && a.getOwnership() == deceased).toList().forEach(portfolio::removeAccount);
+            plan.setIndependentTaxPolicy(plan("I05-MI-scheduledOwner").getIndependentTaxPolicy());
+            var saved = scheduledSnapshot(plan);
+            var years = saved.restoreProjection().getYears();
+            assertEquals(0, years.getFirst().getRothConversion().signum());
+            var next = years.getLast();
+            var target = new BigDecimal(switch (strategy) {
+                case FILL_12_PERCENT_BRACKET -> "50400";
+                case FILL_22_PERCENT_BRACKET -> "105700";
+                case FILL_24_PERCENT_BRACKET -> "201775";
+                case CUSTOM_TAXABLE_INCOME_TARGET -> "120000";
+                default -> throw new AssertionError(strategy);
+            });
+            assertTrue(target.subtract(next.getFederalTaxableIncome()).abs().compareTo(new BigDecimal(".01")) <= 0);
+            assertEquals(strategy != RothConversionStrategy.FILL_12_PERCENT_BRACKET,
+                    next.getAnnualMedicarePremium().compareTo(new BigDecimal("2434.80")) > 0);
+            assertTrue(next.getTaxFundingWithdrawal().signum() > 0);
+            assertTrue(next.getStateIncomeTax().signum() > 0);
+            assertEquals(0, next.getMichiganRetirementDeduction().signum());
+            var receipts = next.getIncomeSources().stream().filter(s -> s.account().isPresent()).toList();
+            assertEquals(3, receipts.size());
+            assertTrue(receipts.stream().allMatch(s -> s.account().orElseThrow().owner() == deceased
+                    && s.owner().orElseThrow() != deceased
+                    && (s.successorConversion().isPresent() || s.successorOrdinary().isPresent())));
+            assertTrue(receipts.stream().anyMatch(s -> s.successorConversion().isPresent()
+                    && s.destination().orElseThrow().owner() == s.owner().orElseThrow()));
+            assertTrue(saved.annual().years().getLast().state().michigan().decisions().stream()
+                    .allMatch(d -> d.reason().equals("SUCCESSOR_RETIREMENT_QUALIFICATION_UNAVAILABLE")));
+            plan.setRothConversionRequest(request(FIXED_AMOUNT, next.getRothConversion().toPlainString(),
+                    CONTINUE_THROUGH_END_YEAR, true, 2041));
+            // Frozen replays have separate account identities. Compare every retained occurrence and receipt.
+            var fixed = scheduledSnapshot(plan);
+            assertEquals(saved.annual(), fixed.annual());
+        }
+    }
+
+    @Test
+    void scheduledCapacityAndRefusals() throws Exception {
+        var owner = plan("I05null-MI-scheduledOwner");
+        var successor = request(FIXED_AMOUNT, "60000", CONTINUE_THROUGH_END_YEAR, true, 2040);
+        owner.setRothConversionRequest(null);
+        assertTrue(RothConversionConfiguration.scheduling(owner, false).survivorIra());
+        RothConversionConfiguration.validateTransition(owner, successor);
+        owner.setRothConversionRequest(successor);
+        var mixed = scheduledSnapshot(owner).restoreProjection().getYears().getLast();
+        var transfers = mixed.getIncomeSources().stream().filter(s -> s.destination().isPresent()).toList();
+        assertEquals(2, transfers.size());
+        assertEquals(0, new BigDecimal("40000").compareTo(transfers.getFirst().grossAmount()));
+        assertTrue(transfers.getFirst().successorConversion().isEmpty());
+        assertEquals(0, new BigDecimal("20000").compareTo(transfers.getLast().grossAmount()));
+        assertTrue(transfers.getLast().successorConversion().isPresent());
+        assertEquals(0, new BigDecimal("40000").compareTo(mixed.getMichiganRetirementDeduction()));
+
+        owner.setRothConversionRequest(request(FIXED_AMOUNT, "120000", CONTINUE_THROUGH_END_YEAR, true, 2040));
+        var death = scheduledSnapshot(owner).restoreProjection().getYears().getFirst();
+        assertEquals(0, new BigDecimal("20000").compareTo(death.getRothConversionShortfall()));
+        assertEquals(0, new BigDecimal("140000").compareTo(death.getAdjustedGrossIncome()));
+        assertEquals(0, new BigDecimal("768000").compareTo(death.getEndingAccountSnapshots().getFirst().getEndingBalance()));
+        var ben = plan("I05bas-MI-scheduledBen");
+        ben.setRothConversionRequest(request(FIXED_AMOUNT, "60000", CONTINUE_THROUGH_END_YEAR, false, 2040));
+        var last = scheduledSnapshot(ben).restoreProjection().getYears().getLast();
+        assertEquals(0, new BigDecimal("20000").compareTo(last.getRothConversionShortfall()));
+        assertTrue(last.beneficiaryIraRmd().requiredAmount().signum() > 0);
+        ben.setRothConversionRequest(successor);
+        assertThrows(SpousalIraRmdUnavailable.class, () -> run(ben));
+        owner.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
+        assertThrows(SpousalIraRmdUnavailable.class, () -> run(owner));
+        var missing = plan("I05-TX-scheduledOwner");
+        var portfolio = missing.getAccountPortfolio();
+        portfolio.removeAccount(portfolio.getAccounts().getLast());
+        assertFalse(RothConversionConfiguration.scheduling(missing, false).supported());
+        portfolio.addAccount(new RothIRA("Wrong owner", AccountOwnership.PRIMARY, BigDecimal.ONE));
+        assertFalse(RothConversionConfiguration.scheduling(missing, false).supported());
+        var locked = plan("I05-MI-scheduledOwner");
+        var date = LocalDate.of(2040, 1, 1);
+        locked.getHousehold().addExpense(new Expense("Beyond living funds", new BigDecimal("400000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, run(locked));
+        var invalid = plan("I05-MI-scheduledOwner");
+        invalid.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+                new OpeningRmdAccountData(2040, new BigDecimal("808000"), BigDecimal.ONE, true));
+        assertThrows(SpousalIraRmdUnavailable.class, () -> run(invalid));
+        var young = MixedFederalRestorationTest.scheduledIra(true, false, false, 1982, "0");
+        young.setIndependentTaxPolicy(locked.getIndependentTaxPolicy());
+        young.setRothConversionRequest(successor);
+        var refusal = assertThrows(SpousalIraRmdUnavailable.class, () -> run(young));
+        assertTrue(refusal.getMessage().contains("Joint and Last Survivor Table"), refusal::getMessage);
+        for (var id : List.of("I05-MI-couplePrimaryDiesRmdConvertSched", "I05-MI-coupleSpouseDiesFullNoBenefitSchedBen",
+                "I06-MI-scheduledOwner")) {
+            assertTrue(DetailedRetirementProfile.select(plan(id)).isEmpty(), id);
+        }
     }
 
     @Test

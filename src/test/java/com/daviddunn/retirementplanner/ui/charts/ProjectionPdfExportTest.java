@@ -1119,6 +1119,14 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "scheduledOwner", "scheduledBen", "scheduledSpouseDiesOwner", "scheduledSpouseDiesBen", "scheduledSuccessor"})
+    void scheduledReportsFollowBothSavedSwaps(String profile,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, "1,198.50", "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1169,6 +1177,21 @@ class ProjectionPdfExportTest {
                             .getEconomicAssumptions().getSpousalInheritance().treatment();
                     assertTrue(pdf.contains(treatment.label()), pdf);
                     assertFalse(pdf.contains("Florida Basic"), pdf);
+                    if (id.contains("-scheduled")) {
+                        var normalized = pdf.replaceAll("\\s+", " ");
+                        assertTrue(normalized.contains("Applied Roth schedule 2040"), pdf);
+                        assertTrue(normalized.contains("only the survivor's own RMDs"), pdf);
+                        if (id.endsWith("Successor")) {
+                            assertTrue(normalized.contains("Successor source "), pdf);
+                            assertTrue(normalized.contains("original PRIMARY, effective SPOUSE"), pdf);
+                            if (expected == original) assertTrue(normalized.contains("successor sources $70,911.75"), pdf);
+                        } else {
+                            assertTrue(normalized.contains("original sources $40,000.00"), pdf);
+                            assertTrue(normalized.contains("Original source "), pdf);
+                        }
+                        assertFalse(normalized.contains("Tax-free Roth rollover"), pdf);
+                        com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.verifySuccession(current);
+                    }
                     if (id.contains("-couple")) {
                         var normalized = pdf.replaceAll("\\s+", " ");
                         assertEquals(id.endsWith("Young"), normalized.contains("Ordinary successor withdrawals use Owner-Accessible V1"));
@@ -1200,6 +1223,7 @@ class ProjectionPdfExportTest {
                 var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");
                 var details = ((javafx.scene.control.Label) technical.getContent()).getText();
                 assertTrue(details.contains(expected.independentTaxDisclosure()), details);
+                if (id.contains("-scheduled")) assertTrue(details.contains(expected.rothConversionDisclosure()), details);
                 assertTrue(details.contains(expected.id().toString()), details);
             });
         }

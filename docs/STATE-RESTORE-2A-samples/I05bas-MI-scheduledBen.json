@@ -1,0 +1,142 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Example",
+      "birthDate" : [ 1960, 6, 15 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2030, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "spouse" : {
+      "firstName" : "Spouse",
+      "lastName" : "Example",
+      "birthDate" : [ 1970, 6, 15 ],
+      "mortalityCategory" : "FEMALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "SPOUSE",
+        "startDate" : [ 2040, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "expenses" : [ ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "Original primary IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 808000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 808000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "traditional",
+      "name" : "Original spouse IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 100000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 100000,
+        "rmdAlreadyDistributedBeforeProjection" : 0
+      }
+    }, {
+      "accountType" : "checking",
+      "name" : "Household reserve",
+      "ownership" : "JOINT",
+      "currentBalance" : 100000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "roth",
+      "name" : "Surviving spouse Roth IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0,
+      "spousalInheritance" : {
+        "version" : 1,
+        "treatment" : "SPOUSE_AS_BENEFICIARY"
+      }
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "MARRIED_FILING_JOINTLY",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "PRIMARY_DIES",
+      "deathYear" : 2040,
+      "survivorClaimingAge" : 67,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 2,
+    "projectionStartDate" : [ 2040, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : {
+    "enabled" : true,
+    "startYear" : 2040,
+    "annualAmount" : 20000,
+    "stopRule" : null,
+    "strategy" : "FIXED_AMOUNT",
+    "frequency" : "ANNUAL",
+    "customTargetTaxableIncome" : null,
+    "scheduling" : {
+      "schedulingVersion" : 1,
+      "conversionEndYear" : 2041,
+      "rmdSchedulingPolicy" : "PERMANENTLY_STOP_AT_FIRST_RMD"
+    }
+  },
+  "nonInvestableAssets" : [ ],
+  "planId" : "0b460d1a-d905-4400-8748-656c2e792348",
+  "financialCalculationMode" : "BASIC",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "OFF"
+    }
+  },
+  "baseline" : null
+}

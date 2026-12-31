@@ -1234,7 +1234,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
     }
 
     public String rothSchedulingDisclosure() {
-        boolean independent = independentTaxPolicy() && (federalOnly() || independentEstimator());
+        boolean independent = independentTaxPolicy() && (federalOnly() || independentEstimator() || independentDetailedSuccession());
         if (!independent && !provenance.startsWith(OFF_KEY) && !provenance.contains(ROTH_POLICY)) return "";
         var request = restoreInputs().getRothConversionRequest();
         if (!com.daviddunn.retirementplanner.domain.roth.RothConversionRequest.usesVersionedExecution(request)) return "";
@@ -1255,7 +1255,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String rothConversionDisclosure() {
         var schedule = rothSchedulingDisclosure();
-        if (!independentTaxPolicy() || !(federalOnly() || independentEstimator())) return schedule;
+        if (!independentTaxPolicy() || !(federalOnly() || independentEstimator()
+                || independentDetailedSuccession() && !schedule.isEmpty())) return schedule;
         return (schedule + " " + RothConversionReporting.totals(annual)).strip();
     }
 
@@ -1274,7 +1275,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     public String yearlyFederalDisclosure() {
         if (independentDetailedSuccession()) {
-            return independentTaxDisclosure() + " | " + inheritancePlanningDisclosure();
+            return (independentTaxDisclosure() + " | " + inheritancePlanningDisclosure() + " " + rothConversionDisclosure()).strip();
         }
         if (independentEstimator()) {
             var inputs = restoreInputs();

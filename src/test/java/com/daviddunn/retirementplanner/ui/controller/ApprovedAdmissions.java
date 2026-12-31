@@ -91,6 +91,26 @@ final class ApprovedAdmissions {
                     "64b207203faf321467db6795ad724879db9bd7c84d879adc77dddcffa7f4542f",
                     "aa2211afe47577c8ae8f3c296c0c702b9b2196d93534337fc8ac1e7657ace2db"));
 
+    static final Map<String, Transition> DETAILED_CD1 = Map.of(
+            "I05-MI-scheduledOwner", new Transition("STATE_2A_CD1",
+                    "9fc3040dd249320e569809e543e05d41acc1d8a01e8170542256196bbda209bb",
+                    "Spousal IRA RMD treatment unavailable (2040). A deceased-owned Traditional IRA requires certified retirement treatment. The selected inheritance route does not support this account family.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "9", Map.of(
+                    "inputDigest", "50e4f6c1921c10accd99a3e76c3095b6f6e6433eab4c17644855d48fd9f438d4",
+                    "evidence", "d6d7b2de81f074b50cac056c40b15ef366c905974e5c940c60e5f99542991af2",
+                    "ledgerDigest", "747527e81b129d20677f741f59ea25fc5643991ad8428472271fa82d0a668137",
+                    "replay", "9edc65120962a783aa4d78d3bc53ae05bcc7915524f242270d741f1b2e2bf859")),
+            "I05-MI-scheduledBen", new Transition("STATE_2A_CD1",
+                    "973080f2ef3913be91902f1ca1e6d12433fc81f91e088ec0d8ed745682b09a0a",
+                    "Spousal IRA RMD treatment unavailable (2040). A deceased-owned Traditional IRA requires certified retirement treatment. The selected inheritance route does not support this account family.",
+                    "SpousalIraRmdUnavailable", "controlled execution/publication", "ARCHITECTURAL_ADMISSION_COUPLING",
+                    "independent", "V4", "9", Map.of(
+                    "inputDigest", "2bbba833df2b9f9b3018565fca6edbb09d2f1dda462411e06fad0387409cbc7b",
+                    "evidence", "b91e3c71f9bf0814f37be3f296770fedd77c303f990506786b55e7692fa54e5f",
+                    "ledgerDigest", "28f7963f6df57b0e1da8df5d8aabb4c3aee57db9dbb90d93c25d1ace828a7e4d",
+                    "replay", "8dfbd817900d2e5e508c249fabcdf17a2d415a381be218f8ecc76231e9a040db")));
+
     static final Map<String, Transition> DETAILED_CC = Map.of(
             "I05-MI-couplePrimaryDiesPension", new Transition("STATE_2A_CC",
                     "12d52e97cc92412dca1d95132edee9a20568dc27f629d2cda261d9ce94374a85",
@@ -580,7 +600,7 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_CC.get(id);
+        var change = DETAILED_CD1.getOrDefault(id, DETAILED_CC.get(id));
         if (change == null) change = DETAILED_CB.getOrDefault(id, DETAILED_CA.getOrDefault(id,
                 DETAILED_B.getOrDefault(id, DETAILED_A.get(id))));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
@@ -688,8 +708,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-cb-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupCC(String stream) {
+        return Path.of("target", "reconstructed-group-cc-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupCC(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_CD1, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupCC(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructGroupCB(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_CC, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_CC, groupCC(stream));
         Files.writeString(groupCB(stream), previous);
         return digest(previous);
     }
@@ -869,7 +899,7 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!DETAILED_CC.containsKey(id) && !DETAILED_CB.containsKey(id)
+                    } else if (!DETAILED_CD1.containsKey(id) && !DETAILED_CC.containsKey(id) && !DETAILED_CB.containsKey(id)
                             && !DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
                             && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
@@ -898,6 +928,7 @@ final class ApprovedAdmissions {
                                 .put("detail", old.diagnostic());
                     }
                     row.put("comparison", DETAILED_CA.containsKey(id) || DETAILED_CB.containsKey(id) || DETAILED_CC.containsKey(id)
+                            || DETAILED_CD1.containsKey(id)
                             ? (old.exception().equals("UnsupportedOperationException") ? "WORKER_RESTRICTION" : "POST_SELECTION_REFUSAL")
                             : SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"

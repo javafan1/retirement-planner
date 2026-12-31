@@ -200,7 +200,7 @@ public class EstimatorSuccessionTest {
             }
         }
     }
-    private static RothConversionRequest request(RothConversionStrategy strategy, String amount,
+    static RothConversionRequest request(RothConversionStrategy strategy, String amount,
             RothRmdSchedulingPolicy cutoff, boolean successor, int start) {
         return new RothConversionRequest(true, start, new BigDecimal(amount), null, strategy,
                 RothConversionFrequency.ANNUAL, strategy == RothConversionStrategy.CUSTOM_TAXABLE_INCOME_TARGET

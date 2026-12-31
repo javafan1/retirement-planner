@@ -21,6 +21,84 @@ import static org.junit.jupiter.api.Assertions.*;
 final class DirectIraOracles {
     private DirectIraOracles() { }
 
+    static void verifyScheduled(String profile, CompleteProjectionSnapshot saved) {
+        boolean beneficiary = profile.endsWith("Ben");
+        var survivor = profile.contains("SpouseDies") ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        var history = saved.annual();
+        var state = saved.restoreInputs().getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+        assertEquals(4, saved.version());
+        assertEquals(saved.federalOnly() ? 16 : saved.independentEstimator() ? 21 : 9, history.schemaVersion());
+        assertTrue(saved.federalSuccessionApplied());
+        assertTrue(saved.rothSchedulingDisclosure().contains("only the survivor's own RMDs"));
+        assertTrue(saved.rothConversionDisclosure().contains("original sources $40,000.00"));
+        assertNull(history.rothSuccession());
+        assertEquals(2, history.years().size());
+        assertEquals(4, history.accounts().size());
+        assertNotEquals(survivor, history.accounts().getFirst().owner());
+        CompatibilityLedger.verifySuccession(saved);
+        var replay = saved.restoreProjection().getYears();
+        for (int i = 0; i < 2; i++) {
+            var row = history.years().get(i);
+            var year = replay.get(i);
+            assertEquals(2040 + i, row.year());
+            var rmd = n(i == 0 ? "40000" : beneficiary ? "42666.67" : "0");
+            equal(rmd, row.rmd());
+            equal(ZERO, row.rmdBefore());
+            equal(rmd, row.rmdDuring());
+            equal(rmd, row.settlement().projectedPeriodRmdCash());
+            if (i == 1 && beneficiary) {
+                var obligation = year.beneficiaryIraRmd();
+                assertEquals(survivor, obligation.beneficiary());
+                assertEquals(2041, obligation.firstDistributionYear());
+                equal(n("768000"), obligation.priorBalance());
+                equal(n("18"), obligation.divisor());
+                equal(rmd, obligation.requiredAmount());
+            } else assertNull(year.beneficiaryIraRmd());
+            if (rmd.signum() > 0) {
+                var receipt = row.sources().getFirst();
+                assertEquals(IncomeSourceAttribution.Kind.RMD, receipt.kind());
+                assertEquals(0, receipt.account().account());
+                assertNotNull(receipt.successorRmdTreatment());
+                assertEquals(survivor, receipt.owner());
+                equal(rmd, receipt.gross());
+            }
+            var transfers = row.sources().stream().filter(s -> s.kind() == IncomeSourceAttribution.Kind.ROTH_CONVERSION).toList();
+            assertEquals(1, transfers.size());
+            var conversion = transfers.getFirst();
+            assertEquals(survivor, conversion.owner());
+            assertEquals(1, conversion.account().account());
+            assertEquals(3, conversion.destination().account());
+            assertEquals(survivor, history.accounts().get(3).owner());
+            equal(n("20000"), conversion.gross());
+            equal(conversion.gross(), conversion.taxable());
+            equal(conversion.gross(), row.requestedRoth());
+            equal(row.requestedRoth(), row.roth());
+            equal(row.roth(), survivor == AccountOwnership.PRIMARY ? row.primaryRoth() : row.spouseRoth());
+            equal(ZERO, year.getRothConversionShortfall());
+            equal(n(i == 0 ? "80000" : "60000"), row.balances().get(1).endingBalance());
+            equal(n(i == 0 ? "30000" : "50000"), row.balances().get(3).endingBalance());
+            equal(rmd.add(row.roth()), row.agi());
+            equal(row.agi(), row.medicare().magi());
+            assertEquals(1, row.medicare().participants());
+            equal(n("2434.80"), row.medicare().total());
+            equal(row.medicare().total(), row.settlement().medicarePremiums());
+            equal(row.federalTax().add(row.stateTax()), row.settlement().incomeTaxes());
+            equal(row.taxFunding(), row.settlement().taxFundingWithdrawal());
+            equal(federal(row.agi(), i == 0, ZERO), row.federalTax());
+            var expected = row.beginning().subtract(row.medicare().total()).subtract(row.settlement().incomeTaxes());
+            assertTrue(expected.subtract(row.ending()).abs().compareTo(n(".01")) <= 0, row::toString);
+            if (history.schemaVersion() == 9) {
+                assertFalse(year.stateLocalTaxesDisabled());
+                assertEquals(state, row.state().jurisdiction());
+                assertEquals(StateTaxCalculationStatus.CALCULATED, row.state().status());
+                equal(row.stateTax(), row.state().incomeTax());
+                var recipients = new EnumMap<AccountOwnership, BigDecimal>(AccountOwnership.class);
+                recipients.put(survivor, row.agi());
+                verifyState(state, row, false, i == 0, row.roth(), recipients);
+            }
+        }
+    }
+
     static void verify(String profile, CompleteProjectionSnapshot saved) {
         boolean young = profile.contains("Young");
         boolean beneficiary = profile.endsWith("Ben");
@@ -288,7 +366,7 @@ final class DirectIraOracles {
             }
             case VA -> {
                 var age = young ? ZERO : n(joint ? "24000" : "12000")
-                        .subtract(agi.subtract(n(joint ? "75000" : "50000")).max(ZERO));
+                        .subtract(agi.subtract(n(joint ? "75000" : "50000")).max(ZERO)).max(ZERO);
                 var adjusted = agi.subtract(age);
                 if (adjusted.compareTo(n(joint ? "23900" : "11950")) < 0) yield ZERO;
                 var standard = n(switch (row.year()) {

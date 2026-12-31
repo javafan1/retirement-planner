@@ -490,7 +490,8 @@ public class ProjectionEngine {
         var workers = succession ? engine.bindSuccession(plan, decision, null, true) : new Succession(null, null);
         return engine.runProjection(plan, ProjectionEvaluationContext.empty(), ProjectionEconomicPath.constant(
                 plan.getPlanningAssumptions().getExpectedAnnualInvestmentReturn()), true, workers.retirement(),
-                false, workers.roth(), false, FrozenEmployerProfile.NONE, engine.pricingFor(plan), true);
+                RothConversionRequest.usesVersionedExecution(plan.getRothConversionRequest()), workers.roth(),
+                false, FrozenEmployerProfile.NONE, engine.pricingFor(plan), true);
     }
 
     public static Optional<Account> unsupportedEstimatedAccount(RetirementPlan plan) {
@@ -1413,14 +1414,14 @@ public class ProjectionEngine {
     }
 
     public static boolean requestsSpousalPostRbd401k(RetirementPlan plan) {
-        return requestsSpousalBeneficiary401kRmd(plan) && modeledEmployerPostRbd(plan);
+        return requestsSpousalBeneficiary401kRmd(plan) && modeledPostRbd(plan);
     }
 
     public static boolean requestsSpousalPostRbd401kOwner(RetirementPlan plan) {
-        return requestsSpousal401kRollover(plan) && modeledEmployerPostRbd(plan);
+        return requestsSpousal401kRollover(plan) && modeledPostRbd(plan);
     }
 
-    private static boolean modeledEmployerPostRbd(RetirementPlan plan) {
+    static boolean modeledPostRbd(RetirementPlan plan) {
         var deaths = EffectiveHouseholdDeathView.resolve(plan.getHousehold(),
                 plan.getPlanningAssumptions().getDeathScenarioAssumptions(), Optional.empty());
         return plan.getHousehold().peopleByOwner().entrySet().stream().anyMatch(entry -> {
@@ -2267,7 +2268,8 @@ public class ProjectionEngine {
         BigDecimal arkansasTarget = null;
 
         boolean versionedRoth = RothConversionRequest.usesVersionedExecution(rothConversionRequest);
-        boolean attributableCutoff = versionedRoth && stateLocalTaxesDisabled() && spousalIra != null;
+        boolean attributableCutoff = versionedRoth && spousalIra != null
+                && (plan.getIndependentTaxPolicy() != null || stateLocalTaxesDisabled());
         boolean employerCutoff = attributableCutoff && hasOriginal401k(plan);
         boolean contractCutoff = attributableCutoff && hasOriginal403b(plan);
         var ownerIraRmdEvents = attributableCutoff
@@ -2349,6 +2351,12 @@ public class ProjectionEngine {
                  */
                 if (arkansasValidation != null) {
                     arkansasTarget = targetTaxableIncome;
+                } else if (attributableCutoff && pricing.settlement() instanceof AnnualStateTaxPolicy.Detailed detailed) {
+                    // Price zero and each transfer with the final settlement's successor attribution.
+                    rothConversion = pricing.bracketFill().calculateFundedConversion(
+                            targetTaxableIncome, portfolioAfterAdditionalWithdrawal, conversionOwners, calendarYear,
+                            successorSources, trial -> detailed.settle(annualInputs.afterConversion(trial))
+                                    .ordinary().getFederalTaxCalculation().getTaxableIncome());
                 } else if (pricing.settlement() instanceof AnnualStateTaxPolicy.Estimated estimator) {
                     rothConversion = pricing.bracketFill().calculateFundedConversion(
                             targetTaxableIncome, portfolioAfterAdditionalWithdrawal, conversionOwners, calendarYear,

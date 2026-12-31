@@ -6,6 +6,7 @@ import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 
 import java.util.EnumSet;
@@ -23,7 +24,7 @@ public enum DetailedRetirementProfile {
         var policy = plan.getIndependentTaxPolicy();
         if (policy == null || !policy.detailedWithoutNiit()) return Optional.empty();
         var conversion = plan.getRothConversionRequest();
-        if (conversion != null && conversion.isEnabled()) return Optional.empty();
+        boolean enabled = conversion != null && conversion.isEnabled();
         var benefits = plan.getConditionalBenefits();
         boolean life = !benefits.isEmpty();
         if (life && (benefits.size() != 1 || !benefits.getFirst().excludesLifePrincipal())) return Optional.empty();
@@ -33,7 +34,7 @@ public enum DetailedRetirementProfile {
         var assumptions = plan.getPlanningAssumptions();
         var filing = assumptions.getTaxAssumptions().getFilingStatus();
         if (!household.hasSpouse()) {
-            if (!life && filing == FilingStatus.SINGLE && accounts.size() == 1
+            if (!enabled && !life && filing == FilingStatus.SINGLE && accounts.size() == 1
                     && household.getPrimaryPerson().getIncomeSources().isEmpty()
                     && accounts.getFirst().getType() == AccountType.SEP_IRA
                     && accounts.getFirst().getOwnership() == AccountOwnership.PRIMARY
@@ -94,6 +95,15 @@ public enum DetailedRetirementProfile {
             }
         }
         if (originals.size() != 2) return Optional.empty();
+        if (enabled) {
+            // Opening post-RBD death with one original IRA each, a living destination and joint cash.
+            if (!RothConversionRequest.usesVersionedExecution(conversion) || pensions || life
+                    || accounts.size() != 4 || !products.contains(AccountType.ROTH_IRA)
+                    || !products.contains(AccountType.CHECKING)
+                    || assumptions.getDeathScenarioAssumptions().getDeathYear() != assumptions.getProjectionStartDate().getYear()
+                    || !ProjectionEngine.modeledPostRbd(plan)) return Optional.empty();
+            return Optional.of(DIRECT_IRA_DEATH_YEAR);
+        }
         // Only the direct pair uses ordinary pension, personal death principal or joint Brokerage
         // before the first distribution year. Expanded portfolios retain their own evidence rules.
         boolean brokerage = !deathYearPolicy && products.contains(AccountType.BROKERAGE);

@@ -58,6 +58,10 @@ class TaxConfigurationWorkspaceTest {
             var disclosure = accepted.independentTaxDisclosure();
             var header = (Label) yearly.lookup("#yearly-applied-policy");
             assertTrue(header.getText().contains(disclosure), header::getText);
+            if (accepted.annual().schemaVersion() == 9 && !accepted.rothSchedulingDisclosure().isEmpty()) {
+                assertTrue(header.getText().contains(accepted.rothSchedulingDisclosure()), header::getText);
+                assertEquals(accepted.rothConversionDisclosure(), results.prepareProjectionPdfReport().rothConversionDisclosure());
+            }
             var ledger = new AccountProjectionLedgerView(controller);
             ledger.refreshProjections();
             var technical = (TitledPane) ledger.lookup("#ledger-technical");
@@ -292,6 +296,11 @@ class TaxConfigurationWorkspaceTest {
         for (var profile : java.util.List.of("reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY")) {
             checkDetailedChanges("I05null-MI-" + profile, StateTaxJurisdiction.MI, StateTaxJurisdiction.TX);
         }
+    }
+
+    @Test
+    void scheduledDetailedChanges() throws Exception {
+        checkDetailedChanges("I05null-MI-scheduledOwner", StateTaxJurisdiction.MI, StateTaxJurisdiction.TX);
     }
 
     private void checkDetailedChanges(String id, StateTaxJurisdiction... residences) throws Exception {

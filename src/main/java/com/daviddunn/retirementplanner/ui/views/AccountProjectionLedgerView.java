@@ -243,6 +243,7 @@ public final class AccountProjectionLedgerView extends VBox {
             if (selection != null) policySummary += " | Traditional inheritance: " + selection.treatment().label();
         }
         if (snapshot.federalOnly()) policySummary += " | State and local income taxes: Disabled";
+        var conversions = snapshot.independentTaxPolicy() ? snapshot.rothConversionDisclosure() : "";
         policyDetails.setText("Projection ID: " + snapshot.id()
                 + (snapshot.federalOnly() ? "\nState and local income taxes: Disabled ($0)" : "")
                 + "\nRetained schema " + snapshot.annual().schemaVersion()
@@ -250,8 +251,7 @@ public final class AccountProjectionLedgerView extends VBox {
                 + "\nFrozen calculation: " + assumptions.getStateTaxAssumptions().jurisdiction() + " / "
                 + (snapshot.independentTaxPolicy() ? snapshot.independentTaxDisclosure()
                         : com.daviddunn.retirementplanner.domain.tax.FinancialCalculationPolicy.resolved(frozen))
-                + (snapshot.independentTaxPolicy() && (snapshot.federalOnly() || snapshot.independentEstimator())
-                        ? "\n" + snapshot.rothConversionDisclosure() : "")
+                + (conversions.isEmpty() ? "" : "\n" + conversions)
                 + (snapshot.independentTaxPolicy() && (snapshot.federalOnly() || snapshot.federalSuccessionApplied())
                         ? "\n" + snapshot.inheritancePlanningDisclosure() : "")
                 + "\nFrozen death scenario: " + death.getDeathScenario()

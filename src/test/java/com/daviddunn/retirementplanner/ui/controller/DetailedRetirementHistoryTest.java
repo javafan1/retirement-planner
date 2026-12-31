@@ -28,6 +28,24 @@ class DetailedRetirementHistoryTest {
     @TempDir Path directory;
 
     @ParameterizedTest
+    @ValueSource(strings = {"scheduledOwner", "scheduledBen"})
+    void scheduledHistory(String profile) throws Exception {
+        var id = "I05-MI-" + profile;
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var result = session.observe(id, fixtures.create(id));
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            var saved = session.controller.getAcceptedProjectionSnapshot();
+            DirectIraOracles.verifyScheduled(profile, saved);
+            ApprovedAdmissions.verifyAccepted(result, id, ApprovedAdmissions.DETAILED_CD1.get(id));
+            var output = Files.createDirectories(Path.of("target", "cd1-observations"));
+            Files.writeString(output.resolve(id + ".json"), JSON.writeValueAsString(result));
+            Files.writeString(output.resolve(id + "-annual.json"), JSON.writeValueAsString(saved.annual()));
+            StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv",
             "coupleSpouseDiesBothPensionSurv", "couplePrimaryDiesCondLife", "couplePrimaryDiesBroker"})
     void directIncomeHistory(String profile) throws Exception {
@@ -164,6 +182,46 @@ class DetailedRetirementHistoryTest {
     }
 
     @Test
+    void scheduledSamples() throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
+        var output = Files.createDirectories(Path.of("target", "cd1-samples"));
+        for (var id : List.of("I05null-MI-scheduledOwner", "I05bas-MI-scheduledBen",
+                "I05-TX-scheduledSpouseDiesOwner", "I05null-NC-scheduledSpouseDiesBen",
+                "I05-MI-scheduledCutoff", "I05bas-MI-scheduledSuccessor", "I05-MI-scheduledMissingEvidence")) {
+            var plan = fixtures.create(id).plan();
+            plan.getHousehold().peopleByOwner().forEach((owner, person) ->
+                    person.setMortalityCategory(owner == AccountOwnership.PRIMARY ? MortalityCategory.MALE : MortalityCategory.FEMALE));
+            var sample = Path.of("docs", "STATE-RESTORE-2A-samples", id + ".json");
+            var loaded = repository.load(Files.copy(sample, directory.resolve(id + ".json")));
+            assertEquals(CompleteProjectionSnapshot.freeze(plan), CompleteProjectionSnapshot.freeze(loaded));
+            try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+                var result = session.observe(id, new CompatibilityFixtures.Scenario(loaded, false));
+                Files.writeString(output.resolve(id + ".result"), JSON.writeValueAsString(result));
+                if (id.endsWith("MissingEvidence")) {
+                    assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
+                    assertEquals("SpousalIraRmdUnavailable", result.get("result"));
+                    loaded.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(
+                            fixtures.create("I05-MI-scheduledOwner").plan().getAccountPortfolio()
+                                    .getAccounts().getFirst().getOpeningRmdAccountData());
+                    assertEquals("CALCULATED", session.observe(id, new CompatibilityFixtures.Scenario(loaded, false)).get("outcome"));
+                    continue;
+                }
+                assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                var saved = session.controller.getAcceptedProjectionSnapshot();
+                if (id.endsWith("Successor")) {
+                    assertTrue(saved.restoreProjection().getYears().getLast().getIncomeSources().stream()
+                            .anyMatch(s -> s.successorConversion().isPresent()));
+                    assertTrue(saved.rothConversionDisclosure().contains("successor sources $70,911.75"));
+                    StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+                } else if (id.endsWith("Cutoff")) {
+                    assertTrue(saved.annual().years().stream().allMatch(y -> y.roth().signum() == 0));
+                } else DirectIraOracles.verifyScheduled(id, saved);
+            }
+        }
+    }
+
+    @Test
     void directIncomeSamples() throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
@@ -284,8 +342,15 @@ class DetailedRetirementHistoryTest {
         compareAcrossStates(profile, true);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"scheduledOwner", "scheduledBen", "scheduledSpouseDiesOwner", "scheduledSpouseDiesBen"})
+    void scheduledMatrix(String profile) throws Exception {
+        compareAcrossStates(profile, true);
+    }
+
     private void compareAcrossStates(String profile, boolean direct) throws Exception {
-        boolean income = direct && !profile.contains("Young") && !profile.contains("Rmd");
+        boolean scheduled = profile.startsWith("scheduled");
+        boolean income = direct && !scheduled && !profile.contains("Young") && !profile.contains("Rmd");
         var fixtures = new CompatibilityFixtures(directory);
         try (var on = new TaxCompatibilityTest.Session(directory, true);
              var off = new TaxCompatibilityTest.Session(directory, false)) {
@@ -300,7 +365,10 @@ class DetailedRetirementHistoryTest {
                 var estimated = off.controller.getAcceptedProjectionSnapshot();
                 assertEquals(21, estimated.annual().schemaVersion());
                 assertEquals(control.annual().accounts(), estimated.annual().accounts());
-                if (income) {
+                if (scheduled) {
+                    DirectIraOracles.verifyScheduled(profile, control);
+                    DirectIraOracles.verifyScheduled(profile, estimated);
+                } else if (income) {
                     DirectIraOracles.verifyIncome(profile, control);
                     DirectIraOracles.verifyIncome(profile, estimated);
                 } else if (direct) {
@@ -322,6 +390,11 @@ class DetailedRetirementHistoryTest {
                             case "I05bas" -> FinancialCalculationMode.BASIC;
                             default -> FinancialCalculationMode.ADVANCED;
                         }, plan.getFinancialCalculationMode(), id);
+                        if (scheduled) {
+                            var setup = com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.scheduling(plan, false);
+                            assertTrue(setup.supported(), setup::guidance);
+                            assertEquals(profile.endsWith("Owner"), setup.survivorIra());
+                        }
                         var input = FinancialCapabilityResolution.Inputs.capture(plan, session == on);
                         assertNull(input.preference());
                         var capability = input.resolve();
@@ -372,9 +445,10 @@ class DetailedRetirementHistoryTest {
                         assertEquals(plan.getFinancialCalculationMode(), saved.restoreInputs().getFinancialCalculationMode());
                         if (reference == null) {
                             if (direct) {
-                                if (income) DirectIraOracles.verifyIncome(profile, saved);
+                                if (scheduled) DirectIraOracles.verifyScheduled(profile, saved);
+                                else if (income) DirectIraOracles.verifyIncome(profile, saved);
                                 else DirectIraOracles.verify(profile, saved);
-                                var output = Files.createDirectories(Path.of("target", income ? "2acc-matrix" : "2acb-matrix"));
+                                var output = Files.createDirectories(Path.of("target", scheduled ? "cd1-matrix" : income ? "2acc-matrix" : "2acb-matrix"));
                                 Files.writeString(output.resolve(code + "-" + profile + ".json"),
                                         JSON.writeValueAsString(saved.annual()));
                             } else {

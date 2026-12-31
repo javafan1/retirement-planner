@@ -324,17 +324,19 @@ public class MixedFederalRestorationTest {
     }
 
     public static RetirementPlan spousalIra(boolean beneficiary, boolean brokerage) {
-        return spousalIra(beneficiary, brokerage, 1970, "100000");
+        return scheduledIra(true, beneficiary, brokerage, 1970, "100000");
     }
 
-    private static RetirementPlan spousalIra(boolean beneficiary, boolean brokerage, int survivorBirth, String survivorBalance) {
-        var plan = SpousalIraDeathYearExecutionTest.opening(true, beneficiary, 2040, "808000", survivorBalance, 1960, survivorBirth);
+    public static RetirementPlan scheduledIra(boolean primaryDies, boolean beneficiary, boolean brokerage,
+            int survivorBirth, String survivorBalance) {
+        var plan = SpousalIraDeathYearExecutionTest.opening(primaryDies, beneficiary, 2040, "808000", survivorBalance, 1960, survivorBirth);
         plan.setFinancialCalculationMode(FinancialCalculationMode.ADVANCED);
         var portfolio = plan.getAccountPortfolio();
         portfolio.getAccounts().stream().filter(a -> a.getType() == AccountType.ROTH_IRA).toList()
                 .forEach(portfolio::removeAccount);
-        portfolio.addAccount(AccountFactory.create(AccountType.ROTH_IRA, "Surviving spouse Roth IRA",
-                AccountOwnership.SPOUSE, new BigDecimal("10000")));
+        portfolio.addAccount(AccountFactory.create(AccountType.ROTH_IRA,
+                primaryDies ? "Surviving spouse Roth IRA" : "Surviving primary Roth IRA",
+                primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, new BigDecimal("10000")));
         if (brokerage) portfolio.addAccount(AccountFactory.create(AccountType.BROKERAGE, "Synthetic joint Brokerage",
                 AccountOwnership.JOINT, new BigDecimal("100000")));
         plan.setRothConversionRequest(new RothConversionRequest(true, 2040, new BigDecimal("20000"), null,
@@ -362,7 +364,7 @@ public class MixedFederalRestorationTest {
     }
 
     public static RetirementPlan cutoff() {
-        return spousalIra(true, true, 1965, "246000");
+        return scheduledIra(true, true, true, 1965, "246000");
     }
 
     public static RetirementPlan reportedMichigan(boolean beneficiary) {

@@ -59,7 +59,7 @@ public final class CompatibilityFixtures {
         String profile = parts[2];
         var plan = build(profile, parts.length == 5 ? AccountType.valueOf(parts[3]) : null,
                 parts.length == 5 ? AccountOwnership.valueOf(parts[4]) : PRIMARY);
-        if (route.endsWith("null") && (profile.equals("strictSavings") || profile.equals("sixFamily")
+        if (route.endsWith("null") && (profile.startsWith("scheduled") || profile.equals("strictSavings") || profile.equals("sixFamily")
                 || profile.startsWith("positive") || profile.startsWith("reported") || profile.startsWith("all18"))) {
             // These historical builders supply a mode. The independent absent-field control omits it.
             plan.copyFinancialCalculationModeFrom(build("single", null, PRIMARY));
@@ -186,7 +186,24 @@ public final class CompatibilityFixtures {
                     new EconomicAssumptions(ZERO, ZERO, ZERO, ZERO)));
             return p;
         }
-        if (profile.startsWith("scheduled")) return MixedFederalRestorationTest.spousalIra(profile.endsWith("Ben"), false);
+        if (profile.equals("scheduledCutoff")) {
+            return MixedFederalRestorationTest.scheduledIra(true, true, false, 1965, "246000");
+        }
+        if (profile.equals("scheduledSuccessor")) {
+            var plan = EstimatorSuccessionTest.fill(true, TRADITIONAL_IRA, RothConversionStrategy.FILL_22_PERCENT_BRACKET);
+            var portfolio = plan.getAccountPortfolio();
+            portfolio.getAccounts().stream().filter(a -> a.getType() == ROTH_IRA && a.getOwnership() == PRIMARY)
+                    .toList().forEach(portfolio::removeAccount);
+            plan.setBasicStateTaxEstimatorAssumptions(null);
+            return plan;
+        }
+        if (profile.equals("scheduledMissingEvidence")) {
+            var plan = MixedFederalRestorationTest.spousalIra(false, false);
+            plan.getAccountPortfolio().getAccounts().getFirst().setOpeningRmdAccountData(null);
+            return plan;
+        }
+        if (profile.startsWith("scheduled")) return MixedFederalRestorationTest.scheduledIra(
+                !profile.contains("SpouseDies"), profile.endsWith("Ben"), false, 1970, "100000");
         if (profile.startsWith("all18")) return MixedFederalRestorationTest.mixed(!profile.contains("SpouseDies"),
                 profile.endsWith("Ben"));
         if (profile.equals("cutoff")) return MixedFederalRestorationTest.cutoff();

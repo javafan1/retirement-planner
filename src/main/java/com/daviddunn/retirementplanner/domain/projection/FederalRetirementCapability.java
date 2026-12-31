@@ -126,8 +126,13 @@ public record FederalRetirementCapability(
             if (policy.estimatorRequested()) {
                 return setup(plan, ProjectionEngine.requireIndependentEstimatedHousehold(plan));
             }
-            if (DetailedRetirementProfile.select(plan).orElse(null) == DetailedRetirementProfile.EXPANDED_SUCCESSION) {
+            var detailed = DetailedRetirementProfile.select(plan).orElse(null);
+            if (detailed == DetailedRetirementProfile.EXPANDED_SUCCESSION
+                    || detailed == DetailedRetirementProfile.DIRECT_IRA_DEATH_YEAR && RothConversionRequest.usesVersionedExecution(request)) {
                 return setup(plan, new ProjectionEngine().requireDetailedRetirement(plan));
+            }
+            if (policy.detailedWithoutNiit() && RothConversionRequest.usesVersionedExecution(request)) {
+                throw new IllegalArgumentException("This Detailed retirement profile does not support version-1 Roth scheduling.");
             }
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {
                 throw new IllegalArgumentException("Federal rollover and scheduling require state tax OFF.");
