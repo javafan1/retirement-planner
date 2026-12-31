@@ -6,6 +6,8 @@ import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.PensionPlanClassification;
 import com.daviddunn.retirementplanner.domain.model.*;
+import com.daviddunn.retirementplanner.ui.ProjectionFailureMessages;
+import com.daviddunn.retirementplanner.domain.tax.state.StateTaxUnavailableException;
 import com.daviddunn.retirementplanner.ui.views.CompatibilityLedger;
 import com.daviddunn.retirementplanner.domain.tax.state.StateTaxCalculationStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,6 +21,8 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.TimeUnit;
 
 import static java.math.BigDecimal.ZERO;
 import static org.junit.jupiter.api.Assertions.*;
@@ -26,6 +30,71 @@ import static org.junit.jupiter.api.Assertions.*;
 class DetailedRetirementHistoryTest {
     private static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule());
     @TempDir Path directory;
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PA", "IA"})
+    void pensionRefusalRetainsAcceptedProjection(String code) throws Exception {
+        var state = StateTaxJurisdiction.valueOf(code);
+        var id = "I05null-MI-coupleSpouseDiesFullNoBenefitSchedBen";
+        var plan = new CompatibilityFixtures(directory).create(id).plan();
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var controller = session.controller;
+            controller.newPlan(plan);
+            for (boolean accepted : List.of(false, true)) {
+                if (accepted) {
+                    plan.setPlanningAssumptions(plan.getPlanningAssumptions()
+                            .withStateTaxAssumptions(StateTaxAssumptions.michigan()));
+                    controller.markModified();
+                    var recovery = controller.beginIndependentTaxProjection();
+                    recovery.completion().toCompletableFuture().get(60, TimeUnit.SECONDS);
+                    assertEquals("ACCEPTED", controller.finishControlledArkansasProjection(recovery).name());
+                }
+                var previous = controller.getAcceptedProjectionSnapshot();
+                assertEquals(accepted, previous != null);
+                plan.setPlanningAssumptions(plan.getPlanningAssumptions()
+                        .withStateTaxAssumptions(StateTaxAssumptions.simplified(state)));
+                controller.markModified();
+                var run = controller.beginIndependentTaxProjection();
+                run.completion().handle((value, failure) -> null).toCompletableFuture().get(60, TimeUnit.SECONDS);
+                var failure = assertThrows(CompletionException.class,
+                        () -> controller.finishControlledArkansasProjection(run)).getCause();
+                assertSame(previous, controller.getAcceptedProjectionSnapshot());
+                var unavailable = assertInstanceOf(StateTaxUnavailableException.class, failure);
+                var message = ProjectionFailureMessages.detailedFailure(plan, unavailable, previous != null);
+                assertTrue(message.contains(state.displayName() + " in 2034"), message);
+                assertTrue(message.contains("MISSING_RETIREMENT_QUALIFICATION"), message);
+                assertEquals(accepted, message.endsWith("Previous results retained."));
+                for (var text : List.of(message, ProjectionFailureMessages.stateTaxUnavailableMessage(unavailable).orElseThrow())) {
+                    assertTrue(text.contains("cannot verify whether the pension plan qualifies"), text);
+                    assertTrue(text.contains("No selection or date in the current Pension editor"), text);
+                    assertFalse(text.contains("survivor"), text);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
+            "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen",
+            "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "couplePrimaryDiesFullNoBenefitSchedOwner",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedBen", "coupleSpouseDiesFullNoBenefitSchedBen"})
+    void originalRothHistory(String profile) throws Exception {
+        var id = "I05-MI-" + profile;
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var result = session.observe(id, fixtures.create(id));
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            var saved = session.controller.getAcceptedProjectionSnapshot();
+            assertEquals(22, saved.annual().schemaVersion());
+            DirectIraOracles.verifyOriginalRoth(profile, saved);
+            ApprovedAdmissions.verifyAccepted(result, id, ApprovedAdmissions.DETAILED_CD2.get(id));
+            var output = Files.createDirectories(Path.of("target", "cd2-observations"));
+            Files.writeString(output.resolve(id + ".json"), JSON.writeValueAsString(result));
+            Files.writeString(output.resolve(id + "-annual.json"), JSON.writeValueAsString(saved.annual()));
+            StateAdmissionTest.verifyHistory(directory, session.controller, saved);
+        }
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"scheduledOwner", "scheduledBen"})
@@ -153,7 +222,8 @@ class DetailedRetirementHistoryTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"couplePrimaryDiesPensionSurv", "couplePrimaryDiesPensionSurvBen",
-            "coupleSpouseDiesBothPensionSurv", "coupleSpouseDiesBothPensionSurvBen"})
+            "coupleSpouseDiesBothPensionSurv", "coupleSpouseDiesBothPensionSurvBen",
+            "couplePrimaryDiesFullNoBenefitSchedOwner", "coupleSpouseDiesFullNoBenefitSchedBen"})
     void alabamaClassifiedPensions(String profile) throws Exception {
         var fixtures = new CompatibilityFixtures(directory);
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
@@ -167,7 +237,8 @@ class DetailedRetirementHistoryTest {
                     var result = session.observe(id, scenario);
                     assertEquals("CALCULATED", result.get("outcome"), result::toString);
                     var saved = session.controller.getAcceptedProjectionSnapshot();
-                    DirectIraOracles.verifyIncome(profile, saved);
+                    if (profile.contains("Sched")) DirectIraOracles.verifyOriginalRoth(profile, saved);
+                    else DirectIraOracles.verifyIncome(profile, saved);
                     for (var year : saved.annual().years()) {
                         year.sources().stream().filter(s -> s.pension() != null)
                                 .forEach(s -> assertEquals(type, s.pension().planClassification()));
@@ -178,6 +249,46 @@ class DetailedRetirementHistoryTest {
                     }
                 }
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "I05null-MI-couplePrimaryDiesRmdConvertSched", "I05bas-TX-coupleSpouseDiesRmdConvertSchedBen",
+            "I05-NC-couplePrimaryDiesRmdConvertSchedBen", "I05-MI-coupleSpouseDiesRmdConvertSched",
+            "I05bas-MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "I05null-MI-coupleSpouseDiesFullNoBenefitSchedBen",
+            "I05-PA-couplePrimaryDiesFullNoBenefitSchedOwner"})
+    void originalRothSamples(String id) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        var repository = new com.daviddunn.retirementplanner.persistence.JsonRetirementPlanRepository();
+        var output = Files.createDirectories(Path.of("target", "cd2-samples"));
+        var plan = fixtures.create(id).plan();
+        plan.getHousehold().peopleByOwner().forEach((owner, person) ->
+                person.setMortalityCategory(owner == AccountOwnership.PRIMARY ? MortalityCategory.MALE : MortalityCategory.FEMALE));
+        var sample = Path.of("docs", "STATE-RESTORE-2A-GROUP-C-D2-samples", id + ".json");
+        var loaded = repository.load(Files.copy(sample, directory.resolve(id + ".json")));
+        assertEquals(CompleteProjectionSnapshot.freeze(plan), CompleteProjectionSnapshot.freeze(loaded));
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            var scenario = new CompatibilityFixtures.Scenario(loaded, false);
+            var result = session.observe(id, scenario);
+            if (id.contains("-PA-")) {
+                assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
+                assertTrue(result.get("msg").toString().contains("MISSING_RETIREMENT_QUALIFICATION"));
+                loaded.setPlanningAssumptions(loaded.getPlanningAssumptions().withStateTaxAssumptions(StateTaxAssumptions.michigan()));
+                result = session.observe(id, scenario);
+            }
+            assertEquals("CALCULATED", result.get("outcome"), result::toString);
+            Files.writeString(output.resolve(id + ".result"), JSON.writeValueAsString(result));
+            var saved = session.controller.getAcceptedProjectionSnapshot();
+            DirectIraOracles.verifyOriginalRoth(id, saved);
+            money(switch (id.split("-")[1]) {
+                case "NC" -> "943748.07";
+                case "TX" -> "948589.25";
+                case "PA" -> "1416903.84"; // Recovered in Michigan
+                case "MI" -> id.contains("Full") ? id.contains("NoPen") ? "1232609.37" : "1406991.18"
+                        : id.contains("PrimaryDies") ? "950705.87" : "953942.42";
+                default -> throw new AssertionError(id);
+            }, saved.annual().years().getLast().ending());
         }
     }
 
@@ -348,9 +459,22 @@ class DetailedRetirementHistoryTest {
         compareAcrossStates(profile, true);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
+            "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen",
+            "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "couplePrimaryDiesFullNoBenefitSchedOwner",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedBen", "coupleSpouseDiesFullNoBenefitSchedBen",
+            "couplePrimaryDiesFullNoBenefitNoPenSchedBen", "couplePrimaryDiesFullNoBenefitSchedBen",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedOwner", "coupleSpouseDiesFullNoBenefitSchedOwner"})
+    void originalRothMatrix(String profile) throws Exception {
+        compareAcrossStates(profile, true);
+    }
+
     private void compareAcrossStates(String profile, boolean direct) throws Exception {
         boolean scheduled = profile.startsWith("scheduled");
-        boolean income = direct && !scheduled && !profile.contains("Young") && !profile.contains("Rmd");
+        boolean originalRoth = profile.contains("Sched");
+        boolean income = direct && !originalRoth && !scheduled && !profile.contains("Young") && !profile.contains("Rmd");
         var fixtures = new CompatibilityFixtures(directory);
         try (var on = new TaxCompatibilityTest.Session(directory, true);
              var off = new TaxCompatibilityTest.Session(directory, false)) {
@@ -365,7 +489,10 @@ class DetailedRetirementHistoryTest {
                 var estimated = off.controller.getAcceptedProjectionSnapshot();
                 assertEquals(21, estimated.annual().schemaVersion());
                 assertEquals(control.annual().accounts(), estimated.annual().accounts());
-                if (scheduled) {
+                if (originalRoth) {
+                    DirectIraOracles.verifyOriginalRoth(profile, control);
+                    DirectIraOracles.verifyOriginalRoth(profile, estimated);
+                } else if (scheduled) {
                     DirectIraOracles.verifyScheduled(profile, control);
                     DirectIraOracles.verifyScheduled(profile, estimated);
                 } else if (income) {
@@ -380,6 +507,8 @@ class DetailedRetirementHistoryTest {
                         && List.of("PA", "IA", "KY", "GA", "OK", "MS", "AL").contains(code);
                 if (income) refused = code.equals("PA") || code.equals("IA")
                         || code.equals("AL") && profile.contains("Pension");
+                if (originalRoth) refused = profile.contains("Full") && !profile.contains("NoPen")
+                        && List.of("PA", "IA", "AL").contains(code);
                 CompleteProjectionSnapshot reference = null;
                 for (var route : List.of("I05null", "I05bas", "I05")) {
                     for (var session : List.of(off, on)) {
@@ -390,17 +519,17 @@ class DetailedRetirementHistoryTest {
                             case "I05bas" -> FinancialCalculationMode.BASIC;
                             default -> FinancialCalculationMode.ADVANCED;
                         }, plan.getFinancialCalculationMode(), id);
-                        if (scheduled) {
+                        if (scheduled || originalRoth) {
                             var setup = com.daviddunn.retirementplanner.domain.roth.RothConversionConfiguration.scheduling(plan, false);
                             assertTrue(setup.supported(), setup::guidance);
-                            assertEquals(profile.endsWith("Owner"), setup.survivorIra());
+                            assertEquals(!profile.endsWith("Ben"), setup.survivorIra());
                         }
                         var input = FinancialCapabilityResolution.Inputs.capture(plan, session == on);
                         assertNull(input.preference());
                         var capability = input.resolve();
                         var result = session.observe(id, new CompatibilityFixtures.Scenario(plan, session == on));
                         assertEquals(input.document(), CompleteProjectionSnapshot.freeze(plan), id);
-                        if (income && refused) {
+                        if ((income || originalRoth) && refused) {
                             assertEquals("EXPECTED_REFUSAL", result.get("outcome"), result::toString);
                             var message = result.get("msg").toString();
                             if (profile.contains("Life")) {
@@ -409,13 +538,13 @@ class DetailedRetirementHistoryTest {
                             } else {
                                 assertEquals(FinancialCapabilityResolution.Boundary.EXECUTION_REQUIRED, capability.boundary());
                                 assertEquals("StateTaxUnavailableException", result.get("result"), result::toString);
-                                assertTrue(message.contains(state.displayName() + " in 2026"), message);
+                                assertTrue(message.contains(state.displayName() + (originalRoth ? " in 2034" : " in 2026")), message);
                                 var reason = code.equals("AL") ? "DB-versus-DC" : profile.contains("Broker")
                                         ? "MISSING_DISTRIBUTION_BASIS" : "MISSING_RETIREMENT_QUALIFICATION";
                                 assertTrue(message.contains(reason), message);
                             }
                             if (route.equals("I05") && session == off) {
-                                var output = Files.createDirectories(Path.of("target", "2acc-matrix"));
+                                var output = Files.createDirectories(Path.of("target", originalRoth ? "cd2-matrix" : "2acc-matrix"));
                                 Files.writeString(output.resolve(code + "-" + profile + ".json"), JSON.writeValueAsString(result));
                             }
                             continue;
@@ -445,10 +574,11 @@ class DetailedRetirementHistoryTest {
                         assertEquals(plan.getFinancialCalculationMode(), saved.restoreInputs().getFinancialCalculationMode());
                         if (reference == null) {
                             if (direct) {
-                                if (scheduled) DirectIraOracles.verifyScheduled(profile, saved);
+                                if (originalRoth) DirectIraOracles.verifyOriginalRoth(profile, saved);
+                                else if (scheduled) DirectIraOracles.verifyScheduled(profile, saved);
                                 else if (income) DirectIraOracles.verifyIncome(profile, saved);
                                 else DirectIraOracles.verify(profile, saved);
-                                var output = Files.createDirectories(Path.of("target", scheduled ? "cd1-matrix" : income ? "2acc-matrix" : "2acb-matrix"));
+                                var output = Files.createDirectories(Path.of("target", originalRoth ? "cd2-matrix" : scheduled ? "cd1-matrix" : income ? "2acc-matrix" : "2acb-matrix"));
                                 Files.writeString(output.resolve(code + "-" + profile + ".json"),
                                         JSON.writeValueAsString(saved.annual()));
                             } else {
@@ -463,6 +593,7 @@ class DetailedRetirementHistoryTest {
                                 // Direct cases check each obligation against its own prior balance.
                                 if (!direct) assertEquals(other.beneficiaryIraObligations(), detail.beneficiaryIraObligations());
                                 assertEquals(other.beneficiary401kObligations(), detail.beneficiary401kObligations());
+                                if (originalRoth) assertEquals(other.rothSuccession(), detail.rothSuccession());
                                 if (other.rothSuccession() != null) {
                                     assertEquals(other.rothSuccession().transfers(), detail.rothSuccession().transfers());
                                 }

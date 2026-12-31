@@ -16,7 +16,8 @@ final class SocialSecurityAnalysisFailurePresentation {
                 return shortage.getMessage() + " Previous successful results were retained.";
             }
             if (cause instanceof com.daviddunn.retirementplanner.domain.tax.state.StateTaxUnavailableException unavailable) {
-                return unavailable.getMessage() + " No completed state-tax-dependent analysis is available. "
+                return com.daviddunn.retirementplanner.ui.ProjectionFailureMessages.stateTaxReason(unavailable)
+                        + " No completed state-tax-dependent analysis is available. "
                         + "The previous result has been preserved.";
             }
         }

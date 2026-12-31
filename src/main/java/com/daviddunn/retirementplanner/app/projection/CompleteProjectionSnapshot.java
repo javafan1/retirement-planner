@@ -500,7 +500,8 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
                 case IRA_SUCCESSION, DIRECT_IRA ->
                         RetainedProjectionSnapshot.captureSpousalSuccessorOrdinary(completed.projection());
                 case DIRECT_IRA_DEATH_YEAR -> RetainedProjectionSnapshot.captureSpousalIraDeathYear(completed.projection());
-                case EXPANDED_SUCCESSION -> RetainedProjectionSnapshot.captureDetailedRetirement(completed);
+                case EXPANDED_SUCCESSION, SCHEDULED_ORIGINAL_ROTH_IRA ->
+                        RetainedProjectionSnapshot.captureDetailedRetirement(completed);
             };
         }
         return RetainedProjectionSnapshot.capture(completed.projection());
@@ -1316,8 +1317,10 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
 
     private String recordedInheritancePlanningDisclosure() {
         if (independentDetailedSuccession()) {
-            return annual.rothSuccession() == null ? ""
-                    : "Each employer position pays its own minimum before any eligible rollover. "
+            var evidence = annual.rothSuccession();
+            if (evidence == null) return "";
+            return (evidence.transfers().isEmpty() ? ""
+                    : "Each employer position pays its own minimum before any eligible rollover. ")
                     + rothSuccessionDisclosure();
         }
         if (version == FROZEN_INDEPENDENT_FEDERAL_VERSION) {

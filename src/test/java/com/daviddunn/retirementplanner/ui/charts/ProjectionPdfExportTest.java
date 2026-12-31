@@ -1127,6 +1127,17 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, "1,198.50", "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "couplePrimaryDiesRmdConvertSched,'1,424.08'", "couplePrimaryDiesRmdConvertSchedBen,'1,150.34'",
+            "coupleSpouseDiesRmdConvertSched,0.00", "coupleSpouseDiesRmdConvertSchedBen,'1,256.34'",
+            "couplePrimaryDiesFullNoBenefitNoPenSchedOwner,'1,461.22'", "couplePrimaryDiesFullNoBenefitSchedOwner,'2,558.50'",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedBen,'1,256.34'", "coupleSpouseDiesFullNoBenefitSchedBen,'2,558.50'"})
+    void originalRothReportsFollowBothSavedSwaps(String profile, String tax,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1199,7 +1210,31 @@ class ProjectionPdfExportTest {
                                 + (expected.restoreInputs().getPlanningAssumptions().getDeathScenarioAssumptions().getDeathYear() + 1)), pdf);
                         com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.verifySuccession(current);
                     }
-                    if (expected.annual().rothSuccession() != null) {
+                    if (id.contains("Sched")) {
+                        var normalized = pdf.replaceAll("\\s+", " ");
+                        var survivor = id.contains("PrimaryDies") ? "SPOUSE" : "PRIMARY";
+                        assertTrue(normalized.contains("became owned by " + survivor + " on 2036-01-01"), pdf);
+                        assertTrue(normalized.contains("Applied Roth schedule 2035"), pdf);
+                        assertTrue(normalized.contains("original sources $75,000.00"), pdf);
+                        assertTrue(normalized.contains("Original source "), pdf);
+                        assertFalse(normalized.contains("Each employer position"), pdf);
+                        assertFalse(normalized.contains("Tax-free Roth rollover"), pdf);
+                        if (id.contains("Full")) {
+                            assertTrue(normalized.contains("Brokerage basis is unknown"), pdf);
+                            assertTrue(normalized.contains("Ending Social Security Benefits: $18,360"), pdf);
+                            assertTrue(normalized.contains("Ending Total Income: $" + (id.contains("NoPen") ? "18,360" : "72,360")), pdf);
+                            assertTrue(normalized.contains("Original owner: JOINT. Effective owner: " + survivor
+                                    + " from January 1, 2035"), pdf);
+                        }
+                        var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                        yearly.load(controller.peekCurrentProjection(), current.restoreNonInvestable(), current);
+                        var header = (javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy");
+                        assertEquals(expected.yearlyFederalDisclosure(), header.getText());
+                        assertTrue(header.getText().contains(expected.rothSchedulingDisclosure()));
+                        assertTrue(header.getText().contains("became owned by " + survivor));
+                        assertEquals(expected.rothConversionDisclosure(), summary.prepareProjectionPdfReport().rothConversionDisclosure());
+                    } else if (expected.annual().rothSuccession() != null) {
+                        assertTrue(pdf.contains("Each employer position"), pdf);
                         assertTrue(pdf.contains("Tax-free Roth rollover"), pdf);
                         assertTrue(pdf.contains("2041-01-01"), pdf);
                     }
@@ -1223,7 +1258,10 @@ class ProjectionPdfExportTest {
                 var technical = (javafx.scene.control.TitledPane) ledger.lookup("#ledger-technical");
                 var details = ((javafx.scene.control.Label) technical.getContent()).getText();
                 assertTrue(details.contains(expected.independentTaxDisclosure()), details);
-                if (id.contains("-scheduled")) assertTrue(details.contains(expected.rothConversionDisclosure()), details);
+                if (id.contains("-scheduled") || id.contains("Sched")) {
+                    assertTrue(details.contains(expected.rothConversionDisclosure()), details);
+                    assertTrue(details.contains(expected.inheritancePlanningDisclosure()), details);
+                }
                 assertTrue(details.contains(expected.id().toString()), details);
             });
         }

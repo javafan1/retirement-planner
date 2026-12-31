@@ -2,6 +2,7 @@ package com.daviddunn.retirementplanner.persistence;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult;
+import com.daviddunn.retirementplanner.domain.projection.RothSuccessionExecutionEvidence;
 import com.daviddunn.retirementplanner.domain.rules.BasicEstimatedGovernmentRules;
 import com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -22,7 +23,12 @@ class DetailedRetirementEvidenceTest {
     private final AnalysisSnapshotCodec codec = new AnalysisSnapshotCodec();
 
     @ParameterizedTest
-    @ValueSource(strings = {"scheduledOwner", "scheduledBen", "reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
+    @ValueSource(strings = {
+            "couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
+            "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen",
+            "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "couplePrimaryDiesFullNoBenefitSchedOwner",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedBen", "coupleSpouseDiesFullNoBenefitSchedBen",
+            "scheduledOwner", "scheduledBen", "reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY",
             "couplePrimaryDiesYoung", "couplePrimaryDiesRmd", "couplePrimaryDiesRmdBen",
             "coupleSpouseDiesRmdBen", "coupleSpouseDiesRmdPost",
             "couplePrimaryDiesPension", "couplePrimaryDiesPensionSurv", "coupleSpouseDiesBothPensionSurv",
@@ -44,7 +50,77 @@ class DetailedRetirementEvidenceTest {
         reject(document, a -> ((ObjectNode) a.at("/years/0/balances/0")).put("endingBalance", 0));
         reject(document, a -> ((ObjectNode) a.at("/years/0/sources/0")).put("niit", 0));
         reject(document, a -> a.put("schemaVersion", 20));
-        if (profile.startsWith("scheduled")) {
+        if (saved.annual().schemaVersion() == 22) {
+            assertThrows(IllegalArgumentException.class, saved.annual()::restoreProjection);
+            reject(document, a -> ((ObjectNode) a.at("/years/1/state")).put("method", "EFFECTIVE_RATE_OVERRIDE"));
+            reject(document, a -> ((ObjectNode) a.at("/years/1")).putObject("basicEstimate"));
+        }
+        if (profile.contains("Sched")) {
+            reject(document, a -> a.put("schemaVersion", 9));
+            reject(document, a -> a.remove("rothSuccession"));
+            reject(document, a -> ((ObjectNode) a.get("rothSuccession"))
+                    .put("policy", RothSuccessionExecutionEvidence.EMPLOYER_SUCCESSION));
+            reject(document, a -> ((ObjectNode) a.get("rothSuccession")).put("traditionalPolicy", "NONE"));
+            reject(document, a -> ((ArrayNode) a.at("/rothSuccession/ownAccounts")).removeAll());
+            reject(document, a -> ((ArrayNode) a.at("/rothSuccession/ownAccounts"))
+                    .add(a.at("/rothSuccession/ownAccounts/0").deepCopy()));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0/source")).put("account", 0));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0")).put("originalOwner", "JOINT"));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0")).put("survivor", "JOINT"));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0")).put("openingPrincipal", 49999));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0")).put("modeledDeathYear", 2034));
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/ownAccounts/0")).put("effectiveDate", "2035-01-01"));
+            reject(document, a -> {
+                var accounts = (ArrayNode) a.required("accounts");
+                accounts.insert(0, accounts.remove(1));
+            });
+            reject(document, a -> a.putArray("beneficiary401kObligations"));
+            reject(document, a -> a.putArray("spousal401kRollovers"));
+            reject(document, a -> ((ObjectNode) a.at("/accounts/0")).put("type", "TRADITIONAL_401K"));
+            reject(document, a -> ((ObjectNode) a.at("/years/2/state")).put("jurisdiction", "FL"));
+            reject(document, a -> ((ObjectNode) a.at("/years/2/state")).put("status", "UNAVAILABLE"));
+            reject(document, a -> ((ObjectNode) a.at("/years/2")).put("year", 2035));
+            reject(document, a -> ((ObjectNode) a.at("/years/2/sources/0")).put("calculationMode", "BASIC"));
+            for (var field : java.util.List.of("requestedRoth", "roth", "spouseRoth", "primaryRoth", "rmdDuring",
+                    "rmdBefore", "taxFunding", "retainedEnding", "federalTax", "stateTax")) {
+                reject(document, a -> ((ObjectNode) a.at("/years/1")).put(field, 1));
+            }
+            reject(document, a -> ((ObjectNode) a.at("/years/1/settlement")).put("incomeTaxes", 1));
+            reject(document, a -> ((ObjectNode) a.at("/years/1/medicare")).put("participants", 2));
+            reject(document, a -> {
+                var sources = (ArrayNode) a.at("/years/1/sources");
+                sources.insert(0, sources.remove(1));
+            });
+            var rows = saved.annual().years().get(1).sources();
+            int conversion = rows.indexOf(rows.stream().filter(s -> s.destination() != null).findFirst().orElseThrow());
+            String receipt = "/years/1/sources/" + conversion;
+            reject(document, a -> ((ArrayNode) a.at("/years/1/sources")).remove(conversion));
+            reject(document, a -> ((ObjectNode) a.at(receipt)).put("owner", "JOINT"));
+            reject(document, a -> ((ObjectNode) a.at(receipt + "/account")).put("account", profile.contains("PrimaryDies") ? 0 : 1));
+            reject(document, a -> ((ObjectNode) a.at(receipt + "/destination")).put("account",
+                    saved.annual().rothSuccession().ownAccounts().getFirst().source().account()));
+            if (profile.endsWith("Ben")) {
+                reject(document, a -> a.remove("beneficiaryIraObligations"));
+                for (var field : java.util.List.of("firstDistributionYear", "divisor", "priorBalance", "requiredAmount")) {
+                    reject(document, a -> ((ObjectNode) a.at("/beneficiaryIraObligations/0")).put(field, 1));
+                }
+            }
+            if (profile.contains("Full")) {
+                reject(document, a -> ((ObjectNode) a.at("/years/1/socialSecurity")).put("householdBenefit", 1));
+                for (int position : new int[]{2, 3}) {
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/balances/" + position)).remove("taxableSuccession"));
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/balances/" + position)).put("endingBalance", 1));
+                }
+                if (profile.contains("NoPen")) {
+                    reject(document, a -> ((ObjectNode) a.at("/years/0/sources/2/account")).put("account", 2));
+                } else {
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/sources/3/pension")).put("survivor", 1));
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/sources/3")).put("owner", "JOINT"));
+                    reject(document, a -> ((ObjectNode) a.at("/years/1/state/michigan/decisions/2"))
+                            .put("qualification", "QUALIFYING"));
+                }
+            }
+        } else if (profile.startsWith("scheduled")) {
             reject(document, a -> a.put("schemaVersion", 8));
             reject(document, a -> ((ObjectNode) a.at("/accounts/0/openingRmd")).put("priorBalance", 1));
             for (var field : java.util.List.of("requestedRoth", "roth", "spouseRoth", "primaryRoth", "rmdDuring",
@@ -111,6 +187,10 @@ class DetailedRetirementEvidenceTest {
             reject(document, a -> a.put("schemaVersion", 1));
             if (profile.endsWith("Ben")) reject(document, a -> a.remove("beneficiaryIraObligations"));
         } else if (profile.startsWith("all18")) {
+            reject(document, a -> ((ObjectNode) a.get("rothSuccession"))
+                    .put("policy", RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY));
+            reject(document, a -> ((ObjectNode) a.at("/years/0")).put("roth", 1));
+            reject(document, a -> ((ObjectNode) a.at("/years/0")).put("requestedRoth", 1));
             reject(document, a -> a.remove("rothSuccession"));
             reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0")).put("amount", 1));
             reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0/authorization"))
@@ -122,6 +202,8 @@ class DetailedRetirementEvidenceTest {
             reject(document, a -> ((ObjectNode) a.at("/years/0/state/michigan/decisions/0"))
                     .put("qualification", "QUALIFYING"));
         } else {
+            reject(document, a -> ((ObjectNode) a.at("/years/0")).put("requestedRoth", 1));
+            reject(document, a -> ((ObjectNode) a.at("/years/0")).put("roth", 1));
             reject(document, a -> ((ObjectNode) a.at("/accounts/0")).put("type", "SIMPLE_IRA"));
             reject(document, a -> ((ObjectNode) a.at("/years/0")).put("taxFunding", 0));
         }

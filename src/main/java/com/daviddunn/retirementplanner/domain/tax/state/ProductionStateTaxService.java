@@ -53,7 +53,8 @@ public final class ProductionStateTaxService {
         if (adapter == null || !adapter.retirementCoverage().supports(profile)) {
             var reason = switch (profile) {
                 case ORDINARY_SEP -> "SEP IRA receipt classification";
-                case IRA_SUCCESSION, DIRECT_IRA, DIRECT_IRA_DEATH_YEAR -> "successor IRA qualification";
+                case IRA_SUCCESSION, DIRECT_IRA, DIRECT_IRA_DEATH_YEAR, SCHEDULED_ORIGINAL_ROTH_IRA ->
+                        "successor IRA qualification";
                 case EXPANDED_SUCCESSION -> "mixed retirement and employer plan qualification";
             };
             throw new UnsupportedOperationException(residence.displayName() + " detailed calculation requires verified "

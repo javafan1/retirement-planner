@@ -64,15 +64,81 @@ class DetailedRetirementTest {
         assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
+            "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen"})
+    void originalRothSuccession(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var schedule = plan.getRothConversionRequest();
+        plan.setRothConversionRequest(null);
+        RothConversionConfiguration.validateTransition(plan, schedule);
+        plan.setRothConversionRequest(schedule);
+        var saved = scheduledSnapshot(plan, 22);
+        var history = saved.annual();
+        var graph = history.rothSuccession();
+        assertEquals(RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY, graph.policy());
+        assertEquals(FederalRetirementIntegration.POLICY, graph.traditionalPolicy());
+        assertTrue(graph.transfers().isEmpty());
+        assertEquals(1, graph.ownAccounts().size());
+        var event = graph.ownAccounts().getFirst();
+        boolean primaryDies = profile.contains("PrimaryDies");
+        assertEquals(primaryDies ? 2 : 3, event.source().account());
+        assertEquals(primaryDies ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE, event.originalOwner());
+        assertEquals(primaryDies ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY, event.survivor());
+        assertEquals(LocalDate.of(2036, 1, 1), event.effectiveDate());
+        assertEquals(0, new BigDecimal("50000").compareTo(event.openingPrincipal()));
+        assertFalse(saved.inheritancePlanningDisclosure().contains("employer position"));
+        assertTrue(saved.inheritancePlanningDisclosure().contains("became owned by " + event.survivor()));
+        for (var year : saved.restoreProjection().getYears()) {
+            assertEquals(0, new BigDecimal(year.getCalendarYear() == 2034 ? "0" : "25000").compareTo(year.getRothConversion()));
+            assertEquals(0, (primaryDies ? year.getPrimaryRothConversion() : year.getSpouseRothConversion()).signum());
+            assertEquals(profile.endsWith("Ben") && year.getCalendarYear() >= 2036, year.beneficiaryIraRmd() != null);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "couplePrimaryDiesFullNoBenefitSchedOwner",
+            "coupleSpouseDiesFullNoBenefitNoPenSchedBen", "coupleSpouseDiesFullNoBenefitSchedBen"})
+    void scheduledIncomeAndJointFunding(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var saved = scheduledSnapshot(plan, 22);
+        var rows = saved.annual().years();
+        boolean pensions = !profile.contains("NoPen");
+        for (var row : rows) {
+            boolean before = row.year() == 2034;
+            assertEquals(0, new BigDecimal(before ? "33048" : "18360").compareTo(row.socialSecurity().householdBenefit()));
+            var pension = row.sources().stream().filter(s -> s.pension() != null).toList();
+            assertEquals(pensions ? 2 : 0, pension.size());
+            if (pensions) {
+                assertEquals(0, new BigDecimal(before ? "72000" : "54000").compareTo(pension.stream()
+                        .map(s -> s.gross()).reduce(ZERO, BigDecimal::add)));
+                assertTrue(row.retainedEnding().signum() > 0);
+            }
+            assertEquals(0, new BigDecimal("100000").compareTo(row.balances().get(2).endingBalance()));
+            assertEquals(0, new BigDecimal(pensions ? "100000" : "98178.40").compareTo(row.balances().get(3).endingBalance()));
+            assertEquals(0, new BigDecimal(before ? "0" : "25000").compareTo(row.roth()));
+        }
+    }
+
     private static CompleteProjectionSnapshot scheduledSnapshot(RetirementPlan plan) {
+        return scheduledSnapshot(plan, 9);
+    }
+
+    private static CompleteProjectionSnapshot scheduledSnapshot(RetirementPlan plan, int schema) {
+        var saved = captureSchedule(plan, schema);
+        CompatibilityLedger.verifySuccession(saved);
+        return saved;
+    }
+
+    private static CompleteProjectionSnapshot captureSchedule(RetirementPlan plan, int schema) {
         var before = CompleteProjectionSnapshot.freeze(plan);
         var inputs = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(before,
                 BasicEstimatedGovernmentRules.captureBundled(), null);
         var live = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(plan));
         var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), inputs, live, Instant.now());
-        assertEquals(9, saved.annual().schemaVersion());
+        assertEquals(schema, saved.annual().schemaVersion());
         assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
-        CompatibilityLedger.verifySuccession(saved);
         return saved;
     }
 
@@ -199,10 +265,160 @@ class DetailedRetirementTest {
         young.setRothConversionRequest(successor);
         var refusal = assertThrows(SpousalIraRmdUnavailable.class, () -> run(young));
         assertTrue(refusal.getMessage().contains("Joint and Last Survivor Table"), refusal::getMessage);
-        for (var id : List.of("I05-MI-couplePrimaryDiesRmdConvertSched", "I05-MI-coupleSpouseDiesFullNoBenefitSchedBen",
+        for (var id : List.of("I05-MI-couplePrimaryDiesRmdConvert", "I05-MI-coupleSpouseDiesFullSchedBen",
                 "I06-MI-scheduledOwner")) {
             assertTrue(DetailedRetirementProfile.select(plan(id)).isEmpty(), id);
         }
+    }
+
+    @ParameterizedTest
+    @EnumSource(RothRmdSchedulingPolicy.class)
+    void originalRothCutoffAndGrowth(RothRmdSchedulingPolicy policy) throws Exception {
+        for (var profile : List.of("couplePrimaryDiesRmdConvertSchedGrow", "coupleSpouseDiesRmdConvertSchedGrowBen")) {
+            var plan = plan("I05-MI-" + profile);
+            plan.setRothConversionRequest(request(FIXED_AMOUNT, "25000", policy, false, 2035));
+            var saved = captureSchedule(plan, 22);
+            var ownership = saved.annual().rothSuccession().ownAccounts().getFirst();
+            var prior = saved.annual().years().get(1).balances().get(ownership.source().account());
+            assertEquals(0, prior.endingBalance().compareTo(ownership.openingPrincipal()));
+            assertEquals(new BigDecimal("54080.00"), ownership.openingPrincipal().setScale(2, java.math.RoundingMode.HALF_UP));
+            assertEquals(4, saved.restoreProjection().getYears().size());
+            assertTrue(CompatibilityLedger.capture(saved).observation().contains("Survivor ownership effective 2036-01-01"));
+            for (var row : saved.annual().years().subList(1, 4)) {
+                assertTrue(row.rmdDuring().signum() > 0);
+                assertEquals(0, new BigDecimal(policy == CONTINUE_THROUGH_END_YEAR ? "25000" : "0")
+                        .compareTo(row.roth()));
+                assertEquals(0, row.requestedRoth().compareTo(row.roth()));
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = RothConversionStrategy.class, mode = EnumSource.Mode.EXCLUDE, names = "FIXED_AMOUNT")
+    void originalRothFundedTargets(RothConversionStrategy strategy) throws Exception {
+        for (var direction : List.of("Primary", "Spouse")) {
+            var plan = plan("I05-MI-couple" + direction + "DiesRmdConvertSched");
+            var date = LocalDate.of(2037, 1, 1);
+            plan.getHousehold().addExpense(new Expense("Additional spending", new BigDecimal("10000"),
+                    GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+            plan.setRothConversionRequest(request(strategy, "120000", CONTINUE_THROUGH_END_YEAR, false, 2037));
+            var saved = scheduledSnapshot(plan, 22);
+            var year = saved.restoreProjection().getYears().getLast();
+            var target = new BigDecimal(switch (strategy) {
+                case FILL_12_PERCENT_BRACKET -> "50400";
+                case FILL_22_PERCENT_BRACKET -> "105700";
+                case FILL_24_PERCENT_BRACKET -> "201775";
+                case CUSTOM_TAXABLE_INCOME_TARGET -> "120000";
+                default -> throw new AssertionError(strategy);
+            });
+            assertTrue(target.subtract(year.getFederalTaxableIncome()).abs().compareTo(new BigDecimal(".01")) <= 0);
+            assertTrue(year.getTaxFundingWithdrawal().signum() > 0);
+            assertTrue(year.getRothConversion().signum() > 0);
+            plan.setRothConversionRequest(request(FIXED_AMOUNT, year.getRothConversion().toPlainString(),
+                    CONTINUE_THROUGH_END_YEAR, false, 2037));
+            assertEquals(saved.annual(), scheduledSnapshot(plan, 22).annual());
+        }
+    }
+
+    @Test
+    void originalRothRestrictionsAndShortfall() throws Exception {
+        var missing = plan("I05-MI-couplePrimaryDiesRmdConvertSched");
+        var portfolio = missing.getAccountPortfolio();
+        portfolio.removeAccount(portfolio.getAccounts().getLast());
+        assertFalse(RothConversionConfiguration.scheduling(missing, false).supported());
+        portfolio.addAccount(new RothIRA("Decedent only", AccountOwnership.PRIMARY, BigDecimal.TEN));
+        assertFalse(RothConversionConfiguration.scheduling(missing, false).supported());
+        var empty = plan("I05-MI-couplePrimaryDiesRmdConvertSched");
+        empty.getAccountPortfolio().getAccounts().get(2).setCurrentBalance(ZERO);
+        assertTrue(DetailedRetirementProfile.select(empty).isEmpty());
+        var locked = plan("I05-MI-couplePrimaryDiesRmdConvertSched");
+        var date = LocalDate.of(2035, 1, 1);
+        locked.getHousehold().addExpense(new Expense("Beyond living funds", new BigDecimal("560000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, run(locked));
+        for (var profile : List.of("couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen")) {
+            var plan = plan("I05-MI-" + profile);
+            plan.getAccountPortfolio().getAccounts().get(1).setCurrentBalance(new BigDecimal("100000"));
+            plan.setRothConversionRequest(request(FIXED_AMOUNT, "150000", CONTINUE_THROUGH_END_YEAR, false, 2037));
+            var original = scheduledSnapshot(plan, 22).restoreProjection().getYears().getLast();
+            assertTrue(original.getRothConversionShortfall().signum() > 0);
+            assertEquals(0, new BigDecimal("150000").compareTo(original.getRothConversion().add(original.getRothConversionShortfall())));
+            assertEquals(0, original.getIncomeSources().stream().filter(s -> s.modeledTaxableAmount().isPresent())
+                    .map(s -> s.modeledTaxableAmount().orElseThrow()).reduce(ZERO, BigDecimal::add).compareTo(original.getAdjustedGrossIncome()));
+            plan.setRothConversionRequest(request(FIXED_AMOUNT, "150000", CONTINUE_THROUGH_END_YEAR, true, 2037));
+            if (profile.endsWith("Ben")) {
+                assertThrows(SpousalIraRmdUnavailable.class, () -> run(plan));
+            } else {
+                var next = scheduledSnapshot(plan, 22).restoreProjection().getYears().getLast();
+                var receipts = next.getIncomeSources().stream().filter(s -> s.destination().isPresent()).toList();
+                assertEquals(2, receipts.size());
+                assertTrue(receipts.getFirst().successorConversion().isEmpty());
+                assertTrue(receipts.getLast().successorConversion().isPresent());
+                assertEquals(0, receipts.getFirst().grossAmount().compareTo(next.getMichiganRetirementDeduction()));
+                assertEquals(0, next.getRothConversionShortfall().signum());
+            }
+        }
+        for (var state : List.of("IA", "PA")) {
+            var broker = plan("I05-" + state + "-couplePrimaryDiesFullNoBenefitNoPenSchedOwner");
+            broker.getAccountPortfolio().getAccounts().get(3).setCurrentBalance(ZERO);
+            var refusal = assertThrows(StateTaxUnavailableException.class, () -> run(broker));
+            assertTrue(refusal.getMessage().contains("MISSING_DISTRIBUTION_BASIS"), refusal::getMessage);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen"})
+    void successorRothCashHasNoMinimumOrTax(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var positions = plan.getAccountPortfolio().getAccounts();
+        positions.get(0).setCurrentBalance(new BigDecimal("100000"));
+        positions.get(1).setCurrentBalance(new BigDecimal("100000"));
+        var date = LocalDate.of(2037, 1, 1);
+        plan.getHousehold().addExpense(new Expense("Draw successor Roth", new BigDecimal("40000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        var saved = scheduledSnapshot(plan, 22);
+        var event = saved.annual().rothSuccession().ownAccounts().getFirst();
+        var last = saved.annual().years().getLast();
+        var cash = last.sources().stream().filter(s -> event.source().equals(s.account())).toList();
+        assertFalse(cash.isEmpty());
+        for (var source : cash) {
+            assertEquals(IncomeSourceAttribution.Kind.ORDINARY_RETIREMENT_WITHDRAWAL, source.kind());
+            assertEquals("MODELED_SPOUSAL_ROTH_IRA_OWNER_V1", source.successorOrdinaryTreatment().name());
+            assertEquals(AccountOwnership.SPOUSE, source.owner());
+            assertEquals(0, source.taxable().signum());
+            assertNull(source.destination());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "coupleSpouseDiesFullNoBenefitNoPenSchedBen"})
+    void jointCashThenUnknownBasisBrokerage(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var checking = plan.getAccountPortfolio().getAccounts().get(3);
+        checking.setCurrentBalance(new BigDecimal("10000"));
+        var date = LocalDate.of(2035, 1, 1);
+        plan.getHousehold().addExpense(new Expense("Survivor needs cash", new BigDecimal("13000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        var saved = scheduledSnapshot(plan, 22);
+        var row = saved.annual().years().get(1);
+        var owner = profile.contains("PrimaryDies") ? AccountOwnership.SPOUSE : AccountOwnership.PRIMARY;
+        var receipts = row.sources().stream().filter(s -> s.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL).toList();
+        assertEquals(3, receipts.size(), receipts::toString);
+        assertEquals(3, receipts.getFirst().account().account());
+        assertEquals(IncomeSourceAttribution.Purpose.CASH_FLOW, receipts.getFirst().purpose());
+        assertEquals(0, new BigDecimal("6749.60").compareTo(receipts.getFirst().gross()));
+        assertEquals(3, receipts.get(1).account().account());
+        assertEquals(IncomeSourceAttribution.Purpose.TAX_FUNDING, receipts.get(1).purpose());
+        assertEquals(0, new BigDecimal("1428.80").compareTo(receipts.get(1).gross()));
+        assertEquals(0, row.taxFunding().compareTo(receipts.get(1).gross().add(receipts.getLast().gross())));
+        assertEquals(2, receipts.getLast().account().account());
+        assertEquals(IncomeSourceAttribution.Purpose.TAX_FUNDING, receipts.getLast().purpose());
+        assertTrue(receipts.stream().allMatch(s -> s.owner() == owner));
+        assertNull(receipts.getLast().taxable());
+        assertEquals(0, row.balances().get(3).endingBalance().signum());
+        assertEquals(0, new BigDecimal("100000").subtract(receipts.getLast().gross())
+                .compareTo(row.balances().get(2).endingBalance()));
+        assertTrue(saved.independentTaxDisclosure().contains("Brokerage basis is unknown"));
     }
 
     @Test

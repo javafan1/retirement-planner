@@ -128,6 +128,7 @@ public record FederalRetirementCapability(
             }
             var detailed = DetailedRetirementProfile.select(plan).orElse(null);
             if (detailed == DetailedRetirementProfile.EXPANDED_SUCCESSION
+                    || detailed == DetailedRetirementProfile.SCHEDULED_ORIGINAL_ROTH_IRA
                     || detailed == DetailedRetirementProfile.DIRECT_IRA_DEATH_YEAR && RothConversionRequest.usesVersionedExecution(request)) {
                 return setup(plan, new ProjectionEngine().requireDetailedRetirement(plan));
             }

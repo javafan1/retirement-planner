@@ -473,6 +473,15 @@ public class ProjectionEngine {
         plan.validateHouseholdReferences();
         var decision = requireRetirementSources(plan, governmentRules);
         if (profile != DetailedRetirementProfile.ORDINARY_SEP) decision.requireSupported();
+        if (profile == DetailedRetirementProfile.SCHEDULED_ORIGINAL_ROTH_IRA) {
+            var death = plan.getPlanningAssumptions().getDeathScenarioAssumptions();
+            var deceased = death.getDeathScenario() == DeathScenario.PRIMARY_DIES
+                    ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+            var birth = plan.getHousehold().peopleByOwner().get(deceased).getBirthDate();
+            if (death.getDeathYear() != birth.getYear() + governmentRules.getRmdRules().getRmdStartingAge(birth)) {
+                throw new UnsupportedOperationException("Scheduled original Roth succession requires first distribution year death.");
+            }
+        }
         return decision;
     }
 
@@ -482,7 +491,8 @@ public class ProjectionEngine {
         boolean succession = decision.status() == FederalRetirementDecision.Status.FEDERAL_COMPOSITION_SUPPORTED;
         // A trial debit from a successor IRA must reach the state adapter with the same recipient as the final debit.
         var funding = switch (profile) {
-            case DIRECT_IRA, DIRECT_IRA_DEATH_YEAR -> taxFundingCalculator.withCanonicalTrialReceipts();
+            case DIRECT_IRA, DIRECT_IRA_DEATH_YEAR, SCHEDULED_ORIGINAL_ROTH_IRA ->
+                    taxFundingCalculator.withCanonicalTrialReceipts();
             default -> taxFundingCalculator;
         };
         var engine = new ProjectionEngine(funding, null, false, true,

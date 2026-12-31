@@ -23,8 +23,34 @@ import java.util.regex.Pattern;
  */
 public final class ProjectionFailureMessages {
 
+    // The compatibility register pins the original worker messages. Translate only the
+    // pension limitation, keeping the year, refusal codes and any other reasons intact.
+    private static String pensionExplanation(StateTaxUnavailableException failure, String text) {
+        String limitation = switch (failure.result().jurisdiction()) {
+            case PA -> "Pension legal-plan qualification is unavailable, including survivor-plan qualification.";
+            case IA -> "Pension legal-plan qualification is unavailable, including survivor qualification.";
+            default -> null;
+        };
+        if (limitation == null) return text;
+        return text.replace(limitation, "Aledrix cannot verify whether the pension plan qualifies under "
+                + failure.result().jurisdiction().displayName() + " tax rules. "
+                + "No selection or date in the current Pension editor can establish eligibility.");
+    }
+
+    public static String stateTaxReason(StateTaxUnavailableException failure) {
+        return pensionExplanation(failure, failure.getMessage());
+    }
+
+    public static String detailedFailure(RetirementPlan plan, Throwable cause, boolean hasAcceptedProjection) {
+        return "Detailed state calculation unavailable. " + detailedReason(plan, cause)
+                + (hasAcceptedProjection ? " Previous results retained." : "");
+    }
+
     /** Preserve the historical refusal in the worker while explaining the narrower profile in the editor. */
     public static String detailedReason(RetirementPlan plan, Throwable failure) {
+        if (failure instanceof StateTaxUnavailableException unavailable) {
+            return stateTaxReason(unavailable);
+        }
         var reason = Objects.toString(failure.getMessage(), "Review the plan inputs.");
         var policy = plan.getIndependentTaxPolicy();
         if (policy != null && policy.detailedWithoutNiit()
@@ -155,7 +181,7 @@ public final class ProjectionFailureMessages {
             if (cause instanceof StateTaxUnavailableException unavailable) {
                 return java.util.Optional.of("State income tax cannot be reliably estimated for "
                         + unavailable.result().jurisdiction() + " in " + unavailable.taxYear() + ".\n\n"
-                        + String.join("\n", unavailable.result().limitations())
+                        + pensionExplanation(unavailable, String.join("\n", unavailable.result().limitations()))
                         + "\n\nNo projection was completed. Your plan data has not been changed.");
             }
         }

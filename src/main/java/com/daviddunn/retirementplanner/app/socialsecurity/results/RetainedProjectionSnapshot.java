@@ -160,14 +160,20 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         boolean ordinarySep = (schemaVersion == SCHEMA || schemaVersion == AVAILABILITY_SCHEMA)
                 && accounts.size() == 1 && accounts.getFirst().type() == AccountType.SEP_IRA
                 && accounts.getFirst().owner() == AccountOwnership.PRIMARY && accounts.getFirst().openingRmd() == null;
+        boolean detailedIra = detailed && rothSuccession != null
+                && RothSuccessionExecutionEvidence.FEDERAL_IRA_POLICY.equals(rothSuccession.policy());
+        boolean detailedEmployer = detailed && rothSuccession != null
+                && RothSuccessionExecutionEvidence.EMPLOYER_SUCCESSION.equals(rothSuccession.policy());
         if (detailed || ordinarySep) {
-            requireDetailedSettlement(years);
-            if (detailed && (rothSuccession == null || rothSuccession.transfers().isEmpty()
-                    || !RothSuccessionExecutionEvidence.EMPLOYER_SUCCESSION.equals(rothSuccession.policy())
-                    || !FederalRetirementIntegration.POLICY.equals(rothSuccession.traditionalPolicy())
-                    || beneficiary401kObligations == null)) {
+            requireDetailedSettlement(years, detailedIra);
+            if (detailed && ((!detailedIra && !detailedEmployer)
+                    || !FederalRetirementIntegration.POLICY.equals(rothSuccession.traditionalPolicy()))) {
+                throw new IllegalArgumentException("Missing independent Detailed succession policy.");
+            }
+            if (detailedEmployer && (rothSuccession.transfers().isEmpty() || beneficiary401kObligations == null)) {
                 throw new IllegalArgumentException("Expanded succession requires employer minimum and transfer evidence.");
             }
+            if (detailedIra) requireOriginalRothOwnership(accounts, years, rothSuccession);
             if (ordinarySep && (strategy != null || metrics != null || advancedSocialSecurityPathUsed != null
                     || !warnings.isEmpty())) {
                 throw new IllegalArgumentException("Ordinary detailed SEP requires deterministic history.");
@@ -182,7 +188,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
         boolean estimatedSuccession = basicEstimated && (rothSuccession != null || spousal401kRollovers != null
                 || beneficiaryIraObligations != null || years.stream().flatMap(year -> year.sources().stream())
                         .anyMatch(row -> row.successorRmdTreatment() != null || row.successorOrdinaryTreatment() != null));
-        boolean governmental = expanded || estimatedSuccession || detailed;
+        boolean governmental = expanded || estimatedSuccession || detailedEmployer;
         if (!basicEstimated && !detailed
                 && expanded != accounts.stream().anyMatch(account -> account.type().requiresExpandedEmployerFederalProfile())) {
             throw new IllegalArgumentException("Expanded employer account types require their federal-only schema.");
@@ -209,7 +215,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             throw new IllegalArgumentException("Roth succession evidence requires its applied retained schema and profile.");
         }
         boolean combined = schemaVersion == SPOUSAL_COMBINED_IRA_401K_SCHEMA || roth || federalEmployer;
-        boolean deathYear = schemaVersion == FEDERAL_ONLY_SCHEMA || federalIra || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
+        boolean deathYear = detailedIra || schemaVersion == FEDERAL_ONLY_SCHEMA || federalIra || schemaVersion == SPOUSAL_DEATH_YEAR_IRA_SCHEMA
                 || schemaVersion == SPOUSAL_ORIGINAL_ROLLOVER_IRA_SCHEMA;
         boolean postRbd401k = schemaVersion == SPOUSAL_POST_RBD_401K_SCHEMA;
         boolean postRbdOwner = schemaVersion == SPOUSAL_POST_RBD_401K_OWNER_SCHEMA;
@@ -297,6 +303,21 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 }
             }
             for (var row : year.sources()) {
+                if (detailedIra && row.successorOrdinaryTreatment() != null) {
+                    var treatment = row.successorOrdinaryTreatment();
+                    var source = at(accounts, row.account().account());
+                    boolean valid = switch (treatment) {
+                        case MODELED_SPOUSAL_ROTH_IRA_OWNER_V1 -> source.type() == AccountType.ROTH_IRA;
+                        case MODELED_SPOUSE_AS_OWNER_NEXT_YEAR_V1 -> !beneficiary && source.type() == AccountType.TRADITIONAL_IRA;
+                        case MODELED_SPOUSAL_BENEFICIARY_IRA_SINGLE_LIFE_V1 -> beneficiary && source.type() == AccountType.TRADITIONAL_IRA;
+                        default -> false;
+                    };
+                    var event = rothSuccession.ownAccounts().getFirst();
+                    if (!valid || source.owner() != event.originalOwner() || row.owner() != event.survivor()
+                            || year.year() <= event.modeledDeathYear() || row.taxYear() != year.year()) {
+                        throw new IllegalArgumentException("Invalid original IRA successor withdrawal.");
+                    }
+                }
                 if (row.kind() == IncomeSourceAttribution.Kind.ORDINARY_WITHDRAWAL && row.account() != null) {
                     var authority = succession.get(row.account().account());
                     var original = at(accounts, row.account().account());
@@ -406,8 +427,46 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
     public static RetainedProjectionSnapshot capture(Projection projection) {
         return capture(projection, null, null, null, List.of(), 0);
     }
+    // The admitted household has one original Roth IRA per spouse. Ownership changes in place,
+    // even when no subsequent withdrawal appears. Frozen V4 replay binds the death and election.
+    private static void requireOriginalRothOwnership(List<AccountData> accounts, List<Annual> years,
+            RothSuccession evidence) {
+        if (!evidence.transfers().isEmpty() || evidence.ownAccounts().size() != 1) {
+            throw new IllegalArgumentException("Expected one original Roth IRA ownership event without a transfer.");
+        }
+        var event = evidence.ownAccounts().getFirst();
+        var source = at(accounts, event.source().account());
+        var owners = EnumSet.noneOf(AccountOwnership.class);
+        var traditional = EnumSet.noneOf(AccountOwnership.class);
+        var joint = EnumSet.noneOf(AccountType.class);
+        for (var account : accounts) {
+            if (account.openingRmd() != null || !account.type().allowsOwnership(account.owner())
+                    || !switch (account.type()) {
+                        case ROTH_IRA -> owners.add(account.owner());
+                        case TRADITIONAL_IRA -> traditional.add(account.owner());
+                        case CHECKING, BROKERAGE -> account.owner() == AccountOwnership.JOINT && joint.add(account.type());
+                        default -> false;
+                    }) {
+                throw new IllegalArgumentException("Unexpected original IRA succession account.");
+            }
+        }
+        int deathIndex = event.modeledDeathYear() - years.getFirst().year();
+        if (owners.size() != 2 || traditional.size() != 2 || joint.size() == 1 || source.type() != AccountType.ROTH_IRA
+                || source.currentBalance().signum() <= 0 || source.owner() != event.originalOwner()
+                || !owners.contains(event.survivor()) || source.owner() == event.survivor()
+                || !source.participant().equals(event.source().participant())
+                || deathIndex < 0 || deathIndex >= years.size() - 1
+                || !LocalDate.of(years.get(deathIndex + 1).year(), 1, 1).equals(event.effectiveDate())) {
+            throw new IllegalArgumentException("Invalid original Roth IRA identity or succession chronology.");
+        }
+        var prior = at(years.get(deathIndex).balances(), event.source().account());
+        if (prior.account() != event.source().account() || prior.endingBalance().compareTo(event.openingPrincipal()) != 0) {
+            throw new IllegalArgumentException("Original Roth IRA principal must equal its projected death-year closing balance.");
+        }
+    }
+
     /** This representation is publishable only through the validated complete snapshot. */
-    private static void requireDetailedSettlement(List<Annual> years) {
+    private static void requireDetailedSettlement(List<Annual> years, boolean scheduledIra) {
         if (years.isEmpty() || years.getFirst().state() == null) {
             throw new IllegalArgumentException("Missing detailed retirement settlement.");
         }
@@ -419,7 +478,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     || state.jurisdiction() != first.jurisdiction() || state.method() != first.method()
                     || state.status() != StateTaxCalculationStatus.CALCULATED || !state.unavailableReasons().isEmpty()
                     || state.incomeTax() == null || state.incomeTax().compareTo(year.stateTax()) != 0
-                    || year.roth().signum() != 0 || year.requestedRoth().signum() != 0
+                    || !scheduledIra && (year.roth().signum() != 0 || year.requestedRoth().signum() != 0)
                     || year.sources().stream().anyMatch(row -> row.niit() != null || row.calculationMode() != null)) {
                 throw new IllegalArgumentException("Invalid independent detailed retirement settlement.");
             }

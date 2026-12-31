@@ -18,6 +18,7 @@ public enum DetailedRetirementProfile {
     IRA_SUCCESSION,
     DIRECT_IRA,
     DIRECT_IRA_DEATH_YEAR,
+    SCHEDULED_ORIGINAL_ROTH_IRA,
     EXPANDED_SUCCESSION;
 
     public static Optional<DetailedRetirementProfile> select(RetirementPlan plan) {
@@ -46,12 +47,20 @@ public enum DetailedRetirementProfile {
 
         if (filing != FilingStatus.MARRIED_FILING_JOINTLY
                 || FederalRetirementDecision.exposedDeath(plan).isEmpty()) return Optional.empty();
+        var socialSecurity = EnumSet.noneOf(AccountOwnership.class);
+        var pensionOwners = EnumSet.noneOf(AccountOwnership.class);
         boolean pensions = false;
         for (var person : household.peopleByOwner().entrySet()) {
             for (var income : person.getValue().getIncomeSources()) {
                 if (income.getOwnership() != person.getKey()) return Optional.empty();
-                if (income instanceof SocialSecurityIncome ss && ss.getFullRetirementMonthlyBenefit().signum() == 0) continue;
+                if (income instanceof SocialSecurityIncome ss) {
+                    if (ss.getFullRetirementMonthlyBenefit().signum() > 0 && !socialSecurity.add(person.getKey())) {
+                        return Optional.empty();
+                    }
+                    continue;
+                }
                 if (!(income instanceof Pension pension) || life) return Optional.empty();
+                if (enabled && !pensionOwners.add(person.getKey())) return Optional.empty();
                 switch (pension.getSourceOrigin()) {
                     case UNKNOWN, EMPLOYER_RETIREMENT_PLAN -> pensions = true;
                     default -> { return Optional.empty(); }
@@ -61,6 +70,13 @@ public enum DetailedRetirementProfile {
 
         var deceased = assumptions.getDeathScenarioAssumptions().getDeathScenario() == DeathScenario.PRIMARY_DIES
                 ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
+        boolean mixed = socialSecurity.size() == 2 && (!pensions || pensionOwners.size() == 2);
+        if (enabled && !life && RothConversionRequest.usesVersionedExecution(conversion)
+                && (mixed || socialSecurity.isEmpty() && !pensions)
+                && scheduledOriginalRothInventory(plan, deceased, mixed)) {
+            return Optional.of(SCHEDULED_ORIGINAL_ROTH_IRA);
+        }
+        if (!socialSecurity.isEmpty()) return Optional.empty();
         var originals = EnumSet.noneOf(AccountOwnership.class);
         var products = EnumSet.noneOf(AccountType.class);
         // The policy starts in the first distribution year. The worker separately checks the April RBD.
@@ -125,5 +141,31 @@ public enum DetailedRetirementProfile {
                 && products.stream().anyMatch(AccountType::isPretaxEmployerPlan)
                 && products.stream().anyMatch(AccountType::isSepOrSimpleIra)
                 ? Optional.of(EXPANDED_SUCCESSION) : Optional.empty();
+    }
+
+    private static boolean scheduledOriginalRothInventory(RetirementPlan plan, AccountOwnership deceased, boolean mixed) {
+        if (!ProjectionEngine.modeledIraDeathYear(plan) || ProjectionEngine.modeledPostRbd(plan)) return false;
+        var traditional = EnumSet.noneOf(AccountOwnership.class);
+        var roth = EnumSet.noneOf(AccountOwnership.class);
+        var joint = EnumSet.noneOf(AccountType.class);
+        for (var account : plan.getAccountPortfolio().getAccounts()) {
+            var owner = account.getOwnership();
+            if (!account.getType().allowsOwnership(owner) || account.getOpeningRmdAccountData() != null) return false;
+            switch (account.getType()) {
+                case TRADITIONAL_IRA -> {
+                    if (!traditional.add(owner)) return false;
+                }
+                case ROTH_IRA -> {
+                    if (!roth.add(owner) || owner == deceased && !SpousalInheritanceAdmission.hasFinancialExposure(account)) {
+                        return false;
+                    }
+                }
+                case CHECKING, BROKERAGE -> {
+                    if (!mixed || owner != AccountOwnership.JOINT || !joint.add(account.getType())) return false;
+                }
+                default -> { return false; }
+            }
+        }
+        return traditional.size() == 2 && roth.size() == 2 && (!mixed || joint.size() == 2);
     }
 }
