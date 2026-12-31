@@ -1,6 +1,10 @@
 # Aledrix restoration and development roadmap
 
-**31 December 2026 · [STATE-RESTORE-2A Group C-D2](STATE-RESTORE-2A-GROUP-C-D2-CERTIFICATION.md) · CERTIFIED · [Owner Windows acceptance completed](STATE-RESTORE-2A-GROUP-C-D2-NATIVE-WINDOWS-ACCEPTANCE.md).** The owner approved combined C8/C9 and [Option 1](STATE-RESTORE-2A-GROUP-C-D2-EVIDENCE-ARCHITECTURE-ASSESSMENT.md). The existing V4 annual 22 distinguishes original Roth IRA ownership from designated employer transfers. The [240-case matrix](STATE-RESTORE-2A-GROUP-C-D2-ADMISSION-MATRIX.md) returned 228 calculations and 12 expected qualification refusals. Exactly eight T05 admissions changed, reaching 105/123. T06 stayed at 27/123. All three C-D1 fingerprints were recovered. Group D requires separate approval. Consolidated regression remains scheduled for STATE-RESTORE-4.
+**31 December 2026 · [Group D](STATE-RESTORE-2A-GROUP-D-CERTIFICATION.md) CERTIFIED · STATE-RESTORE-2A COMPLETE AND CERTIFIED within its approved bounded scope.** The owner reported [8/8 Windows checks passed](STATE-RESTORE-2A-GROUP-D-NATIVE-WINDOWS-ACCEPTANCE.md). Five taxable conditional income cases raised the permanent T05 inventory from 105/123 to **110/123**. T06 remains **27/123**. The [20-jurisdiction matrix](STATE-RESTORE-2A-GROUP-D-ADMISSION-MATRIX.md) returned 88 calculations and 12 expected refusals. Remaining gaps include modeling and evidence limits. **STATE-RESTORE-2B is next, pending separate owner authorization.**
+
+**Restoration priorities.** Keep Michigan Detailed calculations working, restore federal NIIT alongside Michigan taxation, then restore Social Security and Monte Carlo analysis with both capabilities in the [project roadmap](Roadmap.md) sequence. Preserve all six independent tax configurations, shared financial workers and state adapters. Restore functionality before major enhancements or architectural simplification. Keep Arkansas execution controlled through 3A review and a separate owner decision on 3B. Assess comprehensive user-directed pension taxation at PRE-BASIS.
+
+**31 December 2026 · [STATE-RESTORE-2A Group C-D2](STATE-RESTORE-2A-GROUP-C-D2-CERTIFICATION.md) · CERTIFIED · [Owner Windows acceptance completed](STATE-RESTORE-2A-GROUP-C-D2-NATIVE-WINDOWS-ACCEPTANCE.md).** The owner approved combined C8/C9 and [Option 1](STATE-RESTORE-2A-GROUP-C-D2-EVIDENCE-ARCHITECTURE-ASSESSMENT.md). The existing V4 annual 22 distinguishes original Roth IRA ownership from designated employer transfers. The [240-case matrix](STATE-RESTORE-2A-GROUP-C-D2-ADMISSION-MATRIX.md) returned 228 calculations and 12 expected qualification refusals. Exactly eight T05 admissions changed, reaching 105/123. T06 stayed at 27/123. All three C-D1 fingerprints were recovered. Group D was reserved for a separate decision. Consolidated regression remains scheduled for STATE-RESTORE-4.
 
 ### Owner priorities for restoration
 
@@ -180,8 +184,8 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 5 | EST-RESTORE-10 | [Certified](TAX-CONFIG-B2-EST-RESTORE-10-CONSOLIDATED-ESTIMATOR-CERTIFICATION.md). Deterministic T03/T04 restoration gate closed. |
 | 6a | STATE-RESTORE-1 | [Architecture and capability audit](STATE-RESTORE-1-ARCHITECTURE-AND-CAPABILITY-AUDIT.md) accepted. |
 | 6b | B3A | Permanent independent Tax Configuration workspace. **CERTIFIED** on 29 December 2026. |
-| 6c | STATE-RESTORE-2A | **Groups A, B, C-A, C-B, C-C and C-D1 (C7) CERTIFIED.** C-D2 (C8/C9) **CERTIFIED**. D requires separate approval. |
-| 6d | STATE-RESTORE-2B | Shared strict and bounded NIIT On, including eligible pensions under the approved future policy. |
+| 6c | STATE-RESTORE-2A | **COMPLETE AND CERTIFIED** for the approved scope of A, B, C-A through C-D2 and D. |
+| 6d | STATE-RESTORE-2B | Next, pending separate authorization. Restore Detailed state taxation with strict and bounded federal NIIT, subject to pension qualification. |
 | 6e.i | STATE-RESTORE-3A | Arkansas Execution Architecture Review and owner decision. Preserve controlled execution. |
 | 6e.ii | STATE-RESTORE-3B | Arkansas implementation using the subsequently approved architecture. |
 | 6f | STATE-RESTORE-4 | Certify T05/T06 jurisdiction evidence, funding, financial behavior and replay. Verify capability consistency across T01/T03/T05 and T02/T04/T06. |
@@ -196,7 +200,7 @@ The [approved policy](../AGENTS.md#financial-calculation-and-licensing-separatio
 | 14 | MC-PERF-OPTIMIZATION | Optimize measured bottlenecks and compare each change to the baseline and post-cleanup results. |
 | 15 | PRE-BASIS | Certify financial correctness and performance across all six tax configurations, both state methods and both analyzers before BASIS. Assess pension tax treatment architecture. |
 | 16 | BASIS | Track aggregate Brokerage cost basis, including applicable spousal basis adjustments. Tax proportional realized gains and losses on withdrawals and integrate them into NIIT. |
-| 17 | INVEST-INCOME | Classify annual investment income and growth, including interest, qualified and nonqualified dividends, realized long-term gains and unrealized appreciation. Model taxation, reinvestment and basis adjustments. Complete NIIT coverage for supported investment income categories. |
+| 17 | INVEST-INCOME & NIIT-COMPLETE | Classify annual investment income and growth, including interest, qualified and nonqualified dividends, realized long-term gains and unrealized appreciation. Model taxation, reinvestment and basis adjustments. Complete NIIT coverage for supported investment income categories. |
 | 18 | INHERITED-IRA | Complete standalone beneficiary distribution modeling for Inherited Traditional and Inherited Roth IRAs. |
 | 19 | STATE-EXPANSION | Add further detailed state calculators. |
 

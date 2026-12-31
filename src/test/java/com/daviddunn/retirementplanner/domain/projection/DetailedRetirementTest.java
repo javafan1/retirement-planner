@@ -265,8 +265,11 @@ class DetailedRetirementTest {
         young.setRothConversionRequest(successor);
         var refusal = assertThrows(SpousalIraRmdUnavailable.class, () -> run(young));
         assertTrue(refusal.getMessage().contains("Joint and Last Survivor Table"), refusal::getMessage);
-        for (var id : List.of("I05-MI-couplePrimaryDiesRmdConvert", "I05-MI-coupleSpouseDiesFullSchedBen",
-                "I06-MI-scheduledOwner")) {
+        var full = scheduledSnapshot(plan("I05-MI-coupleSpouseDiesFullSchedBen"), 22);
+        var paymentYear = full.annual().years().get(1);
+        assertEquals(0, new BigDecimal("120931.20").compareTo(paymentYear.agi()));
+        assertEquals(0, new BigDecimal("45325.20").compareTo(paymentYear.michiganDeduction()));
+        for (var id : List.of("I05-MI-couplePrimaryDiesRmdConvert", "I06-MI-scheduledOwner")) {
             assertTrue(DetailedRetirementProfile.select(plan(id)).isEmpty(), id);
         }
     }
@@ -317,6 +320,86 @@ class DetailedRetirementTest {
             plan.setRothConversionRequest(request(FIXED_AMOUNT, year.getRothConversion().toPlainString(),
                     CONTINUE_THROUGH_END_YEAR, false, 2037));
             assertEquals(saved.annual(), scheduledSnapshot(plan, 22).annual());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"couplePrimaryDiesFullSchedOwner", "coupleSpouseDiesFullSchedBen"})
+    void scheduledBenefit(String profile) throws Exception {
+        var plan = plan("I05-MI-" + profile);
+        var paid = scheduledSnapshot(plan, 22).annual();
+        plan.setConditionalBenefits(List.of());
+        var control = scheduledSnapshot(plan, 22).annual();
+        assertEquals(control.years().getFirst(), paid.years().getFirst());
+        assertEquals(control.rothSuccession(), paid.rothSuccession());
+        for (int i = 1; i < 4; i++) {
+            var row = paid.years().get(i);
+            var prior = control.years().get(i);
+            assertEquals(0, new BigDecimal("78360").compareTo(row.income()));
+            assertEquals(0, new BigDecimal("15606").compareTo(row.taxableSocialSecurity()));
+            assertEquals(0, new BigDecimal("6000").compareTo(row.agi().subtract(prior.agi())));
+            assertEquals(prior.michiganDeduction(), row.michiganDeduction());
+            assertEquals(prior.rmd(), row.rmd());
+            assertEquals(prior.roth(), row.roth());
+            assertEquals(0, new BigDecimal("255").compareTo(row.stateTax().subtract(prior.stateTax())));
+            var delta = new BigDecimal("6000").subtract(row.federalTax().subtract(prior.federalTax()))
+                    .subtract(row.stateTax().subtract(prior.stateTax()))
+                    .subtract(row.medicare().total().subtract(prior.medicare().total()));
+            assertEquals(0, delta.compareTo(row.settlement().retainedHouseholdSurplus()
+                    .subtract(prior.settlement().retainedHouseholdSurplus())));
+        }
+    }
+
+    @Test
+    void scheduledBenefitRestrictions() throws Exception {
+        for (var profile : List.of("FullNoPenSched", "FullLumpSched", "FullLifeSched", "FullOwner",
+                "RmdConvertCondDeathSched", "FullSched", "FullNoBenefitSched")) {
+            var plan = plan("I05-MI-couplePrimaryDies" + profile);
+            if (profile.equals("FullSched")) {
+                var schedule = plan.getRothConversionRequest();
+                plan.setRothConversionRequest(new RothConversionRequest(true, 2035, schedule.getAnnualAmount(),
+                        null, FIXED_AMOUNT, RothConversionFrequency.ONE_TIME, null,
+                        new RothConversionRequest.Scheduling(1, 2035, CONTINUE_THROUGH_END_YEAR)));
+                assertTrue(DetailedRetirementProfile.select(plan).isEmpty());
+                plan.setRothConversionRequest(request(RothConversionStrategy.FILL_22_PERCENT_BRACKET, "0",
+                        CONTINUE_THROUGH_END_YEAR, false, 2035));
+            } else if (profile.equals("FullNoBenefitSched")) {
+                plan.setConditionalBenefits(plan("I05-MI-couplePrimaryDiesCondDate").getConditionalBenefits());
+            }
+            assertTrue(DetailedRetirementProfile.select(plan).isEmpty(), profile);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(WithdrawalStrategyType.class)
+    void scheduledBenefitFunding(WithdrawalStrategyType order) throws Exception {
+        var plan = plan("I05-MI-couplePrimaryDiesFullSchedOwner");
+        var a = plan.getPlanningAssumptions();
+        plan.setPlanningAssumptions(new PlanningAssumptions(a.getEconomicAssumptions(), a.getTaxAssumptions(),
+                new WithdrawalAssumptions(order), a.getDeathScenarioAssumptions(), a.getProjectionLengthYears(),
+                a.getProjectionStartDate(), a.getStateTaxAssumptions()));
+        plan.getAccountPortfolio().getAccounts().get(3).setCurrentBalance(new BigDecimal("10000"));
+        var date = LocalDate.of(2035, 1, 1);
+        plan.getHousehold().addExpense(new Expense("Survivor spending", new BigDecimal("131000"),
+                GrowthCategory.GENERAL, date, date, ExpenseType.ONE_TIME));
+        var row = scheduledSnapshot(plan, 22).annual().years().get(1);
+        assertEquals(0, new BigDecimal("78360").compareTo(row.income()));
+        assertEquals(0, new BigDecimal("20325.20").compareTo(row.rmd()));
+        assertEquals(0, new BigDecimal("25000").compareTo(row.spouseRoth()));
+        assertEquals(0, row.retainedEnding().signum());
+        assertTrue(row.taxFunding().signum() > 0);
+        var draws = row.sources().stream().filter(s -> s.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING).toList();
+        assertTrue(draws.stream().allMatch(s -> s.owner() == AccountOwnership.SPOUSE));
+        assertEquals(0, row.taxFunding().compareTo(draws.stream().map(s -> s.gross()).reduce(ZERO, BigDecimal::add)));
+        if (order == WithdrawalStrategyType.TAXABLE_FIRST) {
+            assertEquals(List.of(3, 2), draws.stream().map(s -> s.account().account()).toList());
+            assertNull(draws.getLast().taxable());
+            assertEquals(0, row.balances().get(3).endingBalance().signum());
+            assertEquals(0, new BigDecimal("100000").subtract(draws.getLast().gross())
+                    .compareTo(row.balances().get(2).endingBalance()));
+        } else {
+            assertEquals(List.of(1), draws.stream().map(s -> s.account().account()).toList());
+            assertEquals(0, row.taxFunding().compareTo(draws.getFirst().taxable()));
         }
     }
 
@@ -422,6 +505,42 @@ class DetailedRetirementTest {
     }
 
     @Test
+    void directEventAndRecipientAreIndependent() throws Exception {
+        var plan = plan("I05-MI-coupleSpouseDiesCondDateToSpouse");
+        var rows = scheduledSnapshot(plan, 8).annual().years();
+        assertEquals(0, new BigDecimal("6000").compareTo(rows.getFirst().income()));
+        assertTrue(rows.getFirst().sources().stream().anyMatch(s -> s.conditionalBenefit() != null
+                && s.owner() == AccountOwnership.SPOUSE));
+        assertTrue(rows.stream().skip(1).allMatch(row -> row.income().signum() == 0));
+        plan.setConditionalBenefits(plan("I05-MI-couplePrimaryDiesCondDeath").getConditionalBenefits());
+        var noEvent = scheduledSnapshot(plan, 8).annual().years();
+        assertTrue(noEvent.stream().allMatch(row -> row.income().signum() == 0
+                && row.sources().stream().noneMatch(s -> s.conditionalBenefit() != null)));
+    }
+
+    @ParameterizedTest
+    @EnumSource(WithdrawalStrategyType.class)
+    void directTaxableBoundaries(WithdrawalStrategyType order) throws Exception {
+        for (var profile : List.of("PrimaryDiesCondAge", "PrimaryDiesCondLump", "PrimaryDiesCondDeathBroker",
+                "PrimaryDiesRmdCondDeath", "SpouseDiesPensionCondDeath", "PrimaryDiesCondDeathConvertSched")) {
+            assertTrue(DetailedRetirementProfile.select(plan("I05-MI-couple" + profile)).isEmpty(), profile);
+        }
+        var first = plan("I05-MI-couplePrimaryDiesCondDate");
+        var assumptions = first.getPlanningAssumptions();
+        first.setPlanningAssumptions(new PlanningAssumptions(assumptions.getEconomicAssumptions(),
+                assumptions.getTaxAssumptions(), new WithdrawalAssumptions(order), assumptions.getDeathScenarioAssumptions(),
+                4, LocalDate.of(2026, 7, 1), assumptions.getStateTaxAssumptions()));
+        var opening = scheduledSnapshot(first, 8).annual().years().getFirst();
+        assertEquals(0, new BigDecimal("3000").compareTo(opening.income()));
+        assertEquals(0, opening.taxFunding().signum());
+        var other = plan("I05-MI-couplePrimaryDiesCondDeath");
+        first.setConditionalBenefits(List.of(first.getConditionalBenefits().getFirst(), other.getConditionalBenefits().getFirst()));
+        assertTrue(DetailedRetirementProfile.select(first).isEmpty());
+        other.getAccountPortfolio().getAccounts().getLast().setCurrentBalance(BigDecimal.ONE);
+        assertInstanceOf(ProjectionExecutionResult.InsufficientFunds.class, run(other));
+    }
+
+    @Test
     void directIncomeSafeguards() throws Exception {
         for (var suffix : List.of("PensionSurv", "CondLife", "Broker")) {
             var locked = plan("I05null-TX-couplePrimaryDies" + suffix);
@@ -432,8 +551,14 @@ class DetailedRetirementTest {
             locked.setRothConversionRequest(plan("I05-TX-singleConvert").getRothConversionRequest());
             assertTrue(DetailedRetirementProfile.select(locked).isEmpty());
         }
-        for (var suffix : List.of("CondDeath", "CondDate", "PensionBroker", "CondLifeBroker", "RmdPensionSurv")) {
+        for (var suffix : List.of("PensionBroker", "CondLifeBroker", "RmdPensionSurv")) {
             assertTrue(DetailedRetirementProfile.select(plan("I05null-TX-couplePrimaryDies" + suffix)).isEmpty());
+        }
+        for (var suffix : List.of("CondDate", "CondDeath")) {
+            var saved = scheduledSnapshot(plan("I05null-TX-couplePrimaryDies" + suffix), 8);
+            var rows = saved.annual().years();
+            assertEquals(0, new BigDecimal("6000").compareTo(rows.get(suffix.equals("CondDate") ? 0 : 1).income()));
+            assertTrue(rows.stream().allMatch(row -> row.stateTax().signum() == 0 && row.taxFunding().signum() > 0));
         }
         var young = plan("I05null-TX-couplePrimaryDiesYoungCondLife");
         var result = assertInstanceOf(ProjectionExecutionResult.Completed.class, run(young));

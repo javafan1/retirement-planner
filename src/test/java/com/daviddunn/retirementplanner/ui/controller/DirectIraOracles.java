@@ -275,7 +275,15 @@ final class DirectIraOracles {
                     }
                 }
             }
-            equal(social.add(pensions ? n(before ? "72000" : "54000") : ZERO), row.income());
+            boolean conditional = profile.contains("FullSched");
+            var benefit = conditional ? taxableBenefit(profile, saved, row, survivor, 2035) : ZERO;
+            equal(social.add(pensions ? n(before ? "72000" : "54000") : ZERO).add(benefit), row.income());
+            if (conditional) {
+                equal(n(before ? "28090.80" : "15606"), row.taxableSocialSecurity());
+                equal(row.income(), row.settlement().guaranteedIncome());
+                equal(row.retainedBeginning().add(row.settlement().retainedHouseholdSurplus()), row.retainedEnding());
+                equal(ZERO, row.taxFunding());
+            }
             var original = ZERO;
             var rmd = ZERO;
             var converted = ZERO;
@@ -312,11 +320,11 @@ final class DirectIraOracles {
             assertTrue(expectedPensions.isEmpty());
             equal(row.roth(), converted);
             equal(row.rmd(), rmd);
-            equal(row.agi(), recipients.values().stream().reduce(row.taxableSocialSecurity(), BigDecimal::add));
+            equal(row.agi(), recipients.values().stream().reduce(row.taxableSocialSecurity().add(benefit), BigDecimal::add));
             equal(row.agi(), row.medicare().magi());
             assertEquals(joint ? "MARRIED_FILING_JOINTLY" : "SINGLE", row.medicare().bracket().filingStatus().name());
             assertEquals(before ? 2 : 1, row.medicare().participants());
-            equal(n(before ? "4869.60" : pensions && !joint ? beneficiary ? "5319.60" : "3583.20" : "2434.80"),
+            equal(n(before ? "4869.60" : pensions && !joint ? beneficiary || conditional ? "5319.60" : "3583.20" : "2434.80"),
                     row.medicare().total());
             equal(row.medicare().total(), row.settlement().medicarePremiums());
             equal(row.federalTax().add(row.stateTax()), row.settlement().incomeTaxes());
@@ -336,6 +344,38 @@ final class DirectIraOracles {
                 verifyState(state, row, false, joint, original, recipients);
             }
         }
+    }
+
+    private static BigDecimal taxableBenefit(String profile, CompleteProjectionSnapshot saved, Annual row,
+            AccountOwnership survivor, int deathYear) {
+        boolean date = profile.contains("CondDate");
+        boolean lump = profile.contains("Lump");
+        boolean paid = date ? row.year() < deathYear : lump ? row.year() == deathYear : row.year() >= deathYear;
+        var receipts = row.sources().stream().filter(s -> s.conditionalBenefit() != null).toList();
+        assertEquals(paid ? 1 : 0, receipts.size());
+        if (!paid) return ZERO;
+
+        var source = receipts.getFirst();
+        var receipt = source.conditionalBenefit();
+        var definition = saved.restoreInputs().getConditionalBenefits().getFirst();
+        assertEquals(definition.id(), receipt.benefitId());
+        assertEquals(definition.trigger(), receipt.trigger());
+        assertEquals(date ? "FIXED_DATE" : "DEATH", receipt.trigger().type().name());
+        assertEquals(java.time.LocalDate.of(date ? 2026 : deathYear, 1, 1), receipt.eventDate());
+        assertEquals(row.year(), receipt.year());
+        assertEquals(lump ? 0 : 12, receipt.months());
+        assertEquals(lump ? IncomeSourceAttribution.Kind.CONDITIONAL_LUMP_SUM
+                : IncomeSourceAttribution.Kind.CONDITIONAL_RECURRING, source.kind());
+        assertEquals(date ? AccountOwnership.PRIMARY : survivor, source.owner());
+        assertEquals(source.owner().name(), receipt.recipient().name());
+        assertEquals("FULLY_TAXABLE_ORDINARY_NON_PENSION", receipt.taxCharacter().name());
+        var amount = n(lump ? "10000" : "6000");
+        equal(amount, source.gross());
+        equal(amount, source.taxable());
+        equal(amount, receipt.gross());
+        equal(amount, receipt.taxable());
+        equal(ZERO, receipt.excluded());
+        return amount;
     }
 
     static void verifyIncome(String profile, CompleteProjectionSnapshot saved) {
@@ -365,7 +405,9 @@ final class DirectIraOracles {
             if (pension && (before || profile.contains("Surv"))) {
                 expectedPensions.put(deceased, n(before ? "36000" : "18000"));
             }
-            var income = expectedPensions.values().stream().reduce(principal ? n("10000") : ZERO, BigDecimal::add);
+            boolean conditional = profile.contains("CondDeath") || profile.contains("CondDate");
+            var benefit = conditional ? taxableBenefit(profile, saved, row, survivor, 2027) : ZERO;
+            var income = expectedPensions.values().stream().reduce(principal ? n("10000") : benefit, BigDecimal::add);
             equal(income, row.income());
             equal(ZERO, row.roth());
             equal(ZERO, row.rmd());
@@ -373,6 +415,7 @@ final class DirectIraOracles {
             assertEquals(joint ? "MARRIED_FILING_JOINTLY" : "SINGLE", row.medicare().bracket().filingStatus().name());
             equal(n(before ? "4869.60" : "2434.80"), row.medicare().total());
             equal(row.agi(), row.medicare().magi());
+            var recipients = new EnumMap<AccountOwnership, BigDecimal>(AccountOwnership.class);
             var taxable = ZERO;
             var original = ZERO;
             var funding = ZERO;
@@ -386,10 +429,12 @@ final class DirectIraOracles {
                     assertEquals(before ? owner : survivor, source.owner());
                     equal(source.gross(), source.taxable());
                 } else if (source.conditionalBenefit() != null) {
-                    benefits++;
-                    assertEquals(survivor, source.owner());
-                    equal(n("10000"), source.conditionalBenefit().excluded());
-                    equal(ZERO, source.taxable());
+                    if (!conditional) {
+                        benefits++;
+                        assertEquals(survivor, source.owner());
+                        equal(n("10000"), source.conditionalBenefit().excluded());
+                        equal(ZERO, source.taxable());
+                    }
                 } else if (source.account() != null) {
                     if (source.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING) funding = funding.add(source.gross());
                     var owner = history.accounts().get(source.account().account()).owner();
@@ -399,6 +444,7 @@ final class DirectIraOracles {
                         assertNull(source.taxable());
                         continue;
                     }
+                    recipients.merge(source.owner(), source.gross(), BigDecimal::add);
                     if (row.year() == 2027) assertEquals(survivor, owner);
                     assertEquals(owner != source.owner(), source.successorOrdinaryTreatment() != null);
                     if (owner == source.owner()) original = original.add(source.gross());
@@ -410,6 +456,15 @@ final class DirectIraOracles {
             assertEquals(principal ? 1 : 0, benefits);
             equal(taxable, row.agi());
             equal(funding, row.taxFunding());
+            if (conditional) {
+                assertTrue(funding.signum() > 0);
+                equal(row.taxFunding(), row.settlement().taxFundingWithdrawal());
+                equal(row.medicare().total(), row.settlement().medicarePremiums());
+                equal(row.withdrawal(), row.settlement().spendingWithdrawal().add(funding));
+                equal(benefit, row.settlement().guaranteedIncome());
+                equal(row.settlement().retainedHouseholdSurplus(), row.retainedEnding());
+                assertTrue(row.retainedEnding().compareTo(n(".01")) < 0);
+            }
             equal(row.federalTax().add(row.stateTax()), row.settlement().incomeTaxes());
             var total = row.balances().stream().map(RetainedProjectionSnapshot.Balance::endingBalance)
                     .reduce(row.retainedEnding(), BigDecimal::add);
@@ -428,7 +483,7 @@ final class DirectIraOracles {
                 assertEquals(state, row.state().jurisdiction());
                 assertEquals(StateTaxCalculationStatus.CALCULATED, row.state().status());
                 equal(row.stateTax(), row.state().incomeTax());
-                if (state == StateTaxJurisdiction.MI) verifyState(state, row, false, joint, original, new EnumMap<>(AccountOwnership.class));
+                if (conditional || state == StateTaxJurisdiction.MI) verifyState(state, row, false, joint, original, recipients);
                 if (state == StateTaxJurisdiction.IL && pension && income.signum() > 0) {
                     assertTrue(row.state().limitations().toString().contains("conservatively taxed"));
                 }
@@ -462,6 +517,7 @@ final class DirectIraOracles {
                     .max(ZERO).multiply(n(".0425")), row.stateTax());
             return;
         }
+        var enhancedSenior = !young && row.year() <= 2028 ? n(joint ? "12000" : "6000") : ZERO;
         var expected = switch (state) {
             case AK, FL, NV, NH, SD, TN, TX, WY -> {
                 assertTrue(notes.contains(state.displayName()));
@@ -471,9 +527,9 @@ final class DirectIraOracles {
                 }
                 yield ZERO;
             }
-            case AZ -> flat(agi, young ? joint ? "32200" : "16100" : joint ? "36400" : "18200", ".025");
+            case AZ -> flat(agi.subtract(enhancedSenior), young ? joint ? "32200" : "16100" : joint ? "36400" : "18200", ".025");
             case NC -> flat(agi, joint ? "25500" : "12750",
-                    young ? row.year() == 2026 ? ".0399" : ".0349" : ".0299");
+                    row.year() == 2026 ? ".0399" : row.year() <= 2029 ? ".0349" : ".0299");
             case PA, IA -> {
                 assertFalse(young);
                 yield ZERO;
@@ -483,7 +539,9 @@ final class DirectIraOracles {
                 var pensions = row.sources().stream().filter(s -> s.pension() != null)
                         .map(RetainedProjectionSnapshot.Income::gross).reduce(ZERO, BigDecimal::add);
                 if (pensions.signum() > 0) assertTrue(notes.contains("conservatively taxed"));
-                yield flat(pensions, joint ? "7850" : "3925", ".0495");
+                var benefits = row.sources().stream().filter(s -> s.conditionalBenefit() != null)
+                        .map(RetainedProjectionSnapshot.Income::taxable).reduce(ZERO, BigDecimal::add);
+                yield flat(pensions.add(benefits), joint ? "7850" : "3925", ".0495");
             }
             case KY -> {
                 var aboveCap = agi.subtract(pool(recipients, "31110"));
@@ -533,7 +591,8 @@ final class DirectIraOracles {
                 var steps = adjusted.subtract(n("25500")).max(ZERO).divide(n("500"), 0, RoundingMode.DOWN);
                 var standard = n(joint ? "8500" : "3000").subtract(steps.multiply(n(joint ? "175" : "25")))
                         .max(n(joint ? "5000" : "2500"));
-                var eligible = federal(row.agi(), joint, young ? ZERO : n(joint ? "3400" : "2100"));
+                var additional = young ? ZERO : n(joint ? row.year() == 2026 ? "3300" : "3400" : "2100");
+                var eligible = federal(row.agi(), joint, additional.add(enhancedSenior));
                 var base = adjusted.subtract(standard).subtract(n(joint ? "3000" : "1500")).subtract(eligible);
                 yield cents(above(base, "0", ".02").add(above(base, joint ? "1000" : "500", ".02"))
                         .add(above(base, joint ? "6000" : "3000", ".01")));

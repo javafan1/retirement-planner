@@ -24,6 +24,8 @@ class DetailedRetirementEvidenceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "couplePrimaryDiesCondDate", "couplePrimaryDiesCondDeath", "coupleSpouseDiesCondDeathLump",
+            "couplePrimaryDiesFullSchedOwner", "coupleSpouseDiesFullSchedBen",
             "couplePrimaryDiesRmdConvertSched", "couplePrimaryDiesRmdConvertSchedBen",
             "coupleSpouseDiesRmdConvertSched", "coupleSpouseDiesRmdConvertSchedBen",
             "couplePrimaryDiesFullNoBenefitNoPenSchedOwner", "couplePrimaryDiesFullNoBenefitSchedOwner",
@@ -54,6 +56,22 @@ class DetailedRetirementEvidenceTest {
             assertThrows(IllegalArgumentException.class, saved.annual()::restoreProjection);
             reject(document, a -> ((ObjectNode) a.at("/years/1/state")).put("method", "EFFECTIVE_RATE_OVERRIDE"));
             reject(document, a -> ((ObjectNode) a.at("/years/1")).putObject("basicEstimate"));
+        }
+        boolean taxableBenefit = profile.contains("CondDate") || profile.contains("CondDeath") || profile.contains("FullSched");
+        if (taxableBenefit) {
+            int year = profile.contains("CondDate") ? 0 : 1;
+            var sources = saved.annual().years().get(year).sources();
+            var payment = sources.stream().filter(s -> s.conditionalBenefit() != null).findFirst().orElseThrow();
+            var list = "/years/" + year + "/sources";
+            var source = list + "/" + sources.indexOf(payment);
+            var receipt = source + "/conditionalBenefit";
+            reject(document, a -> ((ObjectNode) a.at(receipt)).put("recipient",
+                    payment.owner().name().equals("PRIMARY") ? "SPOUSE" : "PRIMARY"));
+            reject(document, a -> ((ObjectNode) a.at(receipt)).put("eventDate", "2025-01-01"));
+            reject(document, a -> ((ObjectNode) a.at(receipt)).put("taxCharacter",
+                    "QUALIFIED_LIFE_INSURANCE_DEATH_PRINCIPAL_EXCLUDED"));
+            reject(document, a -> ((ArrayNode) a.at(list)).add(a.at(source).deepCopy()));
+            reject(document, a -> ((ObjectNode) a.at("/years/0/state")).put("jurisdiction", "FL"));
         }
         if (profile.contains("Sched")) {
             reject(document, a -> a.put("schemaVersion", 9));
@@ -138,7 +156,7 @@ class DetailedRetirementEvidenceTest {
                 reject(document, a -> a.remove("beneficiaryIraObligations"));
                 reject(document, a -> ((ObjectNode) a.at("/beneficiaryIraObligations/0")).put("divisor", 1));
             }
-        } else if (profile.contains("Pension") || profile.contains("CondLife") || profile.contains("Broker")) {
+        } else if (profile.contains("Pension") || profile.contains("Cond") || profile.contains("Broker")) {
             reject(document, a -> a.put("schemaVersion", 9));
             reject(document, a -> a.put("schemaVersion", 22));
             reject(document, a -> ((ObjectNode) a.at("/years/2")).put("taxFunding", 1));
@@ -152,6 +170,8 @@ class DetailedRetirementEvidenceTest {
                             a.at("/years/1/sources").size() - 1)).put("owner", profile.contains("Both") ? "SPOUSE" : "PRIMARY"));
                     reject(document, a -> ((ArrayNode) a.at("/years/1/sources")).remove(a.at("/years/1/sources").size() - 1));
                 }
+            } else if (taxableBenefit) {
+                reject(document, a -> ((ObjectNode) a.at("/years/1/sources/0")).put("owner", "JOINT"));
             } else if (profile.contains("CondLife")) {
                 reject(document, a -> ((ObjectNode) a.at("/years/1/sources/1/conditionalBenefit")).put("excluded", 0));
                 reject(document, a -> ((ObjectNode) a.at("/years/1/sources/1")).put("taxable", 10000));

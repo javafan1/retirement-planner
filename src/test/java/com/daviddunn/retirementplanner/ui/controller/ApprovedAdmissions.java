@@ -91,6 +91,49 @@ final class ApprovedAdmissions {
                     "64b207203faf321467db6795ad724879db9bd7c84d879adc77dddcffa7f4542f",
                     "aa2211afe47577c8ae8f3c296c0c702b9b2196d93534337fc8ac1e7657ace2db"));
 
+    static final Map<String, Transition> DETAILED_D = Map.of(
+            "I05-MI-couplePrimaryDiesCondDate", taxableBenefitAdmission(false,
+                    "723d1cec1b53b2e7a1ee5afd0eb57e0154dc2dfabce0818face4f9741fd8ed39",
+                    "61a59c5e43bd1fa561c11f7835d4fe051e90f54002729565d70eb59f75663686",
+                    "7b22b43ca49ebfda1d37a1470645223b25b0fc42a42e63a87729c645c7751fc5",
+                    "bebcda42d7562789a4888ddab0332925de4d9f6a0f5c93fd7497d0b23381ad86",
+                    "bc02f0695db06cef727f02e19fda997d015db349209136486f5e6210303c7a00"),
+            "I05-MI-couplePrimaryDiesCondDeath", taxableBenefitAdmission(false,
+                    "b7e65c7eabecf2dc5dbafb4123328baaf39bacc35f106f1b208b7431cad1c42d",
+                    "d35c769eb8680926151d84145b9a9b3b05e898b59c131d9757de49738ba25db4",
+                    "8f7c9f913506f4d6a0f272d994927ff458e09e2fef5f02745a0ecb8fdafa8cf7",
+                    "2997d8a3acf98369b13c94aefdee341f3c59d75caf9d639bc608374685141713",
+                    "4fd3cf5e4a7a8534d8f27948109d5e67604f652b74c9689df61d78b89eb6224d"),
+            "I05-MI-coupleSpouseDiesCondDeathLump", taxableBenefitAdmission(false,
+                    "04b351367da81b9df69098022f9fd2b77bd62f0972f9af140cae0afb8d2262f9",
+                    "d7f359301d95180aad0596269bdd21c97d3680f46763cfb4ac4d357e113defbd",
+                    "08d297c745f3c3ff28a5713866e7826901ea02837f6817f9b412fa137531009d",
+                    "19c28baa91468e3fadb011b1d2d16996c898a63d8b1939abc4f58e43f2739d9f",
+                    "0c320e78d9838c3e8eb73b05ec1ee13456754112504ab3026335e3eee81c3dac"),
+            "I05-MI-couplePrimaryDiesFullSchedOwner", taxableBenefitAdmission(true,
+                    "e87de1be3e3fe08087610f15574208094efbb1adc9660def553b1630038daa8e",
+                    "2d6706117845aa781948797b3b7b47dfbf2281e1ee5009ab4f3b49ebc069c289",
+                    "1ec710ad478e2a90430989820edcfecc034d6b474ee0a445d9c6d5dcba93ecf3",
+                    "aeeeeacb8fa25140a1acbbc2ecacb6763d5417d7e74ad52358c1baf80aeb0693",
+                    "716b3f50aee9c4d8de8bf96dd2c5030b8e12f4cb3604ebac7dabddc770f6c064"),
+            "I05-MI-coupleSpouseDiesFullSchedBen", taxableBenefitAdmission(true,
+                    "3b468ec8a19123dd0ab6665f4f188bc30db074224c6ffaf862a390b7098b3fe1",
+                    "7318c93fa205c132275ab488c70b50f5394fb4a8dc37bb3788f5663b5901a95f",
+                    "70a9134f8d6dc6e43168509cbbc40d0d10f908925d2265b9dbd50c9db96865d5",
+                    "ff5f77a67c2c8882ab559912d7069952a8f29ad16ce869acf3da0940fc3271fb",
+                    "c55c701880f838e3dd7a802f7619d11fe5700f7ad14742fe581bcbd34fc7f4a7"));
+
+    private static Transition taxableBenefitAdmission(boolean mixed, String fingerprint, String input,
+            String evidence, String ledger, String replay) {
+        return new Transition("STATE_2A_D", fingerprint,
+                mixed ? "Independent Michigan execution does not admit unclassified brokerage balances."
+                        : "Spousal IRA RMD treatment unavailable (2027). Federal Traditional IRA succession is supported, but the selected state tax integration is unavailable.",
+                mixed ? "UnsupportedOperationException" : "SpousalIraRmdUnavailable", "controlled execution/publication",
+                mixed ? "NIIT_SOURCE_LIMITATION" : "ARCHITECTURAL_ADMISSION_COUPLING",
+                "independent", "V4", mixed ? "22" : "8", Map.of("inputDigest", input, "evidence", evidence,
+                        "ledgerDigest", ledger, "replay", replay));
+    }
+
     static final Map<String, Transition> DETAILED_CD2 = Map.of(
             "I05-MI-couplePrimaryDiesFullNoBenefitNoPenSchedOwner", originalRothAdmission(true,
                     "fc570ba71441a1f7c1969633eb87ed46d9b40d82b9166520c6843d3a8bee8635",
@@ -661,7 +704,8 @@ final class ApprovedAdmissions {
             result.put("registerClassification", row.get("Restriction classification"));
             return true;
         }
-        var change = DETAILED_CD2.getOrDefault(id, DETAILED_CD1.getOrDefault(id, DETAILED_CC.get(id)));
+        var change = DETAILED_D.get(id);
+        if (change == null) change = DETAILED_CD2.getOrDefault(id, DETAILED_CD1.getOrDefault(id, DETAILED_CC.get(id)));
         if (change == null) change = DETAILED_CB.getOrDefault(id, DETAILED_CA.getOrDefault(id,
                 DETAILED_B.getOrDefault(id, DETAILED_A.get(id))));
         if (change == null) change = SEP.equals(id) ? G2B : BOUNDED.getOrDefault(id,
@@ -777,8 +821,18 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-cd1-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupCD2(String stream) {
+        return Path.of("target", "reconstructed-group-cd2-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupCD2(String stream) throws IOException {
+        var previous = reverse(stream, DETAILED_D, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupCD2(stream), previous);
+        return digest(previous);
+    }
+
     static String reconstructGroupCD1(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_CD2, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_CD2, groupCD2(stream));
         Files.writeString(groupCD1(stream), previous);
         return digest(previous);
     }
@@ -970,7 +1024,7 @@ final class ApprovedAdmissions {
                         var federal = (ObjectNode) row.required("federal");
                         assertEquals("SEP_SIMPLE", federal.required("profile").asText());
                         federal.put("profile", "ORDINARY");
-                    } else if (!DETAILED_CD2.containsKey(id) && !DETAILED_CD1.containsKey(id) && !DETAILED_CC.containsKey(id) && !DETAILED_CB.containsKey(id)
+                    } else if (!DETAILED_D.containsKey(id) && !DETAILED_CD2.containsKey(id) && !DETAILED_CD1.containsKey(id) && !DETAILED_CC.containsKey(id) && !DETAILED_CB.containsKey(id)
                             && !DETAILED_CA.containsKey(id) && !REGISTER.containsKey(id)
                             && !Set.of("C23", "C24", "C25", "C28", "C29").contains(old.group())) {
                         assertFalse(row.required("alias").asBoolean());
@@ -999,7 +1053,7 @@ final class ApprovedAdmissions {
                                 .put("detail", old.diagnostic());
                     }
                     row.put("comparison", DETAILED_CA.containsKey(id) || DETAILED_CB.containsKey(id) || DETAILED_CC.containsKey(id)
-                            || DETAILED_CD1.containsKey(id) || DETAILED_CD2.containsKey(id)
+                            || DETAILED_CD1.containsKey(id) || DETAILED_CD2.containsKey(id) || DETAILED_D.containsKey(id)
                             ? (old.exception().equals("UnsupportedOperationException") ? "WORKER_RESTRICTION" : "POST_SELECTION_REFUSAL")
                             : SEP.equals(id) || growth || old.group().equals("C29") ? "POST_SELECTION_REFUSAL"
                             : old.classification().equals("SUPPLEMENT") ? "NON_EQUIVALENT_T02"

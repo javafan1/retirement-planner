@@ -1138,6 +1138,16 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "couplePrimaryDiesCondDate,'1,271.84'", "couplePrimaryDiesCondDeath,'1,271.84'",
+            "coupleSpouseDiesCondDeathLump,0.00", "couplePrimaryDiesFullSchedOwner,'2,048.50'",
+            "coupleSpouseDiesFullSchedBen,'2,048.50'"})
+    void taxableBenefitReportsFollowBothSavedSwaps(String profile, String tax,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1222,7 +1232,8 @@ class ProjectionPdfExportTest {
                         if (id.contains("Full")) {
                             assertTrue(normalized.contains("Brokerage basis is unknown"), pdf);
                             assertTrue(normalized.contains("Ending Social Security Benefits: $18,360"), pdf);
-                            assertTrue(normalized.contains("Ending Total Income: $" + (id.contains("NoPen") ? "18,360" : "72,360")), pdf);
+                            assertTrue(normalized.contains("Ending Total Income: $" + (id.contains("NoPen") ? "18,360"
+                                    : id.contains("FullSched") ? "78,360" : "72,360")), pdf);
                             assertTrue(normalized.contains("Original owner: JOINT. Effective owner: " + survivor
                                     + " from January 1, 2035"), pdf);
                         }
@@ -1240,6 +1251,20 @@ class ProjectionPdfExportTest {
                     }
                 }
                 if (id.endsWith("Broker")) assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
+                if (id.contains("CondDeath") || id.contains("CondDate") || id.contains("FullSched")) {
+                    var normalized = pdf.replaceAll("\\s+", " ");
+                    var recipient = id.contains("PrimaryDies") && !id.endsWith("CondDate") ? "SPOUSE" : "PRIMARY";
+                    var amount = id.endsWith("Lump") ? "$10,000.00" : "$6,000.00";
+                    var payment = "recipient " + recipient + "; gross " + amount + "; taxable " + amount;
+                    assertEquals(id.endsWith("Lump") || id.endsWith("CondDate") ? 1 : 3,
+                            normalized.split(java.util.regex.Pattern.quote(payment), -1).length - 1, normalized);
+                    if (!id.contains("Sched")) {
+                        var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                        yearly.load(controller.peekCurrentProjection(), current.restoreNonInvestable(), current);
+                        var header = (javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy");
+                        assertEquals(expected.yearlyFederalDisclosure(), header.getText());
+                    }
+                }
                 if (id.endsWith("CondLife")) assertTrue(pdf.contains("10,000"), pdf);
                 if (id.endsWith("PensionSurv")) {
                     assertTrue(pdf.contains(id.contains("Both") ? "54,000" : "18,000"), pdf);

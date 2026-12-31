@@ -1,12 +1,17 @@
 package com.daviddunn.retirementplanner.domain.projection;
 
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.PaymentPattern;
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.TaxCharacter;
+import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.TriggerType;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.SocialSecurityIncome;
 import com.daviddunn.retirementplanner.domain.model.AccountOwnership;
 import com.daviddunn.retirementplanner.domain.model.AccountType;
 import com.daviddunn.retirementplanner.domain.model.DeathScenario;
 import com.daviddunn.retirementplanner.domain.model.RetirementPlan;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionRequest;
+import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
 
 import java.util.EnumSet;
@@ -27,15 +32,22 @@ public enum DetailedRetirementProfile {
         var conversion = plan.getRothConversionRequest();
         boolean enabled = conversion != null && conversion.isEnabled();
         var benefits = plan.getConditionalBenefits();
-        boolean life = !benefits.isEmpty();
-        if (life && (benefits.size() != 1 || !benefits.getFirst().excludesLifePrincipal())) return Optional.empty();
+        if (benefits.size() > 1) return Optional.empty();
+        boolean hasBenefit = !benefits.isEmpty();
+        var benefit = hasBenefit ? benefits.getFirst() : null;
+        boolean taxable = hasBenefit && benefit.taxCharacter() == TaxCharacter.FULLY_TAXABLE_ORDINARY_NON_PENSION;
+        if (hasBenefit && !benefit.excludesLifePrincipal() && !taxable) return Optional.empty();
+        boolean deathPayment = taxable && benefit.trigger().type() == TriggerType.DEATH;
+        boolean fixedMonthly = taxable && benefit.trigger().type() == TriggerType.FIXED_DATE
+                && benefit.paymentPattern() == PaymentPattern.MONTHLY_RECURRING;
+        if (taxable && !deathPayment && !fixedMonthly) return Optional.empty();
 
         var accounts = plan.getAccountPortfolio().getAccounts();
         var household = plan.getHousehold();
         var assumptions = plan.getPlanningAssumptions();
         var filing = assumptions.getTaxAssumptions().getFilingStatus();
         if (!household.hasSpouse()) {
-            if (!enabled && !life && filing == FilingStatus.SINGLE && accounts.size() == 1
+            if (!enabled && !hasBenefit && filing == FilingStatus.SINGLE && accounts.size() == 1
                     && household.getPrimaryPerson().getIncomeSources().isEmpty()
                     && accounts.getFirst().getType() == AccountType.SEP_IRA
                     && accounts.getFirst().getOwnership() == AccountOwnership.PRIMARY
@@ -59,7 +71,7 @@ public enum DetailedRetirementProfile {
                     }
                     continue;
                 }
-                if (!(income instanceof Pension pension) || life) return Optional.empty();
+                if (!(income instanceof Pension pension)) return Optional.empty();
                 if (enabled && !pensionOwners.add(person.getKey())) return Optional.empty();
                 switch (pension.getSourceOrigin()) {
                     case UNKNOWN, EMPLOYER_RETIREMENT_PLAN -> pensions = true;
@@ -71,12 +83,18 @@ public enum DetailedRetirementProfile {
         var deceased = assumptions.getDeathScenarioAssumptions().getDeathScenario() == DeathScenario.PRIMARY_DIES
                 ? AccountOwnership.PRIMARY : AccountOwnership.SPOUSE;
         boolean mixed = socialSecurity.size() == 2 && (!pensions || pensionOwners.size() == 2);
-        if (enabled && !life && RothConversionRequest.usesVersionedExecution(conversion)
+        // Only the two-pension mixed inventory can combine a scheduled conversion and a survivor payment.
+        boolean scheduledBenefit = enabled && mixed && pensions && deathPayment
+                && benefit.paymentPattern() == PaymentPattern.MONTHLY_RECURRING
+                && conversion.getFrequency() == RothConversionFrequency.ANNUAL
+                && conversion.getStrategy() == RothConversionStrategy.FIXED_AMOUNT;
+        if (enabled && RothConversionRequest.usesVersionedExecution(conversion)
+                && (!hasBenefit || scheduledBenefit)
                 && (mixed || socialSecurity.isEmpty() && !pensions)
                 && scheduledOriginalRothInventory(plan, deceased, mixed)) {
             return Optional.of(SCHEDULED_ORIGINAL_ROTH_IRA);
         }
-        if (!socialSecurity.isEmpty()) return Optional.empty();
+        if (!socialSecurity.isEmpty() || hasBenefit && pensions) return Optional.empty();
         var originals = EnumSet.noneOf(AccountOwnership.class);
         var products = EnumSet.noneOf(AccountType.class);
         // The policy starts in the first distribution year. The worker separately checks the April RBD.
@@ -113,24 +131,24 @@ public enum DetailedRetirementProfile {
         if (originals.size() != 2) return Optional.empty();
         if (enabled) {
             // Opening post-RBD death with one original IRA each, a living destination and joint cash.
-            if (!RothConversionRequest.usesVersionedExecution(conversion) || pensions || life
+            if (!RothConversionRequest.usesVersionedExecution(conversion) || pensions || hasBenefit
                     || accounts.size() != 4 || !products.contains(AccountType.ROTH_IRA)
                     || !products.contains(AccountType.CHECKING)
                     || assumptions.getDeathScenarioAssumptions().getDeathYear() != assumptions.getProjectionStartDate().getYear()
                     || !ProjectionEngine.modeledPostRbd(plan)) return Optional.empty();
             return Optional.of(DIRECT_IRA_DEATH_YEAR);
         }
-        // Only the direct pair uses ordinary pension, personal death principal or joint Brokerage
+        // Only the direct pair uses ordinary pension, a conditional benefit or joint Brokerage
         // before the first distribution year. Expanded portfolios retain their own evidence rules.
         boolean brokerage = !deathYearPolicy && products.contains(AccountType.BROKERAGE);
-        if ((pensions || life) && (deathYearPolicy || brokerage)) return Optional.empty();
+        if ((pensions || hasBenefit) && (deathYearPolicy || brokerage)) return Optional.empty();
         if (accounts.size() == originals.size() + (brokerage ? 1 : 0)
                 && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)
                 && household.peopleByOwner().values().stream().allMatch(person ->
                         SpousalIraRmdPolicy.supportedCohort(person.getBirthDate()))) {
             return Optional.of(deathYearPolicy ? DIRECT_IRA_DEATH_YEAR : DIRECT_IRA);
         }
-        if (pensions || life || brokerage) return Optional.empty();
+        if (pensions || hasBenefit || brokerage) return Optional.empty();
         if (!deathYearPolicy) {
             return products.contains(AccountType.ROTH_IRA) && products.contains(AccountType.CHECKING)
                     && accounts.stream().noneMatch(account -> account.getOpeningRmdAccountData() != null)

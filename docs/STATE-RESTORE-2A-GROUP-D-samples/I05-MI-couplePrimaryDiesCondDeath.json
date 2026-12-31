@@ -1,0 +1,117 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Sample",
+      "birthDate" : [ 1961, 1, 1 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ ]
+    },
+    "spouse" : {
+      "firstName" : "Spouse",
+      "lastName" : "Sample",
+      "birthDate" : [ 1961, 1, 1 ],
+      "mortalityCategory" : "FEMALE",
+      "accounts" : [ ],
+      "incomeSources" : [ ]
+    },
+    "expenses" : [ {
+      "description" : "Spending",
+      "annualAmount" : 30000,
+      "growthCategory" : "GENERAL",
+      "startDate" : null,
+      "endDate" : null,
+      "expenseType" : "RECURRING"
+    } ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "A0 Traditional IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 500000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "traditional",
+      "name" : "A1 Traditional IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 500000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0,
+      "spousalInheritance" : {
+        "version" : 1,
+        "treatment" : "SPOUSE_AS_OWNER"
+      }
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "MARRIED_FILING_JOINTLY",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "PRIMARY_DIES",
+      "deathYear" : 2027,
+      "survivorClaimingAge" : 67,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 4,
+    "projectionStartDate" : [ 2026, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : null,
+  "nonInvestableAssets" : [ ],
+  "planId" : "206c8a51-2328-4d46-ae75-753756da41ed",
+  "conditionalBenefits" : [ {
+    "id" : "7db21cd6-4b31-3c91-a6a5-ccd1312fc968",
+    "label" : "Benefit",
+    "category" : "CONDITIONAL_INCOME",
+    "trigger" : {
+      "type" : "DEATH",
+      "date" : null,
+      "person" : "PRIMARY",
+      "age" : null
+    },
+    "recipient" : "SPOUSE",
+    "paymentPattern" : "MONTHLY_RECURRING",
+    "grossAmount" : 500,
+    "notBefore" : null,
+    "endDate" : null,
+    "coverageStart" : null,
+    "coverageEnd" : null,
+    "annualEscalationRate" : 0,
+    "escalationOrigin" : "FIRST_ELIGIBLE_PAYMENT_YEAR",
+    "taxCharacter" : "FULLY_TAXABLE_ORDINARY_NON_PENSION",
+    "destination" : "HOUSEHOLD_RETAINED_NON_QUALIFIED_CASH"
+  } ],
+  "financialCalculationMode" : "ADVANCED",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "OFF"
+    }
+  },
+  "baseline" : null
+}
