@@ -538,9 +538,9 @@ A historical reference jurisdiction supplies comparison evidence. Do not turn it
 
 ## Arkansas execution roadmap
 
-**STATE-RESTORE-3A — Arkansas Execution Architecture Review.** Preserve controlled Arkansas execution pending an owner decision. Before further Arkansas implementation or NIIT integration, identify the specific provisions and numerical failures that prompted separate execution. Check equivalent federal, estimator and other detailed calculations. Distinguish mathematical requirements from historical isolation and stricter certification requirements. Compare enhancing the shared solver, generalizing Arkansas components and choosing standard or controlled strategies by mathematical requirements. Evaluate duplication, maintenance, regression exposure and Monte Carlo performance. Present evidence, alternatives and a recommendation for owner approval.
+**STATE-RESTORE-3A complete.** The December 31 [owner decisions](docs/STATE-RESTORE-3A-OWNER-DECISIONS.md) preserve Option D, including controlled Arkansas execution and proof. Consider Option C only for demonstrated mathematical needs. ROTH-TARGET-REPAIR precedes bounded STATE-RESTORE-4.
 
-**STATE-RESTORE-3B — Arkansas implementation using the subsequently approved architecture.** Begin only after that decision and implementation authorization. Preserve existing safeguards, proof and reconciliation until then. Group C-A changes the roadmap only.
+**STATE-RESTORE-3B deferred.** No additional Arkansas admission or implementation. Reconsider dependencies immediately after MC-PERF-BASELINE, without authorizing work or displacing legacy cleanup.
 
 ## Mandatory Cross-Configuration Financial Capability Independence
 

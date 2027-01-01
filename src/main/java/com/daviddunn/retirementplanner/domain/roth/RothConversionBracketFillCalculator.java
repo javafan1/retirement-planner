@@ -541,6 +541,8 @@ public final class RothConversionBracketFillCalculator {
             ProjectedPortfolio portfolio, Set<AccountOwnership> conversionOwners, int year,
             SurvivorIraConversionSources successors, boolean priceExecutableFunding,
             BigDecimal previousDifference, BiFunction<ProjectedRothConversionResult, BigDecimal, BigDecimal> taxableIncome) {
+        // The initial proposal is the funded gap at zero, before any capacity limit.
+        BigDecimal fundedRoom = rothConversion;
         BigDecimal previousConversion = previousDifference == null ? null : BigDecimal.ZERO;
         for (int iteration = 0; iteration < MAX_ITERATIONS; iteration++) {
             if (attributedCapacity != null) rothConversion = rothConversion.min(attributedCapacity);
@@ -566,6 +568,14 @@ public final class RothConversionBracketFillCalculator {
 
             BigDecimal currentConversion =
                     rothConversion;
+
+            // Taxable benefits and funding can more than double the first increase.
+            // Use the known lower point only if the ordinary step would erase all room.
+            if (previousDifference == null && currentConversion.signum() > 0
+                    && currentConversion.add(difference).signum() <= 0) {
+                previousConversion = BigDecimal.ZERO;
+                previousDifference = fundedRoom;
+            }
 
             if (previousConversion != null &&
                     previousDifference != null &&

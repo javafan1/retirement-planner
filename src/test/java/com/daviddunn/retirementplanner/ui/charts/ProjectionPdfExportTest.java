@@ -1159,6 +1159,76 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, id, "NIIT: CALCULATED", "NIIT: CALCULATED");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "A-13400,7640", "B-18000,9574.486486", "C-1000,0", "D-married,550000"
+    })
+    void rothTargetHistory(String sample, BigDecimal expectedConversion,
+            @org.junit.jupiter.api.io.TempDir Path folder) throws Exception {
+        var source = Path.of("docs", "ROTH-TARGET-REPAIR-samples", sample + ".json");
+        var controller = pdfTestController(folder, false);
+        controller.open(Files.copy(source, folder.resolve("input.json")));
+        awaitProjectionRestoration(controller);
+        runIndependentNiit(controller);
+        var baseline = controller.getAcceptedProjectionSnapshot();
+        var conversion = baseline.annual().years().getLast().roth();
+        assertTrue(conversion.subtract(expectedConversion).abs().compareTo(new BigDecimal("0.01")) <= 0);
+        assertEquals(expectedConversion.signum(), conversion.signum());
+        assertEquals(4, baseline.version());
+        assertEquals(1, baseline.annual().schemaVersion());
+        controller.save();
+        controller.saveCurrentAsBaseline(sample);
+        controller.getCurrentPlan().getAccountPortfolio().getAccounts().getFirst().deposit(new BigDecimal("100"));
+        controller.markModified();
+        controller.invalidateProjection();
+        runIndependentNiit(controller);
+        var edited = controller.getAcceptedProjectionSnapshot();
+        assertNotEquals(baseline.inputDigest(), edited.inputDigest());
+        assertNotEquals(baseline.annual(), edited.annual());
+        var fork = folder.resolve("fork.json");
+        controller.saveAs(fork);
+        controller.getSnapshotCopyCompletion().toCompletableFuture().get(30, java.util.concurrent.TimeUnit.SECONDS);
+        for (var expected : List.of(edited, baseline, edited)) {
+            if (!expected.id().equals(controller.getAcceptedProjectionSnapshot().id())) {
+                assertTrue(controller.commitProjectionSwap(controller.prepareProjectionSwap().toCompletableFuture()
+                        .get(30, java.util.concurrent.TimeUnit.SECONDS)));
+                controller.save();
+            }
+            controller.newPlan();
+            controller.open(fork);
+            awaitProjectionRestoration(controller);
+            var current = controller.getAcceptedProjectionSnapshot();
+            var other = expected == edited ? baseline : edited;
+            assertEquals(expected.id(), current.id());
+            assertEquals(expected.inputsDocument(), current.inputsDocument());
+            assertEquals(expected.annual(), current.annual());
+            assertTrue(current.matches(controller.getCurrentPlan()));
+            assertEquals(other.id(), controller.getCurrentPlan().getBaseline().getProjectionSnapshotId());
+            assertEquals(other.annual(), controller.getCurrentPlan().getProjectionComponents().get(other.id()).annual());
+            var ledger = com.daviddunn.retirementplanner.ui.views.CompatibilityLedger.capture(current);
+            assertEquals(conversion.signum() > 0, ledger.observation().contains("Roth conversion out"));
+            assertEquals(conversion.signum() > 0, ledger.observation().contains("Roth conversion in"));
+            ProjectionChartViewTest.fx(() -> {
+                var summary = new ResultsSummaryView(controller);
+                var projection = controller.peekCurrentProjection();
+                summary.load(controller.getCurrentPlan(), projection, current.restoreNonInvestable());
+                var yearly = new com.daviddunn.retirementplanner.ui.views.ResultsView();
+                yearly.load(projection, current.restoreNonInvestable(), current);
+                var header = (javafx.scene.control.Label) yearly.lookup("#yearly-applied-policy");
+                assertEquals(current.independentTaxDisclosure(), header.getText());
+                var view = new com.daviddunn.retirementplanner.ui.views.AccountProjectionLedgerView(controller);
+                view.refreshProjections();
+                var pdf = runResultsPdf(summary, folder, true);
+                assertEquals(pdf, runResultsPdf(summary, folder, false));
+                assertTrue(pdf.contains(current.id().toString()));
+                assertTrue(pdf.contains("Michigan"));
+                assertTrue(pdf.contains("NIIT: CALCULATED (strict)"));
+            });
+        }
+        runIndependentNiit(controller);
+        assertEquals(edited.annual(), controller.getAcceptedProjectionSnapshot().annual());
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures

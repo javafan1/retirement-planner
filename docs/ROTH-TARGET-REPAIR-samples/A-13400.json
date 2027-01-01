@@ -1,0 +1,115 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Sample",
+      "birthDate" : [ 1961, 1, 1 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Primary",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2027, 12, 31 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 1500,
+        "claimingAge" : 67,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2027
+      } ]
+    },
+    "spouse" : null,
+    "expenses" : [ {
+      "description" : "Spending",
+      "annualAmount" : 31565.20,
+      "growthCategory" : "GENERAL",
+      "startDate" : null,
+      "endDate" : null,
+      "expenseType" : "RECURRING"
+    } ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "Traditional IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 500000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "roth",
+      "name" : "Primary Roth IRA (Modeled)",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 0,
+      "modeledDestination" : true,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "SINGLE",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "BOTH_SURVIVE",
+      "deathYear" : null,
+      "survivorClaimingAge" : null,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 1,
+    "projectionStartDate" : [ 2028, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : {
+    "enabled" : true,
+    "startYear" : 2028,
+    "annualAmount" : 0,
+    "stopRule" : "NEVER",
+    "strategy" : "CUSTOM_TAXABLE_INCOME_TARGET",
+    "frequency" : "ONE_TIME",
+    "customTargetTaxableIncome" : 13400
+  },
+  "nonInvestableAssets" : [ ],
+  "planId" : "7cef3685-ab16-404f-9e5e-b0f5984171f6",
+  "basicStateTaxEstimatorAssumptions" : {
+    "configurationVersion" : 1,
+    "jurisdiction" : "MI",
+    "planningRate" : 4.25,
+    "socialSecurityInclusion" : 100,
+    "pensionAnnuityInclusion" : 100,
+    "pretaxDistributionInclusion" : 100,
+    "rothConversionInclusion" : 100,
+    "startingDeduction" : 0,
+    "indexDeduction" : false,
+    "review" : "ACCEPTED"
+  },
+  "financialCalculationMode" : "BASIC",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "ON"
+    }
+  },
+  "baseline" : null
+}
