@@ -1148,6 +1148,17 @@ class ProjectionPdfExportTest {
         checkDetailedSwaps(folder, "I05null-MI-" + profile, tax, "0.00");
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {
+            "product-SEP_IRA-PRIMARY", "couplePrimaryDiesPensionSurv", "couplePrimaryDiesBroker",
+            "scheduledOwner", "couplePrimaryDiesRmdConvertSched", "coupleSpouseDiesFullNoBenefitSchedBen",
+            "all18Owner", "positivePension"})
+    void detailedNiitReportsFollowBothSavedSwaps(String profile, @org.junit.jupiter.api.io.TempDir Path folder)
+            throws Exception {
+        String id = "I06null-" + (profile.equals("positivePension") ? "TX-" : "MI-") + profile;
+        checkDetailedSwaps(folder, id, "NIIT: CALCULATED", "NIIT: CALCULATED");
+    }
+
     private void checkDetailedSwaps(Path folder, String id, String initialAmount, String floridaAmount) throws Exception {
         var controller = pdfTestController(folder, false);
         var plan = com.daviddunn.retirementplanner.ui.controller.CompatibilityFixtures
@@ -1193,6 +1204,13 @@ class ProjectionPdfExportTest {
                 assertTrue(pdf.contains(expected.independentTaxDisclosure()), pdf);
                 assertFalse(pdf.contains("State income tax: OFF"), pdf);
                 assertTrue(pdf.contains(expected == original ? initialAmount : floridaAmount), pdf);
+                if (id.startsWith("I06")) {
+                    var first = current.annual().years().getFirst();
+                    var receipt = first.sources().stream().filter(s -> s.niit() != null).findFirst().orElseThrow().niit();
+                    assertTrue(pdf.contains(first.state().jurisdiction().displayName()), pdf);
+                    assertTrue(pdf.contains(receipt.boundedExclusions() == null ? "(strict)" : "(limited scope)"), pdf);
+                    assertTrue(pdf.contains(receipt.tax().toPlainString()), pdf);
+                }
                 if (expected.federalSuccessionApplied()) {
                     var treatment = expected.restoreInputs().getPlanningAssumptions()
                             .getEconomicAssumptions().getSpousalInheritance().treatment();
@@ -1273,8 +1291,10 @@ class ProjectionPdfExportTest {
                     assertTrue(pdf.contains("Brokerage basis is unknown"), pdf);
                     assertTrue(pdf.contains("Ending Actual Roth Conversions: $294,240"), pdf);
                     assertTrue(pdf.contains("Total Income $50,400.00"), pdf);
-                    assertTrue(pdf.contains("Gross Portfolio Withdrawals: $38,347"), pdf);
-                    assertEquals(0, new BigDecimal("38347.20").compareTo(current.annual().years().getFirst().taxFunding()));
+                    boolean modeled = id.startsWith("I06");
+                    assertTrue(pdf.contains("Gross Portfolio Withdrawals: $" + (modeled ? "38,566" : "38,347")), pdf);
+                    assertEquals(0, new BigDecimal(modeled ? "38566.08" : "38347.20")
+                            .compareTo(current.annual().years().getFirst().taxFunding()));
                     assertTrue(pdf.contains("recipient PRIMARY; gross $14,400.00; taxable $5,760.00; "
                             + "investment recovery $8,640.00; closing recoverable investment $1,360.00"), pdf);
                 }

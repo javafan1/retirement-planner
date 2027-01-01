@@ -471,6 +471,7 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
             throw new IllegalArgumentException("Missing detailed retirement settlement.");
         }
         var first = years.getFirst().state();
+        boolean modeled = years.getFirst().sources().stream().anyMatch(row -> row.niit() != null);
         int next = years.getFirst().year();
         for (var year : years) {
             var state = year.state();
@@ -479,7 +480,8 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                     || state.status() != StateTaxCalculationStatus.CALCULATED || !state.unavailableReasons().isEmpty()
                     || state.incomeTax() == null || state.incomeTax().compareTo(year.stateTax()) != 0
                     || !scheduledIra && (year.roth().signum() != 0 || year.requestedRoth().signum() != 0)
-                    || year.sources().stream().anyMatch(row -> row.niit() != null || row.calculationMode() != null)) {
+                    || year.sources().stream().anyMatch(row -> row.calculationMode() != null)
+                    || year.sources().stream().filter(row -> row.niit() != null).count() != (modeled ? 1 : 0)) {
                 throw new IllegalArgumentException("Invalid independent detailed retirement settlement.");
             }
         }
@@ -858,6 +860,14 @@ public record RetainedProjectionSnapshot(int schemaVersion, List<AccountData> ac
                 var retained = new RetainedProjectionSnapshot(wire.schemaVersion(), wire.accounts(), wire.years(), wire.metrics(),
                         wire.strategy(), wire.advancedSocialSecurityPathUsed(), wire.warnings(), wire.arkansas(), wire.spousal401kRollovers(),
                         wire.beneficiaryIraObligations(), wire.beneficiary401kObligations(), wire.rothSuccession());
+                if ((wire.schemaVersion() == DETAILED_RETIREMENT_SCHEMA
+                        || (wire.schemaVersion() == SCHEMA || wire.schemaVersion() == AVAILABILITY_SCHEMA)
+                        && wire.accounts().stream().anyMatch(a -> a.type() == AccountType.SEP_IRA))
+                        && retained.years().stream().flatMap(y -> y.sources().stream()).anyMatch(s -> s.niit() != null)
+                        && !Boolean.TRUE.equals(context.getAttribute(
+                                com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy.class))) {
+                    throw new IllegalArgumentException("Detailed retirement NIIT requires independent replay.");
+                }
                 if (basicEstimated && !retained.requiresEstimatorReplay()) retained.restoreProjection();
                 return retained;
             } catch (IllegalArgumentException invalid) {

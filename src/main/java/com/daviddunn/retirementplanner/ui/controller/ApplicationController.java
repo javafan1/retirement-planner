@@ -1420,7 +1420,7 @@ public class ApplicationController {
             }
             return "Eligibility will be checked when you select Recalculate Projection in Results.";
         } catch (BasicProjectionUnavailable | IllegalArgumentException | IllegalStateException | UnsupportedOperationException refusal) {
-            var reason = policy.detailedWithoutNiit()
+            var reason = policy.detailedRequested()
                     ? com.daviddunn.retirementplanner.ui.ProjectionFailureMessages.detailedReason(draft, refusal)
                     : java.util.Objects.toString(refusal.getMessage(), "Review plan inputs.")
                     .replace("Basic state-tax assumptions", "State Tax Estimator assumptions")

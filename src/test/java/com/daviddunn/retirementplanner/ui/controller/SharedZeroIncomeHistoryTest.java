@@ -52,7 +52,16 @@ class SharedZeroIncomeHistoryTest {
                 var state = StateTaxJurisdiction.valueOf(code);
                 var suffix = "-" + code + "-" + profile;
                 var niit = fixtures.create("I06" + suffix).plan();
-                assertThrows(UnsupportedOperationException.class, () -> IndependentTaxProjection.requireDetailedProfile(niit));
+                IndependentTaxProjection.requireDetailedProfile(niit);
+                var modeled = off.observe("I06" + suffix, fixtures.create("I06" + suffix));
+                assertEquals("CALCULATED", modeled.get("outcome"), modeled::toString);
+                var detailed = off.controller.getAcceptedProjectionSnapshot().annual().years().getFirst();
+                assertEquals(state, detailed.state().jurisdiction());
+                assertEquals(0, detailed.stateTax().signum());
+                var receipt = detailed.sources().stream().filter(s -> s.niit() != null).findFirst().orElseThrow().niit();
+                assertTrue(receipt.boundedExclusions().brokerage());
+                assertEquals(0, new java.math.BigDecimal(profile.equals("positiveBelow") ? "0" : "218.88")
+                        .compareTo(receipt.tax()));
                 for (var route : List.of("I05null", "I05bas", "I05")) {
                     var probe = route + suffix;
                     for (boolean enabled : List.of(false, true)) {

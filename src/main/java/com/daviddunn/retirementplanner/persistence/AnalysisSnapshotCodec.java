@@ -265,6 +265,8 @@ public final class AnalysisSnapshotCodec {
                             .FrozenIndependentTaxInputs.decode(input.textValue());
                     if (version != frozen.snapshotVersion()) throw new IOException("Independent authority mismatch.");
                     return mapper.readerFor(explicitlyAllowedType)
+                            .withAttribute(com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy.class,
+                                    frozen.niitRules() != null && frozen.plan().getIndependentTaxPolicy().detailedRequested())
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority.class,
                                     frozen.usesBoundedNiit())
                             .withAttribute(com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.class, frozen.niitRules())

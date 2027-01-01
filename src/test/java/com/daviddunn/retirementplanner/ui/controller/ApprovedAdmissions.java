@@ -614,7 +614,63 @@ final class ApprovedAdmissions {
             "The state tax estimator with NIIT on is not supported.", "UnsupportedOperationException",
             "independent admission", "PERSISTENCE_ONLY_CONFIGURATION", "independent", "V4", "21", Map.of());
 
+    // These controls bind the independently observed 2B runs to the original B1 inputs and refusals.
+    private record DetailedNiit(String scope, String form, String input, Map<String, String> pins,
+                                String priorBoundary, String priorComparison) { }
+
+    private static final Map<String, DetailedNiit> DETAILED_NIIT = detailedNiit();
+    private static final String NIIT_CONDITIONAL = "This annuity-enabled calculation cannot establish complete NIIT treatment: "
+            + "Other taxable conditional income has no supported NIIT source qualification. "
+            + "Original inputs and previous results are preserved.";
+
+    private static Map<String, DetailedNiit> detailedNiit() {
+        var controls = new LinkedHashMap<String, DetailedNiit>();
+        try (var lines = Files.lines(Path.of("src/test/resources/detailed-niit.csv"))) {
+            lines.skip(1).forEach(line -> {
+                var f = line.split(",");
+                assertEquals(9, f.length);
+                assertTrue(f[0].startsWith("I06"));
+                assertNull(controls.put(f[0], new DetailedNiit(f[1], f[2], f[3],
+                        Map.of("evidence", f[4], "ledgerDigest", f[5], "replay", f[6]), f[7], f[8])));
+            });
+        } catch (IOException error) {
+            throw new UncheckedIOException(error);
+        }
+        assertEquals(75, controls.size());
+        assertEquals(51, controls.values().stream().filter(c -> c.scope().equals("STRICT")).count());
+        assertEquals(18, controls.values().stream().filter(c -> c.scope().equals("BOUNDED")).count());
+        assertEquals(6, controls.values().stream().filter(c -> c.scope().equals("HOLD")).count());
+        return Map.copyOf(controls);
+    }
+
+    private static Transition entry(List<String> row, DetailedNiit control) {
+        var refusal = row.get(34).split(" / ");
+        assertEquals(control.input(), row.get(43));
+        assertEquals("EXPECTED_REFUSAL", row.get(24));
+        return new Transition("STATE_2B_" + control.scope(), control.input(), row.get(29), refusal[0], refusal[1],
+                row.get(26), "independent", "V4", control.form(), control.pins());
+    }
+
     static boolean verify(Map<String, String> row, Map<String, Object> result, String id) {
+        var control = DETAILED_NIIT.get(id);
+        if (control != null) {
+            assertEquals(id, row.get("Scenario ID"));
+            assertEquals(control.input(), row.get("Frozen probe SHA256"));
+            assertEquals("EXPECTED_REFUSAL", row.get("Actual outcome"));
+            if (control.scope().equals("HOLD")) {
+                if (!control.priorBoundary().equals("CONDITIONAL")) return false; // Preview only.
+                assertEquals("EXPECTED_REFUSAL", result.get("outcome"));
+                assertEquals("controlled execution/publication", result.get("stage"));
+                assertEquals("NiitUnsupportedInputException", result.get("result"));
+                assertEquals(NIIT_CONDITIONAL, result.get("msg"));
+                result.put("registerClassification", row.get("Restriction classification"));
+            } else {
+                verifyAccepted(result, id, new Transition("STATE_2B_" + control.scope(), control.input(),
+                        row.get("Refusal message"), "", "", row.get("Restriction classification"),
+                        "independent", "V4", control.form(), control.pins()));
+            }
+            return true;
+        }
         if (PENSIONS.containsKey(id)) {
             var change = PENSIONS.get(id);
             assertEquals(row.get("Scenario ID"), id);
@@ -825,8 +881,46 @@ final class ApprovedAdmissions {
         return Path.of("target", "reconstructed-group-cd2-tax-" + stream + ".jsonl");
     }
 
+    private static Path groupD(String stream) {
+        return Path.of("target", "reconstructed-group-d-tax-" + stream + ".jsonl");
+    }
+
+    static String reconstructGroupD(String stream) throws IOException {
+        var changes = new LinkedHashMap<String, Transition>();
+        try (var rows = Files.lines(Path.of("ALEDRIX-CALCULATION-COMPATIBILITY-MATRIX.csv"))) {
+            rows.skip(1).map(TaxCompatibilityTest::columns).forEach(row -> {
+                var control = DETAILED_NIIT.get(row.getFirst());
+                if (control != null) changes.put(row.getFirst(), entry(row, control));
+            });
+        }
+        assertEquals(DETAILED_NIIT.keySet(), changes.keySet());
+        var previous = reverse(stream, changes, Path.of("target", "tax-" + stream + ".jsonl"));
+        Files.writeString(groupD(stream), previous);
+        return digest(previous);
+    }
+
+    private static void restoreDetailedPreview(ObjectNode row, Transition old, DetailedNiit control) {
+        String prefix = "This annuity-enabled calculation cannot establish complete NIIT treatment: ";
+        String suffix = " Original inputs and previous results are preserved.";
+        row.put("comparison", control.priorComparison()).put("stage", old.stage()).put("result", old.exception())
+                .put("msg", old.diagnostic()).put("outcome", "EXPECTED_REFUSAL")
+                .putNull("authority").putNull("ownerAccessible").putNull("schema").putNull("stamp");
+        row.put("niit", "STRICT");
+        switch (control.priorBoundary()) {
+            case "RESIDENCE" -> row.put("boundary", "CONFIGURATION").put("detail", old.diagnostic())
+                    .put("niit", "UNAVAILABLE").put("requiredEvidence", "UNRESOLVED");
+            case "EXECUTION" -> row.put("boundary", "EXECUTION_REQUIRED").put("detail", "");
+            case "CONDITIONAL" -> row.put("boundary", "SOURCE").put("detail", NIIT_CONDITIONAL);
+            case "PENSION" -> row.put("boundary", "SOURCE").put("detail", prefix
+                    + "Generic pension inputs cannot establish federal qualified-plan exclusion from NIIT." + suffix);
+            case "BROKERAGE" -> row.put("boundary", "SOURCE").put("detail", prefix
+                    + "Brokerage assets have no supported realized-gain/basis attribution in this annuity release." + suffix);
+            default -> throw new AssertionError(control);
+        }
+    }
+
     static String reconstructGroupCD2(String stream) throws IOException {
-        var previous = reverse(stream, DETAILED_D, Path.of("target", "tax-" + stream + ".jsonl"));
+        var previous = reverse(stream, DETAILED_D, groupD(stream));
         Files.writeString(groupCD2(stream), previous);
         return digest(previous);
     }
@@ -988,6 +1082,10 @@ final class ApprovedAdmissions {
                         .putNull("authority").putNull("annualSchema");
                 case "capability" -> {
                     row.remove("observedNiit");
+                    if (DETAILED_NIIT.containsKey(id)) {
+                        restoreDetailedPreview(row, old, DETAILED_NIIT.get(id));
+                        break;
+                    }
                     boolean growth = id.equals("I02-MI-singleCashGrow");
                     if (old == PENSIONS.get(id)) {
                         assertFalse(row.required("alias").asBoolean(), id);

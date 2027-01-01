@@ -58,6 +58,7 @@ class TaxCompatibilityTest {
         var distinct = new HashSet<String>();
         var totals = new TreeMap<String, Integer>();
         var detailed = new TreeMap<String, Integer>();
+        var t06 = new LinkedHashSet<String>();
         var output = Path.of("target", "tax-compatibility.jsonl");
         try (var off = new Session(directory, false);
              var on = new Session(directory, true);
@@ -100,6 +101,7 @@ class TaxCompatibilityTest {
                     if (id.equals(row.get("Scenario ID"))) {
                         totals.merge(result.get("outcome").toString(), 1, Integer::sum);
                         var route = row.get("Route ID");
+                        if (route.equals("I06")) assertTrue(t06.add(id));
                         if (route.equals("I05") || route.equals("I06")) {
                             detailed.merge(route + "/" + result.get("outcome"), 1, Integer::sum);
                         }
@@ -108,9 +110,9 @@ class TaxCompatibilityTest {
             }
             assertEquals(3083, attempts.size());
             assertEquals(3051, distinct.size());
-            assertEquals(Map.of("CALCULATED", 1816, "EXPECTED_REFUSAL", 1235), totals);
+            assertEquals(Map.of("CALCULATED", 1885, "EXPECTED_REFUSAL", 1166), totals);
             assertEquals(Map.of("I05/CALCULATED", 110, "I05/EXPECTED_REFUSAL", 13,
-                    "I06/CALCULATED", 27, "I06/EXPECTED_REFUSAL", 96), detailed);
+                    "I06/CALCULATED", 96, "I06/EXPECTED_REFUSAL", 27), detailed);
             for (String id : SUPPLEMENT) {
                 var scenario = fixtures.create(id);
                 var session = scenario.enabled() ? on : off;
@@ -129,7 +131,15 @@ class TaxCompatibilityTest {
             }
             capabilities.verify();
         }
-        verifyAnnualControls(output);
+        verifyAnnualControls(output, t06);
+        // Recover certified Group D before following the earlier reversal chain.
+        assertEquals("4f29f57d5cd35fc1275b1e6f0aa8a2bff369ae2cc1202b006ce2f2a19b0e1810",
+                ApprovedAdmissions.reconstructGroupD("compatibility"));
+        assertEquals("370cf3d96bb08691735057529bcd5c9a4cd5399fd82cb1520136a4ef33a2a790",
+                ApprovedAdmissions.reconstructGroupD("policy"));
+        assertEquals("94b0893c6f520c8019274b80a1fe8057c76ca86ebff84699d62b5ff3e952987d",
+                ApprovedAdmissions.reconstructGroupD("capability"));
+
         assertEquals(5, ApprovedAdmissions.DETAILED_D.size());
         assertEquals("2255d649ebe4127dbf04d8873998e0a11368ea59f1a0ebcde329ac92e4b99a5b",
                 ApprovedAdmissions.reconstructGroupCD2("compatibility"));
@@ -252,7 +262,9 @@ class TaxCompatibilityTest {
                 ApprovedAdmissions.reconstructG2a("capability",
                         "5c41edaf2d148f64b02e405f623123c88166eece0fb445df43d0d73d29c47232"));
         medicare.reconstruct();
-        verifyOrdinaryLegacyStateControls();
+        verifyLegacyStateControls("T05", false, 106);
+        verifyLegacyStateControls("T06", false, 292);
+        verifyLegacyStateControls("T06", true, 2);
         // Paired B1 behavior fingerprint on e577c891. The financial oracles remain in their fixture tests.
         assertEquals("12214408e0f7d9f0381ecd4be0a3f16c2f52d06271f4a14131509c22c182b30c",
                 ApprovedAdmissions.originalDigest("compatibility", true), "Compare tax-compatibility.jsonl with the protected baseline");
@@ -285,24 +297,24 @@ class TaxCompatibilityTest {
         assertEquals("3af2b706903112fecb440f1b6700f1eb88fb26beeda20a3dfa54689e59070fab",
                 digest(Files.readString(MedicareComparison.reconstructed("capability"))));
 
-        // C-D2 plus the five independently observed Group D profiles, fixed before the permanent run.
-        assertEquals("4f29f57d5cd35fc1275b1e6f0aa8a2bff369ae2cc1202b006ce2f2a19b0e1810",
+        // Group D plus the predeclared Detailed NIIT admissions and reviewed diagnostics.
+        assertEquals("7dee7d84d97bfbab24e19716350d785ab29bd1c0487b4657217d549e9490148f",
                 digest(Files.readString(output)));
-        assertEquals("370cf3d96bb08691735057529bcd5c9a4cd5399fd82cb1520136a4ef33a2a790",
+        assertEquals("1c8d29d19dba341c02126568dab83616f52d5754c7a6adcc58bade4eec8da2d9",
                 digest(Files.readString(Path.of("target", "tax-policy.jsonl"))));
-        assertEquals("94b0893c6f520c8019274b80a1fe8057c76ca86ebff84699d62b5ff3e952987d",
+        assertEquals("68d7ce9cf4954c0a2abc6f146c655cb1412da71503dd91dd343b7ae1d6f4969a",
                 digest(Files.readString(Path.of("target", "tax-capability.jsonl"))));
     }
 
     // Compare at the crosswalk's original Medicare revision. The live streams are pinned separately.
-    private static void verifyOrdinaryLegacyStateControls() throws Exception {
+    private static void verifyLegacyStateControls(String pair, boolean arkansas, int count) throws Exception {
         var references = new HashMap<String, List<String>>();
         try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-G-LEGACY-INDEPENDENT-PRESERVATION-CROSSWALK.csv"))) {
             lines.skip(1).map(ApprovedAdmissions::fields)
-                    .filter(r -> r.get(6).equals("T05") && !r.get(5).equals("AR"))
+                    .filter(r -> r.get(6).equals(pair) && r.get(5).equals("AR") == arkansas)
                     .forEach(r -> assertNull(references.put(r.getFirst(), r)));
         }
-        assertEquals(106, references.size());
+        assertEquals(count, references.size());
         for (var line : Files.readAllLines(MedicareComparison.reconstructed("compatibility"))) {
             var row = JSON.readTree(line);
             var id = row.required("id").asText();
@@ -320,7 +332,7 @@ class TaxCompatibilityTest {
         assertTrue(references.isEmpty(), references::toString);
     }
 
-    private static void verifyAnnualControls(Path output) throws Exception {
+    private static void verifyAnnualControls(Path output, Set<String> t06) throws Exception {
         var reader = JSON.reader().with(com.fasterxml.jackson.databind.DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS);
         var rows = new HashMap<String, JsonNode>();
         for (var line : Files.readAllLines(output)) {
@@ -328,8 +340,8 @@ class TaxCompatibilityTest {
             rows.put(row.required("id").asText(), row);
         }
         assertEquals(3095, rows.size());
-        assertEquals(1856, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
-        assertEquals(1239, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
+        assertEquals(1925, rows.values().stream().filter(r -> r.required("outcome").asText().equals("CALCULATED")).count());
+        assertEquals(1170, rows.values().stream().filter(r -> r.required("outcome").asText().equals("EXPECTED_REFUSAL")).count());
         for (var id : ApprovedAdmissions.DETAILED_B.keySet()) {
             var detailed = rows.get(id);
             for (var route : List.of("L01", "I01")) {
@@ -358,6 +370,46 @@ class TaxCompatibilityTest {
             }
         }
         verifyEstimatorIntersection(rows);
+        verifyDetailedNiit(rows, t06);
+    }
+
+    private static void verifyDetailedNiit(Map<String, JsonNode> rows, Set<String> t06) {
+        assertEquals(123, t06.size());
+        int strict = 0;
+        int bounded = 0;
+        int positive = 0;
+        for (var id : t06) {
+            if (!rows.get(id).has("rows")) continue;
+            var actual = rows.get(id);
+            var off = rows.get("I05" + id.substring(3));
+            assertEquals(off.required("schema"), actual.required("schema"), id);
+            assertEquals(4, actual.required("authority").asInt(), id);
+            var years = actual.required("rows");
+            boolean limited = years.get(0).hasNonNull("bounded");
+            if (limited) bounded++;
+            else strict++;
+            boolean positiveTax = false;
+            var control = off.required("rows").deepCopy();
+            if (id.equals("I06-FL-positive") || id.equals("I06-FL-positivePension")) {
+                control = rows.get(id.replace("I06", "I02")).required("rows").deepCopy();
+                ((ObjectNode) control.get(0)).put("off", false);
+                assertEquals(new BigDecimal("218.88"), years.get(0).required("niit").decimalValue());
+            }
+            var financial = years.deepCopy();
+            for (var year : financial) {
+                assertFalse(year.required("off").asBoolean(), id);
+                assertEquals(limited, year.hasNonNull("bounded"), id);
+                positiveTax |= year.required("niit").decimalValue().signum() > 0;
+                if (!control.get(0).has("niit")) ((ObjectNode) year).remove(List.of("niit", "bounded", "status"));
+            }
+            assertTrue(control.equals((left, right) -> left.isNumber() && right.isNumber()
+                    ? left.decimalValue().compareTo(right.decimalValue()) : left.equals(right) ? 0 : 1,
+                    financial), id + " " + financial);
+            if (positiveTax) positive++;
+        }
+        assertEquals(78, strict);
+        assertEquals(18, bounded);
+        assertEquals(2, positive);
     }
 
     // Compare every T04 attempt, including aliases, against T02 and T03. Also check T02 pension receipts against T01.

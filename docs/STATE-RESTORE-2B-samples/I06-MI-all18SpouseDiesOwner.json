@@ -1,0 +1,323 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Example",
+      "birthDate" : [ 1966, 6, 15 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2036, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "spouse" : {
+      "firstName" : "Spouse",
+      "lastName" : "Example",
+      "birthDate" : [ 1960, 6, 15 ],
+      "mortalityCategory" : "FEMALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "socialSecurity",
+        "name" : "Own benefit",
+        "ownership" : "SPOUSE",
+        "startDate" : [ 2030, 6, 15 ],
+        "endDate" : null,
+        "fullRetirementMonthlyBenefit" : 0,
+        "claimingAge" : 70,
+        "annualColaRate" : 0,
+        "benefitValuationYear" : 2033
+      } ]
+    },
+    "expenses" : [ ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "traditional",
+      "name" : "Decedent Traditional IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 202000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 202000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "rollover",
+      "name" : "Decedent Rollover IRA",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 202000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 202000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "traditional401k",
+      "name" : "Decedent 401(k)",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 404000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 404000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      },
+      "retirementParticipantFacts" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      }
+    }, {
+      "accountType" : "traditional403b",
+      "name" : "Decedent 403(b) A",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 202000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 202000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      },
+      "retirementParticipantFacts" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      }
+    }, {
+      "accountType" : "traditional403b",
+      "name" : "Decedent 403(b) B",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 202000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 202000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      },
+      "retirementParticipantFacts" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      }
+    }, {
+      "accountType" : "traditional",
+      "name" : "Survivor Traditional IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 246000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "roth",
+      "name" : "Survivor Roth IRA",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 100000,
+      "openingRmdAccountData" : null,
+      "rothRolloverLinkageId" : "e5114be1-44b6-3182-b735-9ef7d62c8077"
+    }, {
+      "accountType" : "roth401k",
+      "name" : "Decedent Roth 401(k)",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 350000,
+      "openingRmdAccountData" : null,
+      "rothRolloverLinkageId" : "c2567bea-7f2a-3892-8495-b2a829d91d00",
+      "spousalRothRolloverAuthorization" : {
+        "sourceId" : "c2567bea-7f2a-3892-8495-b2a829d91d00",
+        "destinationId" : "e5114be1-44b6-3182-b735-9ef7d62c8077",
+        "deceased" : "SPOUSE",
+        "survivor" : "PRIMARY",
+        "deathDate" : [ 2040, 1, 1 ],
+        "effectiveDate" : [ 2041, 1, 1 ],
+        "spouseEntitlementConfirmed" : false,
+        "directRolloverPermitted" : false,
+        "distributionAvailable" : false,
+        "fullBalanceEligible" : false,
+        "version" : 2
+      },
+      "retirementParticipantFacts" : {
+        "separationStatus" : "UNKNOWN",
+        "separationDate" : null,
+        "retirementConditionsStatus" : "UNKNOWN",
+        "retirementConditionsMetDate" : null
+      }
+    }, {
+      "accountType" : "traditionalGovernmental457b",
+      "name" : "Synthetic mixed retirement",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 202000,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 202000,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "sepIra",
+      "name" : "Synthetic mixed retirement",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 20200,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 20200,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "simpleIra",
+      "name" : "Synthetic mixed retirement",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 20200,
+      "openingRmdAccountData" : {
+        "distributionYear" : 2040,
+        "priorDecember31Balance" : 20200,
+        "rmdAlreadyDistributedBeforeProjection" : 0,
+        "precedingYearsSatisfied" : true
+      }
+    }, {
+      "accountType" : "roth403b",
+      "name" : "Synthetic Roth 403(b)",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 50000,
+      "openingRmdAccountData" : null,
+      "rothRolloverLinkageId" : "e4420619-6d6b-3770-a9d0-a743c1911b3d",
+      "spousalRothRolloverAuthorization" : {
+        "sourceId" : "e4420619-6d6b-3770-a9d0-a743c1911b3d",
+        "destinationId" : "e5114be1-44b6-3182-b735-9ef7d62c8077",
+        "deceased" : "SPOUSE",
+        "survivor" : "PRIMARY",
+        "deathDate" : [ 2040, 1, 1 ],
+        "effectiveDate" : [ 2041, 1, 1 ],
+        "spouseEntitlementConfirmed" : false,
+        "directRolloverPermitted" : false,
+        "distributionAvailable" : false,
+        "fullBalanceEligible" : false,
+        "version" : 2
+      }
+    }, {
+      "accountType" : "rothGovernmental457b",
+      "name" : "Synthetic governmental Roth",
+      "ownership" : "SPOUSE",
+      "currentBalance" : 75000,
+      "openingRmdAccountData" : null,
+      "rothRolloverLinkageId" : "4344002a-a671-3c72-b3f9-512da98004fb",
+      "spousalRothRolloverAuthorization" : {
+        "sourceId" : "4344002a-a671-3c72-b3f9-512da98004fb",
+        "destinationId" : "e5114be1-44b6-3182-b735-9ef7d62c8077",
+        "deceased" : "SPOUSE",
+        "survivor" : "PRIMARY",
+        "deathDate" : [ 2040, 1, 1 ],
+        "effectiveDate" : [ 2041, 1, 1 ],
+        "spouseEntitlementConfirmed" : false,
+        "directRolloverPermitted" : false,
+        "distributionAvailable" : false,
+        "fullBalanceEligible" : false,
+        "version" : 2
+      }
+    }, {
+      "accountType" : "brokerage",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "checking",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "savings",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "certificateOfDeposit",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "moneyMarket",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "treasuryBills",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    }, {
+      "accountType" : "taxableOther",
+      "name" : "Synthetic mixed taxable or cash",
+      "ownership" : "JOINT",
+      "currentBalance" : 10000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0,
+      "spousalInheritance" : {
+        "version" : 1,
+        "treatment" : "SPOUSE_AS_OWNER"
+      }
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "MARRIED_FILING_JOINTLY",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "SPOUSE_DIES",
+      "deathYear" : 2040,
+      "survivorClaimingAge" : 67,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 2,
+    "projectionStartDate" : [ 2040, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : null,
+  "nonInvestableAssets" : [ ],
+  "planId" : "695eb6d2-8c61-3566-98c8-b5af1d1f2705",
+  "financialCalculationMode" : "ADVANCED",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "ON"
+    }
+  },
+  "baseline" : null
+}

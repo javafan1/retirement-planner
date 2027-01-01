@@ -229,6 +229,68 @@ class DetailedRetirementEvidenceTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"MI-indMI", "MI-product-SEP_IRA-PRIMARY", "MI-singleRetainGrow",
+            "MI-couplePrimaryDiesPensionSurv", "MI-couplePrimaryDiesBroker", "MI-scheduledBen",
+            "MI-couplePrimaryDiesRmdConvertSched", "MI-coupleSpouseDiesFullNoBenefitSchedBen",
+            "MI-all18Owner", "FL-positivePension"})
+    void detailedNiitRequiresFrozenReceipts(String profile, @TempDir Path directory) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(directory, "I06-" + profile);
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(),
+                com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled());
+        var saved = CompleteProjectionSnapshot.captureIndependentTaxPolicy(UUID.randomUUID(), frozen,
+                assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute()), Instant.now());
+        var encoded = codec.encodeProjectionDocument(saved).bytes();
+        assertEquals(saved.annual(), codec.decodeDocument(encoded, CompleteProjectionSnapshot.class).annual());
+        var document = (ObjectNode) codec.rejectedProjectionDocument(encoded);
+        if (saved.annual().schemaVersion() == 22 || profile.contains("SEP")) {
+            var standalone = codec.encodeProjectionDocument(document.required("annual")).bytes();
+            assertThrows(IOException.class, () -> codec.decodeDocument(standalone,
+                    com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot.class));
+        }
+        var wrong = document.deepCopy().put("provenance", "INDEPENDENT_AZ_DETAILED_NIIT_ON_V1");
+        assertThrows(IOException.class, () -> codec.decodeDocument(codec.encodeProjectionDocument(wrong).bytes(),
+                CompleteProjectionSnapshot.class));
+        var sources = saved.annual().years().getFirst().sources();
+        var receipt = sources.stream().filter(s -> s.niit() != null).findFirst().orElseThrow();
+        int index = sources.indexOf(receipt);
+        String path = "/years/0/sources/" + index;
+        reject(document, a -> ((ArrayNode) a.at("/years/0/sources")).remove(index));
+        reject(document, a -> ((ArrayNode) a.at("/years/0/sources")).add(a.at(path).deepCopy()));
+        reject(document, a -> ((ObjectNode) a.at(path)).put("calculationMode", "ADVANCED"));
+        reject(document, a -> ((ObjectNode) a.at("/years/0/state")).put("jurisdiction", "AZ"));
+        reject(document, a -> ((ObjectNode) a.at("/years/0")).put("federalTax", 1));
+        reject(document, a -> ((ObjectNode) a.at(path + "/niit")).put("filingStatus",
+                receipt.niit().filingStatus().name().equals("SINGLE") ? "MARRIED_FILING_JOINTLY" : "SINGLE"));
+        for (var field : java.util.List.of("magi", "threshold", "rate", "tax", "taxableAnnuities")) {
+            reject(document, a -> ((ObjectNode) a.at(path + "/niit")).put(field, 1));
+        }
+        if (frozen.usesBoundedNiit()) {
+            reject(document, a -> ((ObjectNode) a.at(path + "/niit")).remove("boundedExclusions"));
+            for (var flag : java.util.List.of("brokerage", "cashGrowth", "retainedSurplusGrowth")) {
+                reject(document, a -> {
+                    var scope = (ObjectNode) a.at(path + "/niit/boundedExclusions");
+                    scope.put(flag, !scope.required(flag).booleanValue());
+                });
+            }
+        } else {
+            reject(document, a -> ((ObjectNode) a.at(path + "/niit")).putObject("boundedExclusions")
+                    .put("brokerage", false).put("cashGrowth", false).put("retainedSurplusGrowth", false));
+        }
+        if (profile.equals("MI-indMI")) {
+            for (var source : sources) {
+                if (source.pension() == null && source.account() == null) continue;
+                var location = "/years/0/sources/" + sources.indexOf(source);
+                reject(document, a -> ((ObjectNode) a.at(location)).put("owner", "SPOUSE"));
+                reject(document, a -> ((ObjectNode) a.at(location)).put("gross", 1));
+            }
+        }
+        if (profile.equals("MI-all18Owner")) {
+            reject(document, a -> ((ObjectNode) a.at("/rothSuccession/transfers/0/destination")).put("account", 0));
+        }
+    }
+
     private void reject(ObjectNode document, Consumer<ObjectNode> mutation) throws IOException {
         var altered = document.deepCopy();
         mutation.accept((ObjectNode) altered.required("annual"));

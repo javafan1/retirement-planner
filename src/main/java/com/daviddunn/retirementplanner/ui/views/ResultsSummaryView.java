@@ -2692,7 +2692,10 @@ public class ResultsSummaryView extends BorderPane {
                             + first.getStateIncomeTax().toPlainString() + " | NIIT: CALCULATED (limited scope)"
                     : "State income tax: OFF | NIIT: CALCULATED ON MODELED SOURCES"
                             + " | Investment income exclusions apply");
-            var disclosure = new Tooltip(boundedNiit.orElseThrow().boundedExclusions().disclosure());
+            var disclosure = new Tooltip(displayedSnapshot != null && displayedSnapshot.independentTaxPolicy()
+                    && !first.stateLocalTaxesDisabled() && first.basicEstimatedStateTax().isEmpty()
+                    ? displayedSnapshot.independentTaxDisclosure()
+                    : boundedNiit.orElseThrow().boundedExclusions().disclosure());
             disclosure.setWrapText(true);
             disclosure.setMaxWidth(480);
             projectionRangeLabel.setTooltip(disclosure);

@@ -2,6 +2,7 @@ package com.daviddunn.retirementplanner.ui.controller;
 
 import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot;
 import com.daviddunn.retirementplanner.app.projection.FinancialCapabilityResolution;
+import com.daviddunn.retirementplanner.app.socialsecurity.results.AnalysisKind;
 import com.daviddunn.retirementplanner.app.socialsecurity.results.RetainedProjectionSnapshot;
 import com.daviddunn.retirementplanner.domain.model.*;
 import com.daviddunn.retirementplanner.domain.projection.IndependentTaxProjection;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
 import java.nio.file.Files;
@@ -27,6 +29,28 @@ import static org.junit.jupiter.api.Assertions.*;
 class SharedDetailedStateTest {
     private static final ObjectMapper JSON = new ObjectMapper().registerModule(new JavaTimeModule());
     @TempDir Path scratch;
+
+    @ParameterizedTest
+    @MethodSource("ordinary")
+    void niitPrerequisites(String id) throws Exception {
+        var fixtures = new CompatibilityFixtures(scratch);
+        var suffix = id.equals("I05-MI-single") ? "-MI-indMI" : id.substring(3);
+        try (var session = new TaxCompatibilityTest.Session(scratch, false)) {
+            for (String route : List.of("I02", "I04")) {
+                String key = route + suffix;
+                var result = session.observe(key, fixtures.create(key));
+                assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                var snapshot = session.controller.getAcceptedProjectionSnapshot();
+                assertEquals(4, snapshot.version());
+                assertEquals(route.equals("I02") ? 16 : 21, snapshot.annual().schemaVersion());
+                for (var year : snapshot.annual().years()) {
+                    var receipts = year.sources().stream().filter(s -> s.niit() != null).toList();
+                    assertEquals(1, receipts.size());
+                    assertNull(receipts.getFirst().niit().boundedExclusions());
+                }
+            }
+        }
+    }
 
     static Stream<String> ordinary() {
         return Stream.concat(ApprovedAdmissions.DETAILED_A.keySet().stream().sorted(), Stream.of("I05-MI-single"));
@@ -148,19 +172,83 @@ class SharedDetailedStateTest {
         }
     }
 
-    @Test
-    void sharedAdmissionDoesNotExtendToT06OrOtherLegacyProfiles() throws Exception {
+    static Stream<String> strict() throws Exception {
+        return admissions("STRICT");
+    }
+
+    static Stream<String> bounded() throws Exception {
+        return admissions("BOUNDED");
+    }
+
+    private static Stream<String> admissions(String scope) throws Exception {
+        return Files.lines(Path.of("src/test/resources/detailed-niit.csv")).skip(1)
+                .filter(row -> row.split(",")[1].equals(scope));
+    }
+
+    @ParameterizedTest
+    @MethodSource("strict")
+    void strictPricing(String row) throws Exception {
+        checkDetailedPricing(row, false);
+    }
+
+    @ParameterizedTest
+    @MethodSource("bounded")
+    void boundedPricing(String row) throws Exception {
+        checkDetailedPricing(row, true);
+    }
+
+    private void checkDetailedPricing(String row, boolean bounded) throws Exception {
+        var fields = row.split(",");
+        String id = fields[0];
         var fixtures = new CompatibilityFixtures(scratch);
-        for (var id : ApprovedAdmissions.DETAILED_A.keySet()) {
+        var state = StateTaxJurisdiction.valueOf(id.split("-")[1]);
+        try (var on = new TaxCompatibilityTest.Session(scratch, true);
+             var off = new TaxCompatibilityTest.Session(scratch, false)) {
+            var original = fixtures.create(id);
+            var reference = (original.enabled() ? on : off).observe(id, original);
+            assertEquals(fields[3], reference.get("fingerprint"));
+            assertEquals("CALCULATED", reference.get("outcome"), reference::toString);
+            assertEquals(4, reference.get("authority"));
+            assertEquals(Integer.valueOf(fields[2]), reference.get("schema"));
+            var saved = (original.enabled() ? on : off).controller.getAcceptedProjectionSnapshot();
+            assertTrue(saved.independentTaxDisclosure().contains(state.displayName()));
+            assertTrue(saved.independentTaxDisclosure().contains("NIIT: CALCULATED"));
+            for (var year : saved.annual().years()) {
+                assertEquals(state, year.state().jurisdiction());
+                assertEquals(StateTaxCalculationStatus.CALCULATED, year.state().status());
+                assertEquals(0, year.state().incomeTax().compareTo(year.stateTax()));
+                var sources = year.sources();
+                assertTrue(sources.stream().noneMatch(s -> s.calculationMode() != null));
+                var receipts = sources.stream().filter(s -> s.niit() != null).toList();
+                assertEquals(1, receipts.size());
+                var niit = receipts.getFirst().niit();
+                assertEquals(bounded, niit.boundedExclusions() != null);
+                assertEquals(0, year.agi().compareTo(niit.magi()));
+                boolean positive = id.endsWith("-positive") || id.endsWith("-positivePension");
+                assertEquals(0, new BigDecimal(positive ? "218.88" : "0").compareTo(niit.tax()));
+            }
             for (var route : List.of("I06null", "I06bas", "I06")) {
-                var plan = fixtures.create(id.replace("I05", route)).plan();
-                for (boolean enabled : List.of(true, false)) {
-                    var capability = FinancialCapabilityResolution.Inputs.capture(plan, enabled).resolve();
-                    assertEquals(FinancialCapabilityResolution.Boundary.CONFIGURATION, capability.boundary());
+                var key = route + id.substring(id.indexOf('-'));
+                for (boolean enabled : List.of(false, true)) {
+                    var session = enabled ? on : off;
+                    var plan = fixtures.create(key).plan();
+                    var before = CompleteProjectionSnapshot.freeze(plan);
+                    var decision = FinancialCapabilityResolution.Inputs.capture(plan, enabled).resolve();
+                    assertEquals(FinancialCapabilityResolution.Boundary.EXECUTION_REQUIRED, decision.boundary());
+                    assertEquals(fields[1], decision.niit().name());
+                    var result = session.observe(key, new CompatibilityFixtures.Scenario(plan, enabled));
+                    for (var name : List.of("rows", "evidence", "ledgerDigest", "replay", "stamp")) {
+                        assertEquals(reference.get(name), result.get(name), key + " " + name);
+                    }
+                    assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
                 }
-                assertThrows(UnsupportedOperationException.class, () -> IndependentTaxProjection.requireDetailedProfile(plan));
             }
         }
+    }
+
+    @Test
+    void otherLegacyProfilesStillRequireDetailedQualification() throws Exception {
+        var fixtures = new CompatibilityFixtures(scratch);
         try (var lines = Files.lines(Path.of("TAX-CONFIG-B2-G-LEGACY-INDEPENDENT-PRESERVATION-CROSSWALK.csv"))) {
             var other = lines.skip(1).map(ApprovedAdmissions::fields)
                     .filter(r -> r.get(6).equals("T05") && !List.of("AR", "MI").contains(r.get(5))).toList();
@@ -173,6 +261,38 @@ class SharedDetailedStateTest {
                         () -> IndependentTaxProjection.requireDetailedProfile(plan), id);
                 assertEquals("Independent detailed state taxation supports Michigan only.", refusal.getMessage(), id);
             }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"I06-MI-indMI", "I06-MI-couplePrimaryDiesPensionSurv", "I06-MI-scheduledOwner",
+            "I06-MI-coupleSpouseDiesFullNoBenefitSchedBen", "I06-MI-all18Owner", "I06-FL-positivePension"})
+    void detailedNiitPublicationRequiresCurrentWork(String id) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, id);
+        try (var session = new TaxCompatibilityTest.Session(scratch, true)) {
+            assertEquals("CALCULATED", session.observe(id, new CompatibilityFixtures.Scenario(plan, true)).get("outcome"));
+            var controller = session.controller;
+            var accepted = controller.getAcceptedProjectionSnapshot();
+            assertTrue(controller.currentProjectionDeterministicallyApplicable());
+            assertTrue(controller.blocksFreshBasicAnalysis());
+            for (var kind : AnalysisKind.values()) {
+                assertNull(controller.prepareAnalyzerAssociation(kind), kind.name());
+            }
+            var cancelled = controller.beginIndependentTaxProjection();
+            cancelled.cancel();
+            cancelled.completion().handle((work, failure) -> null).toCompletableFuture().get(30, TimeUnit.SECONDS);
+            assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE,
+                    controller.finishControlledArkansasProjection(cancelled));
+            assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+
+            var stale = controller.beginIndependentTaxProjection();
+            stale.completion().toCompletableFuture().get(30, TimeUnit.SECONDS);
+            plan.getAccountPortfolio().getAccounts().getLast().deposit(BigDecimal.ONE);
+            controller.markModified();
+            assertEquals(ApplicationController.ControlledProjectionStatus.OBSOLETE,
+                    controller.finishControlledArkansasProjection(stale));
+            assertSame(accepted, controller.getAcceptedProjectionSnapshot());
+            assertTrue(controller.getAnalyzerAssociations(accepted.id()).isEmpty());
         }
     }
 

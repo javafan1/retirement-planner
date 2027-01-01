@@ -29,7 +29,7 @@ public final class NonqualifiedAnnuityAdmission {
         requireSupported(plan, false, true, true);
     }
 
-    private static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit,
+    static void requireSupported(RetirementPlan plan, boolean stateTaxEnabled, boolean modelsNiit,
             boolean permitsUnmodeledBrokerage) {
         if (ConditionalBenefits.hasAnnuity(plan.getConditionalBenefits())) {
             var opening = plan.getPlanningAssumptions().getProjectionStartDate();
@@ -57,7 +57,9 @@ public final class NonqualifiedAnnuityAdmission {
             if (definition.annuityTerms() == null && !definition.excludesLifePrincipal())
                 throw new NiitUnsupportedInputException("Other taxable conditional income has no supported NIIT source qualification.");
         }
-        PensionNiitPolicy.requireSupported(stateTaxEnabled ? null : plan.getIndependentTaxPolicy(), plan.getHousehold());
+        var policy = plan.getIndependentTaxPolicy();
+        PensionNiitPolicy.requireSupported(!stateTaxEnabled || policy != null && policy.detailedRequested()
+                ? policy : null, plan.getHousehold());
         if (!permitsUnmodeledBrokerage && plan.getAccountPortfolio().getAccounts().stream()
                 .anyMatch(a -> a.getType() == AccountType.BROKERAGE && a.getCurrentBalance().signum() > 0))
             throw new NiitUnsupportedInputException("Brokerage assets have no supported realized-gain/basis attribution in this annuity release.");

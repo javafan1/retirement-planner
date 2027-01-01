@@ -9,13 +9,12 @@ import com.daviddunn.retirementplanner.domain.model.Household;
 import java.math.BigDecimal;
 import java.util.HashSet;
 
-/** Temporary assumption for deterministic independent federal and estimator NIIT only. */
+/** Temporary assumption for deterministic independent NIIT only. */
 public final class PensionNiitPolicy {
     private PensionNiitPolicy() { }
 
     public static boolean applies(IndependentPlanTaxPolicy policy) {
-        return policy != null && policy.options().niitMode() == NiitCalculationMode.ON
-                && (policy.options().stateMode() == StateIncomeTaxMode.OFF || policy.estimatorRequested());
+        return policy != null && policy.options().niitMode() == NiitCalculationMode.ON;
     }
 
     public static boolean configured(Household household) {

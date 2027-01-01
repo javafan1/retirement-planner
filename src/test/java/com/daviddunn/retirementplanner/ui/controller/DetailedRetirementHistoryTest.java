@@ -324,7 +324,9 @@ class DetailedRetirementHistoryTest {
         try (var session = new TaxCompatibilityTest.Session(directory, false)) {
             for (var type : List.of(PensionPlanClassification.DEFINED_BENEFIT_414J,
                     PensionPlanClassification.DEFINED_CONTRIBUTION)) {
-                for (var route : List.of("I01", "I03", "I05")) {
+                var routes = profile.contains("FullSched") ? List.of("I01", "I03", "I05")
+                        : List.of("I01", "I03", "I05", "I02", "I04", "I06");
+                for (var route : routes) {
                     var id = route + "-AL-" + profile;
                     var scenario = fixtures.create(id);
                     scenario.plan().getHousehold().members().forEach(person -> person.getIncomeSources().stream()
@@ -332,13 +334,22 @@ class DetailedRetirementHistoryTest {
                     var result = session.observe(id, scenario);
                     assertEquals("CALCULATED", result.get("outcome"), result::toString);
                     var saved = session.controller.getAcceptedProjectionSnapshot();
-                    if (profile.contains("Sched")) DirectIraOracles.verifyOriginalRoth(profile, saved);
-                    else DirectIraOracles.verifyIncome(profile, saved);
+                    boolean modeled = List.of("I02", "I04", "I06").contains(route);
+                    if (!modeled) {
+                        if (profile.contains("Sched")) DirectIraOracles.verifyOriginalRoth(profile, saved);
+                        else DirectIraOracles.verifyIncome(profile, saved);
+                    }
                     for (var year : saved.annual().years()) {
+                        var niit = year.sources().stream().filter(s -> s.niit() != null).toList();
+                        assertEquals(modeled ? 1 : 0, niit.size());
+                        if (modeled) {
+                            assertEquals(0, niit.getFirst().niit().tax().signum());
+                            assertEquals(0, niit.getFirst().niit().magi().compareTo(year.agi()));
+                        }
                         year.sources().stream().filter(s -> s.pension() != null)
                                 .forEach(s -> assertEquals(type, s.pension().planClassification()));
                     }
-                    if (route.equals("I05")) {
+                    if (route.equals("I05") || route.equals("I06")) {
                         assertEquals(type == PensionPlanClassification.DEFINED_BENEFIT_414J,
                                 saved.annual().years().getFirst().stateTax().signum() == 0);
                     }
@@ -576,6 +587,72 @@ class DetailedRetirementHistoryTest {
     @ValueSource(strings = {"couplePrimaryDiesFullSchedOwner", "coupleSpouseDiesFullSchedBen"})
     void scheduledBenefitMatrix(String profile) throws Exception {
         compareAcrossStates(profile, true);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"product-SEP_IRA-PRIMARY", "all18Owner", "all18SpouseDiesBen", "reportedOwner",
+            "couplePrimaryDiesYoung", "coupleSpouseDiesRmdPost", "couplePrimaryDiesPensionSurv",
+            "coupleSpouseDiesBrokerBen", "scheduledBen", "couplePrimaryDiesRmdConvertSched",
+            "couplePrimaryDiesFullNoBenefitSchedOwner", "coupleSpouseDiesFullNoBenefitSchedBen"})
+    void detailedNiitAcrossStates(String profile) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            for (var code : "MI AZ NC VA IL FL AK NV NH SD TN TX WY PA IA KY GA OK MS AL".split(" ")) {
+                String suffix = "-" + code + "-" + profile;
+                for (var route : List.of("I02", "I04")) {
+                    var control = session.observe(route + suffix, fixtures.create(route + suffix));
+                    assertEquals("CALCULATED", control.get("outcome"), control::toString);
+                }
+                var off = session.observe("I05" + suffix, fixtures.create("I05" + suffix));
+                var on = session.observe("I06" + suffix, fixtures.create("I06" + suffix));
+                assertEquals(off.get("outcome"), on.get("outcome"), on::toString);
+                if (off.containsKey("msg")) {
+                    assertEquals("EXPECTED_REFUSAL", on.get("outcome"));
+                    assertEquals(off.get("msg"), on.get("msg"));
+                    continue;
+                }
+                assertEquals("CALCULATED", on.get("outcome"), on::toString);
+                var snapshot = session.controller.getAcceptedProjectionSnapshot();
+                assertEquals(off.get("schema"), on.get("schema"));
+                assertEquals(off.get("ledgerDigest"), on.get("ledgerDigest"));
+                var rows = JSON.valueToTree(on.get("rows"));
+                for (var year : rows) {
+                    assertFalse(year.required("off").booleanValue());
+                    assertEquals(0, year.required("niit").decimalValue().signum());
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) year).remove(List.of("niit", "bounded", "status"));
+                }
+                assertEquals(JSON.valueToTree(off.get("rows")), rows, suffix);
+                for (var year : snapshot.annual().years()) {
+                    assertEquals(code, year.state().jurisdiction().name());
+                    assertEquals(StateTaxCalculationStatus.CALCULATED, year.state().status());
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"coupleRmdBothPensionSS", "coupleRmdBothPensionSSConvert",
+            "coupleSpouseDiesFullNoBenefitSchedOwner", "couplePrimaryDiesFullNoBenefitSchedBen",
+            "all18SpouseDiesOwner", "all18SpouseDiesBen"})
+    void marriedDetailedNiit(String profile) throws Exception {
+        var fixtures = new CompatibilityFixtures(directory);
+        try (var session = new TaxCompatibilityTest.Session(directory, false)) {
+            for (String route : List.of("I01", "I02", "I03", "I04", "I05", "I06")) {
+                String id = route + "-MI-" + profile;
+                var result = session.observe(id, fixtures.create(id));
+                assertEquals("CALCULATED", result.get("outcome"), result::toString);
+                var snapshot = session.controller.getAcceptedProjectionSnapshot();
+                if (profile.startsWith("coupleRmd")) {
+                    var last = snapshot.annual().years().getLast();
+                    assertTrue(last.rmd().signum() > 0);
+                    assertEquals(2, last.sources().stream().filter(s -> s.pension() != null).count());
+                    assertEquals(profile.endsWith("Convert"), last.roth().signum() > 0);
+                }
+                if (route.equals("I06")) {
+                    StateAdmissionTest.verifyHistory(directory, session.controller, snapshot);
+                }
+            }
+        }
     }
 
     private void compareAcrossStates(String profile, boolean direct) throws Exception {

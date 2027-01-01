@@ -105,7 +105,7 @@ class FinancialCapabilityResolutionTest {
             "I05-FL-single, EXECUTION_REQUIRED",
             "I05-FL-positive, EXECUTION_REQUIRED",
             "I05-IL-positive, CONFIGURATION",
-            "I06-FL-single, CONFIGURATION",
+            "I06-FL-single, EXECUTION_REQUIRED",
             "I05-AR-single, CONFIGURATION",
             "L04-CA-single, JURISDICTION",
             "L03-FL-missingElection, RETIREMENT",

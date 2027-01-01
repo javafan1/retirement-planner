@@ -75,7 +75,8 @@ public class ProjectionEngine {
             com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy policy, boolean modelsNiit,
             boolean frozenSepSimple, FrozenEmployerProfile frozenEmployer, boolean boundedNiit,
             boolean independentFederalProducts) {
-        if (!boundedNiit && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
+        if ((!boundedNiit || policy != com.daviddunn.retirementplanner.domain.tax.StateLocalTaxPolicy.DISABLED)
+                && plan.getAccountPortfolio().getAccounts().stream().anyMatch(account ->
                 account.getType().isSepOrSimpleIra() && !frozenSepSimple
                 || account.getType().requiresExpandedEmployerFederalProfile()
                     && !(frozenEmployer == FrozenEmployerProfile.PRETAX
@@ -102,7 +103,7 @@ public class ProjectionEngine {
             if (!plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction().productionAdmitted()) {
                 throw new IllegalArgumentException("Unsupported production state tax jurisdiction.");
             }
-            ConditionalBenefitAdmission.requireDeterministicSupported(plan, modelsNiit);
+            ConditionalBenefitAdmission.requireDeterministicSupported(plan, modelsNiit, boundedNiit);
         }
         if (plan.getHousehold().hasSpouse()) return;
         if (context.survivorClaimingAge().isPresent()
@@ -471,6 +472,11 @@ public class ProjectionEngine {
             throw new UnsupportedOperationException("Detailed retirement requires a supported government rule year.");
         }
         plan.validateHouseholdReferences();
+        if (plan.getIndependentTaxPolicy().options().niitMode() == NiitCalculationMode.ON) {
+            // Setup and execution must reject unsupported income before binding successor accounts.
+            ConditionalBenefitAdmission.requireDeterministicSupported(plan, true,
+                    IndependentTaxProjection.usesBoundedDetailedNiit(plan));
+        }
         var decision = requireRetirementSources(plan, governmentRules);
         if (profile != DetailedRetirementProfile.ORDINARY_SEP) decision.requireSupported();
         if (profile == DetailedRetirementProfile.SCHEDULED_ORIGINAL_ROTH_IRA) {

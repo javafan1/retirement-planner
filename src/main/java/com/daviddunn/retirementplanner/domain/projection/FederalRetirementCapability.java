@@ -132,7 +132,7 @@ public record FederalRetirementCapability(
                     || detailed == DetailedRetirementProfile.DIRECT_IRA_DEATH_YEAR && RothConversionRequest.usesVersionedExecution(request)) {
                 return setup(plan, new ProjectionEngine().requireDetailedRetirement(plan));
             }
-            if (policy.detailedWithoutNiit() && RothConversionRequest.usesVersionedExecution(request)) {
+            if (policy.detailedRequested() && RothConversionRequest.usesVersionedExecution(request)) {
                 throw new IllegalArgumentException("This Detailed retirement profile does not support version-1 Roth scheduling.");
             }
             if (policy.options().stateMode() != StateIncomeTaxMode.OFF) {

@@ -1,0 +1,86 @@
+{
+  "household" : {
+    "primaryPerson" : {
+      "firstName" : "Primary",
+      "lastName" : "Sample",
+      "birthDate" : [ 1961, 1, 1 ],
+      "mortalityCategory" : "MALE",
+      "accounts" : [ ],
+      "incomeSources" : [ {
+        "incomeType" : "pension",
+        "name" : "Pension 0",
+        "ownership" : "PRIMARY",
+        "startDate" : [ 2026, 1, 1 ],
+        "endDate" : null,
+        "monthlyBenefit" : 3000,
+        "annualColaRate" : 0,
+        "survivorMonthlyBenefit" : 0,
+        "retirementParticipantFacts" : {
+          "separationStatus" : "UNKNOWN",
+          "separationDate" : null,
+          "retirementConditionsStatus" : "UNKNOWN",
+          "retirementConditionsMetDate" : null
+        }
+      } ]
+    },
+    "spouse" : null,
+    "expenses" : [ ]
+  },
+  "accountPortfolio" : {
+    "accounts" : [ {
+      "accountType" : "checking",
+      "name" : "A0 Checking",
+      "ownership" : "PRIMARY",
+      "currentBalance" : 500000,
+      "openingRmdAccountData" : null
+    } ]
+  },
+  "planningAssumptions" : {
+    "economicAssumptions" : {
+      "expectedAnnualInvestmentReturn" : 0.04,
+      "expectedAnnualInflationRate" : 0,
+      "generalInflationRate" : 0,
+      "healthcareInflationRate" : 0,
+      "socialSecurityColaRate" : 0
+    },
+    "taxAssumptions" : {
+      "federalTaxBracketGrowthRate" : 0,
+      "standardDeductionGrowthRate" : 0,
+      "stateIncomeTaxRate" : 0,
+      "localIncomeTaxRate" : 0,
+      "filingStatus" : "SINGLE",
+      "estimatedHeirTaxRateOnTaxDeferredAssets" : 0.25,
+      "futureFederalMarginalRateAdjustment" : null,
+      "futureFederalMarginalRateEffectiveYear" : null
+    },
+    "withdrawalAssumptions" : {
+      "withdrawalStrategyType" : "TAXABLE_FIRST",
+      "rothConversionStrategy" : "NONE"
+    },
+    "deathScenarioAssumptions" : {
+      "deathScenario" : "BOTH_SURVIVE",
+      "deathYear" : null,
+      "survivorClaimingAge" : null,
+      "postDeathExpenseFactor" : 1
+    },
+    "projectionLengthYears" : 2,
+    "projectionStartDate" : [ 2026, 1, 1 ],
+    "stateTaxAssumptions" : {
+      "jurisdiction" : "MI",
+      "calculationMethod" : "SIMPLIFIED_STATE_ESTIMATE",
+      "effectiveRateOverride" : null
+    }
+  },
+  "rothConversionRequest" : null,
+  "nonInvestableAssets" : [ ],
+  "planId" : "d96159f4-3d7f-4ad5-9fe1-9650be66413d",
+  "financialCalculationMode" : "ADVANCED",
+  "independentTaxPolicy" : {
+    "version" : 1,
+    "options" : {
+      "stateMode" : "50_STATES",
+      "niitMode" : "ON"
+    }
+  },
+  "baseline" : null
+}

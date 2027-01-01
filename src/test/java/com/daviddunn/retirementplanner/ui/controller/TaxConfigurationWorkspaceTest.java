@@ -212,13 +212,13 @@ class TaxConfigurationWorkspaceTest {
             fx(() -> {
                 desktop.recalculate.fire();
                 assertTrue(controller.isArkansasProjectionRunning());
-                desktop.residence(StateTaxJurisdiction.IL);
-                assertTrue(desktop.availability().contains("Michigan only"), desktop::availability);
+                desktop.residence(StateTaxJurisdiction.AR);
+                assertTrue(desktop.availability().contains("Arkansas"), desktop::availability);
                 desktop.apply();
                 assertFalse(controller.isArkansasProjectionRunning());
                 assertFalse(controller.currentProjectionDeterministicallyApplicable());
                 desktop.recalculate.fire();
-                assertTrue(desktop.status.getText().contains("Michigan only"), desktop.status::getText);
+                assertTrue(desktop.status.getText().contains("Arkansas"), desktop.status::getText);
                 assertSame(original, controller.getAcceptedProjectionSnapshot());
                 assertNotNull(controller.peekCurrentProjection());
                 var disclosure = (Label) desktop.results.lookup("#summary-financial-calculation-mode");
@@ -233,7 +233,7 @@ class TaxConfigurationWorkspaceTest {
             controller.getProjectionRestoration().toCompletableFuture().get(20, TimeUnit.SECONDS);
             assertEquals(original.id(), controller.getAcceptedProjectionSnapshot().id());
             assertFalse(controller.currentProjectionDeterministicallyApplicable());
-            assertEquals(StateTaxJurisdiction.IL, controller.getCurrentPlan().getPlanningAssumptions()
+            assertEquals(StateTaxJurisdiction.AR, controller.getCurrentPlan().getPlanningAssumptions()
                     .getStateTaxAssumptions().jurisdiction());
         }
     }
@@ -244,7 +244,7 @@ class TaxConfigurationWorkspaceTest {
     }
 
     @Test
-    void sharedZeroIncomePublishesOnlyOnRequestAndKeepsHistoryAfterNiitRefusal() throws Exception {
+    void sharedZeroIncomePublishesOnlyOnRequestWithEitherNiitSelection() throws Exception {
         checkDetailedChanges("I05null-FL-positivePension", StateTaxJurisdiction.TX, StateTaxJurisdiction.FL);
     }
 
@@ -292,7 +292,7 @@ class TaxConfigurationWorkspaceTest {
     }
 
     @Test
-    void retirementConfigurationsPublishOnlyOnRequestAndKeepHistoryAfterRefusal() throws Exception {
+    void retirementConfigurationsPublishOnlyOnRequestWithEitherNiitSelection() throws Exception {
         for (var profile : java.util.List.of("reportedOwner", "reportedBen", "all18Owner", "all18Ben", "product-SEP_IRA-PRIMARY")) {
             checkDetailedChanges("I05null-MI-" + profile, StateTaxJurisdiction.MI, StateTaxJurisdiction.TX);
         }
@@ -339,11 +339,21 @@ class TaxConfigurationWorkspaceTest {
                 desktop.choose(StateIncomeTaxMode.FIFTY_STATES, NiitCalculationMode.ON);
                 desktop.apply();
                 assertFalse(controller.isArkansasProjectionRunning());
-                desktop.recalculate.fire();
-                assertTrue(desktop.status.getText().contains("Michigan only"), desktop.status::getText);
                 assertSame(original, controller.getAcceptedProjectionSnapshot());
                 assertFalse(controller.currentProjectionDeterministicallyApplicable());
                 desktop.verifyFrozenRole(controller, original);
+                desktop.recalculate.fire();
+                assertTrue(controller.isArkansasProjectionRunning(), desktop.status::getText);
+            });
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+            while (controller.isArkansasProjectionRunning() && System.nanoTime() < deadline) pulses();
+            fx(() -> {
+                var modeled = controller.getAcceptedProjectionSnapshot();
+                assertNotSame(original, modeled, desktop.status::getText);
+                assertTrue(controller.currentProjectionDeterministicallyApplicable());
+                assertEquals(original.annual().schemaVersion(), modeled.annual().schemaVersion());
+                assertEquals(NiitCalculationMode.ON, modeled.restoreInputs().getIndependentTaxPolicy().options().niitMode());
+                desktop.verifyFrozenRole(controller, modeled);
             });
         }
     }
@@ -397,7 +407,7 @@ class TaxConfigurationWorkspaceTest {
                 for (boolean commit : new boolean[]{false, true}) {
                     desktop.residence(StateTaxJurisdiction.AR);
                     policy.getSelectionModel().selectLast();
-                    assertTrue(desktop.availability().contains("Michigan only"));
+                    assertTrue(desktop.availability().contains("Arkansas"));
                     desktop.choose(StateIncomeTaxMode.OFF, NiitCalculationMode.ON);
                     assertEquals(initial, CompleteProjectionSnapshot.freeze(plan));
                     if (commit) desktop.apply();
@@ -412,7 +422,7 @@ class TaxConfigurationWorkspaceTest {
     }
 
     @Test
-    void detailedPensionWithNiitRemainsRefused() throws Exception {
+    void detailedPensionWithNiitPublishesTheAssumption() throws Exception {
         var plan = new CompatibilityFixtures(directory).create("I06-MI-indMI").plan();
         try (var session = new TaxCompatibilityTest.Session(directory, true)) {
             var controller = session.controller;
@@ -423,8 +433,10 @@ class TaxConfigurationWorkspaceTest {
             while (controller.isArkansasProjectionRunning() && System.nanoTime() < deadline) pulses();
             fx(() -> {
                 assertFalse(controller.isArkansasProjectionRunning());
-                assertNull(controller.getAcceptedProjectionSnapshot());
-                assertTrue(desktop.status.getText().contains("Detailed state calculation unavailable"), desktop.status::getText);
+                var accepted = controller.getAcceptedProjectionSnapshot();
+                assertNotNull(accepted, desktop.status::getText);
+                assertTrue(accepted.independentTaxDisclosure().contains(CompleteProjectionSnapshot.PENSION_NIIT_DISCLOSURE));
+                desktop.verifyFrozenRole(controller, accepted);
                 assertEquals(NiitCalculationMode.ON, plan.getIndependentTaxPolicy().options().niitMode());
             });
         }

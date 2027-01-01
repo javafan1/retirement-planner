@@ -90,7 +90,11 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator forBoundedFederalNiit(FrozenNiitRules rules, BoundedNiitAuthority authority) {
-        return new TaxFundingCalculator(stateTaxService, true, StateLocalTaxPolicy.DISABLED,
+        return withoutStateLocalTax().withBoundedNiit(rules, authority);
+    }
+
+    public TaxFundingCalculator withBoundedNiit(FrozenNiitRules rules, BoundedNiitAuthority authority) {
+        return new TaxFundingCalculator(stateTaxService, true, stateLocalTaxPolicy,
                 new NiitPricing(NiitCalculationMode.ON, Objects.requireNonNull(rules),
                         Objects.requireNonNull(authority), false));
     }
@@ -137,9 +141,10 @@ public final class TaxFundingCalculator {
     }
 
     public TaxFundingCalculator withAnnualPensions(IndependentPlanTaxPolicy policy, PensionIncomeResult pensions) {
-        if (!PensionNiitPolicy.applies(policy) || stateLocalTaxPolicy != StateLocalTaxPolicy.DISABLED
+        if (!PensionNiitPolicy.applies(policy)
+                || policy.detailedRequested() != (stateLocalTaxPolicy == StateLocalTaxPolicy.ENABLED)
                 || explicitNiitMode().orElse(null) != NiitCalculationMode.ON) {
-            throw new IllegalArgumentException("Pension exclusion requires independent federal or estimator NIIT.");
+            throw new IllegalArgumentException("Pension exclusion requires matching independent NIIT pricing.");
         }
         return new TaxFundingCalculator(stateTaxService, canonicalTrialReceipts,
                 stateLocalTaxPolicy, niit, Objects.requireNonNull(pensions));

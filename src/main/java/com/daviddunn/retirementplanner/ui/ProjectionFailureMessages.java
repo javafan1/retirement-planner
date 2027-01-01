@@ -53,9 +53,12 @@ public final class ProjectionFailureMessages {
         }
         var reason = Objects.toString(failure.getMessage(), "Review the plan inputs.");
         var policy = plan.getIndependentTaxPolicy();
-        if (policy != null && policy.detailedWithoutNiit()
+        if (policy != null && policy.detailedRequested()
                 && com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY.equals(reason)) {
             var state = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
+            if (state == StateTaxJurisdiction.AR) {
+                return "Arkansas requires its controlled state calculation. This independent configuration is unavailable.";
+            }
             if (state.usesNoGeneralIndividualIncomeTaxModel() && plan.getHousehold().hasSpouse()) {
                 return "Detailed calculation for " + state.displayName() + " with joint filing requires both spouses "
                         + "to survive, one primary domestic single-life annuity and primary Traditional IRA, Roth IRA "

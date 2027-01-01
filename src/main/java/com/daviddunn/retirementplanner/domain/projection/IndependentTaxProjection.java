@@ -19,8 +19,10 @@ import com.daviddunn.retirementplanner.domain.roth.RothConversionFrequency;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStopRule;
 import com.daviddunn.retirementplanner.domain.roth.RothConversionStrategy;
 import com.daviddunn.retirementplanner.domain.rules.FilingStatus;
+import com.daviddunn.retirementplanner.domain.tax.BoundedNiitAuthority;
 import com.daviddunn.retirementplanner.domain.tax.IndependentPlanTaxPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode;
+import com.daviddunn.retirementplanner.domain.tax.PensionNiitPolicy;
 import com.daviddunn.retirementplanner.domain.tax.NiitUnsupportedInputException;
 import com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode;
 import com.daviddunn.retirementplanner.domain.tax.TaxCalculationOptions;
@@ -65,7 +67,16 @@ public final class IndependentTaxProjection {
                 && niitScope(plan).orElse(null) == FederalScope.BOUNDED;
     }
 
-    // T04 shares the federal classification, but keeps the estimator's V4 replay contract.
+    /** V4 Detailed preserves strict ordinary histories. Mixed products alone establish
+     * bounded pricing only within a supported Detailed succession profile. */
+    public static boolean usesBoundedDetailedNiit(RetirementPlan plan) {
+        var policy = plan.getIndependentTaxPolicy();
+        return policy != null && policy.detailedRequested() && policy.options().niitMode() == NiitCalculationMode.ON
+                && (ProjectionEngine.hasExcludedOpeningSource(plan) || DetailedRetirementProfile.select(plan).isPresent())
+                && niitScope(plan).orElse(null) == FederalScope.BOUNDED;
+    }
+
+    // V4 state calculations share federal source classification, not federal dispatch.
     static java.util.Optional<FederalScope> niitScope(RetirementPlan plan) {
         var death = FederalRetirementDecision.exposedDeath(plan);
         boolean specialist = hasSpecialistProducts(plan);
@@ -183,12 +194,16 @@ public final class IndependentTaxProjection {
         var policy = Objects.requireNonNull(plan.getIndependentTaxPolicy(), "Independent tax policy required.");
         var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
         policy.requireSupported(residence);
+        // Profile selection can reject a pension origin even before the first payment.
+        if (policy.detailedRequested() && PensionNiitPolicy.applies(policy)) {
+            PensionNiitPolicy.requireSupported(policy, plan.getHousehold());
+        }
         var retirement = DetailedRetirementProfile.select(plan);
         if (retirement.isPresent()) {
             DetailedAdapters.SERVICE.requireRetirement(residence, retirement.get());
             return;
         }
-        if (policy.detailedWithoutNiit() && !sharedDetailedProfile(plan) && residence != StateTaxJurisdiction.MI) {
+        if (policy.detailedRequested() && !sharedDetailedProfile(plan) && residence != StateTaxJurisdiction.MI) {
             throw new UnsupportedOperationException(IndependentPlanTaxPolicy.MICHIGAN_PROFILE_ONLY);
         }
     }
@@ -204,10 +219,16 @@ public final class IndependentTaxProjection {
         }
         boolean federalOnly = options.stateMode() == StateIncomeTaxMode.OFF;
         boolean modeled = options.niitMode() == NiitCalculationMode.ON;
+        if (modeled && niitRules == null) throw new IllegalArgumentException("NIIT requires frozen rules.");
         if (!modeled && niitRules != null) throw new IllegalArgumentException("NIIT off cannot bind NIIT rules.");
         var funding = new TaxFundingCalculator();
+        if (usesBoundedDetailedNiit(plan)) {
+            funding = funding.withBoundedNiit(niitRules, new BoundedNiitAuthority(plan.getAccountPortfolio().getAccounts()));
+        } else {
+            funding = modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF);
+        }
         var engine = ProjectionEngine.forFrozenIndependentTaxPolicy(
-                modeled ? funding.withFrozenNiitRules(niitRules) : funding.withNiitMode(NiitCalculationMode.OFF),
+                funding,
                 governmentRules, federalOnly && !modeled && ProjectionEngine.needsOwnerAccessibleSuccessorPolicy(plan));
         requireCapability(plan, options);
         if (federalOnly && modeled) return engine.projectIndependentStrict(plan, null);
@@ -220,7 +241,7 @@ public final class IndependentTaxProjection {
         if (policy != null && options.equals(policy.options()) && DetailedRetirementProfile.select(plan).isPresent()) {
             return engine.projectDetailedRetirement(plan);
         }
-        if (policy != null && options.equals(policy.options()) && policy.detailedWithoutNiit() && sharedDetailedProfile(plan)) {
+        if (policy != null && options.equals(policy.options()) && policy.detailedRequested() && sharedDetailedProfile(plan)) {
             if (FederalRetirementCapability.select(plan, engine) != FederalRetirementCapability.Profile.ORDINARY
                     || engine.federalRetirementDecision(plan).status()
                             != FederalRetirementDecision.Status.NO_FEDERAL_SUCCESSION_REQUIRED) {
@@ -281,7 +302,7 @@ public final class IndependentTaxProjection {
         }
 
         if (ordinarySingleIra(plan) || policy != null && options.equals(policy.options())
-                && policy.detailedWithoutNiit()
+                && policy.detailedRequested()
                 && (sharedZeroAnnuity(plan) || DetailedRetirementProfile.select(plan).isPresent())) return;
 
         var accounts = plan.getAccountPortfolio().getAccounts();
@@ -289,13 +310,15 @@ public final class IndependentTaxProjection {
         var conversion = plan.getRothConversionRequest();
         boolean converts = conversion != null && conversion.isEnabled();
 
-        if (plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
+        boolean independentDetailed = policy != null && options.equals(policy.options()) && policy.detailedRequested();
+        if (!independentDetailed && plan.getFinancialCalculationMode() != FinancialCalculationMode.ADVANCED) {
             throw new UnsupportedOperationException("Independent execution requires the existing explicit Advanced retirement profile.");
         }
         if (options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && accounts.stream().anyMatch(account ->
                 account.getType().getTaxTreatment() == TaxTreatment.TAXABLE && account.getCurrentBalance().signum() > 0)) {
             // Michigan only (jurisdiction validated above). Brokerage proceeds have unknown gains.
-            if (options.niitMode() == NiitCalculationMode.OFF && ordinarySingle(plan)
+            if ((options.niitMode() == NiitCalculationMode.OFF || independentDetailed && usesBoundedDetailedNiit(plan))
+                    && ordinarySingle(plan)
                     && plan.getPlanningAssumptions().getWithdrawalAssumptions().getWithdrawalStrategyType()
                             == WithdrawalStrategyType.TAXABLE_FIRST
                     && (!converts || conversion.getStrategy() == RothConversionStrategy.FIXED_AMOUNT

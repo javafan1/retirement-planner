@@ -28,7 +28,7 @@ public enum DetailedRetirementProfile {
 
     public static Optional<DetailedRetirementProfile> select(RetirementPlan plan) {
         var policy = plan.getIndependentTaxPolicy();
-        if (policy == null || !policy.detailedWithoutNiit()) return Optional.empty();
+        if (policy == null || !policy.detailedRequested()) return Optional.empty();
         var conversion = plan.getRothConversionRequest();
         boolean enabled = conversion != null && conversion.isEnabled();
         var benefits = plan.getConditionalBenefits();

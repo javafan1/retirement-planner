@@ -109,6 +109,16 @@ class OrdinaryDetailedTaxTest {
         assertTrue(failure.result().estimatedIncomeTax().isEmpty());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"I05-GA-couplePrimaryDies", "I05-FL-coupleSpouseDies"})
+    void originalIraPairUsesTheExistingSuccessionProfile(String id) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, id);
+        IndependentTaxProjection.requireDetailedProfile(plan);
+        assertEquals(DetailedRetirementProfile.DIRECT_IRA, DetailedRetirementProfile.select(plan).orElseThrow());
+        var done = assertInstanceOf(ProjectionExecutionResult.Completed.class, execute(plan));
+        assertEquals(0, new BigDecimal("863611.98").compareTo(done.completedYears().getLast().getEndingInvestableAssets()));
+    }
+
     @Test
     void openingDistributionDoesNotInheritOrdinaryAdmission() throws Exception {
         var plan = CompatibilityFixtures.planForResults(scratch, "I05-AZ-single");
@@ -120,7 +130,7 @@ class OrdinaryDetailedTaxTest {
     @ParameterizedTest
     @ValueSource(strings = {"I05-IL-positive", "I05-IL-positiveBelow", "I05-IL-positivePension", "I05-FL-singlePension",
             "I05-PA-singleSS", "I05-IL-singleBroker", "I05-NC-singleCondDate", "I05-AL-singleConvert",
-            "I05-AZ-singleSched", "I05-GA-couplePrimaryDies", "I05-FL-coupleSpouseDies",
+            "I05-AZ-singleSched", "I05-GA-couplePrimaryDiesRmdConvert", "I05-FL-coupleSpouseDiesRmdConvert",
             "I05-IA-product-SEP_IRA-PRIMARY", "I05-AL-product-TRADITIONAL_401K-PRIMARY",
             "I05-AL-product-ROLLOVER_IRA-PRIMARY", "I05-AR-single", "I05-CA-single"})
     void advancedModeCannotBypassProfile(String id) throws Exception {

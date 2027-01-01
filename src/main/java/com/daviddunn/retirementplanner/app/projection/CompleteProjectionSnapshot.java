@@ -140,10 +140,12 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             }
         }
 
-        /** V4 estimator coverage follows the frozen source inventory. V10 binds its scope explicitly. */
+        /** V4 state coverage follows the frozen source inventory. V10 binds its scope explicitly. */
         public boolean usesBoundedNiit() {
             return scope == IndependentTaxProjection.FederalScope.BOUNDED
-                    || estimator != null && niitRules != null && IndependentTaxProjection.usesBoundedEstimatorNiit(plan());
+                    || niitRules != null && (estimator != null
+                    ? IndependentTaxProjection.usesBoundedEstimatorNiit(plan())
+                    : IndependentTaxProjection.usesBoundedDetailedNiit(plan()));
         }
 
         public static FrozenIndependentTaxInputs decode(String document) {
@@ -411,19 +413,33 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
         }
         if (federalOnly()) return independentFederalNiit() ? "State income tax: OFF | NIIT: CALCULATED" + pensionDisclosure(restoreInputs())
                 : "State income tax: OFF | NIIT: Not Modeled";
-        boolean modeled = provenance.equals(INDEPENDENT_MICHIGAN_NIIT_POLICY);
+        var inputs = restoreInputs();
+        boolean modeled = inputs.getIndependentTaxPolicy().options().niitMode()
+                == com.daviddunn.retirementplanner.domain.tax.NiitCalculationMode.ON;
         var residence = annual.years().getFirst().state().jurisdiction();
         String disclosure = "State income tax: Detailed State Calculations | " + residence.displayName() + " | NIIT: "
                 + (modeled ? "CALCULATED" : "Not Modeled");
+        if (modeled) {
+            boolean bounded = annual.years().getFirst().sources().stream()
+                    .anyMatch(source -> source.niit() != null && source.niit().boundedExclusions() != null);
+            disclosure += bounded ? " (limited scope)" : " (strict)";
+            if (bounded) {
+                if (hasFundedBrokerage(inputs)) {
+                    disclosure += " | Brokerage basis is unknown. Withdrawals are gross proceeds. Gains may be taxable.";
+                }
+                disclosure += " | Excluded investment income and unclassified cash or retained growth can affect "
+                        + "federal and state tax, MAGI, NIIT, Medicare and IRMAA.";
+            }
+        }
         if (independentDetailedSuccession() && annual.years().getFirst().state().michigan() != null) {
             disclosure += " | Unverified successor distributions receive no Michigan retirement deduction."
                     + " Original accounts are assessed separately.";
         }
-        if (!modeled && hasFundedBrokerage(restoreInputs())) {
+        if (!modeled && hasFundedBrokerage(inputs)) {
             return disclosure + " | Brokerage basis is unknown. Unmodeled income and gains are excluded."
                     + " Actual federal and " + residence.displayName() + " tax and MAGI may differ. NIIT may apply.";
         }
-        return disclosure;
+        return disclosure + pensionDisclosure(inputs);
     }
 
     public static CompleteProjectionSnapshot captureIndependentTaxPolicy(UUID owner, FrozenIndependentTaxInputs inputs,
@@ -441,13 +457,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             com.daviddunn.retirementplanner.domain.projection.ProjectionExecutionResult.Completed completed) {
         if (inputs.estimator() != null) return inputs.niitRules() == null ? INDEPENDENT_ESTIMATOR_POLICY : ESTIMATOR_NIIT_POLICY;
         var plan = inputs.plan();
-        if (plan.getIndependentTaxPolicy().detailedWithoutNiit()) {
+        var policy = plan.getIndependentTaxPolicy();
+        if (policy.detailedRequested()) {
             var residence = plan.getPlanningAssumptions().getStateTaxAssumptions().jurisdiction();
-            return residence == StateTaxJurisdiction.MI ? INDEPENDENT_MICHIGAN_POLICY
-                    : "INDEPENDENT_" + residence.name() + "_DETAILED_NIIT_OFF_V1";
+            if (residence == StateTaxJurisdiction.MI) {
+                return policy.detailedWithoutNiit() ? INDEPENDENT_MICHIGAN_POLICY : INDEPENDENT_MICHIGAN_NIIT_POLICY;
+            }
+            return "INDEPENDENT_" + residence.name() + "_DETAILED_NIIT_" + policy.options().niitMode() + "_V1";
         }
-        if (plan.getIndependentTaxPolicy().options().stateMode()
-                == com.daviddunn.retirementplanner.domain.tax.StateIncomeTaxMode.FIFTY_STATES) return INDEPENDENT_MICHIGAN_NIIT_POLICY;
         var evidence = Objects.requireNonNull(completed.federalOnly());
         boolean niit = inputs.niitRules() != null;
         if (evidence.modelsNiit() != niit) throw new IllegalArgumentException("Independent federal NIIT evidence differs from its policy.");
@@ -483,11 +500,14 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             return RetainedProjectionSnapshot.captureFederalOnly(completed);
         }
         var expected = inputs.plan().getPlanningAssumptions().getStateTaxAssumptions();
+        boolean bounded = inputs.usesBoundedNiit();
         if (completed.federalOnly() != null || completed.completedYears().stream().anyMatch(year ->
                 year.stateTaxCalculation().map(state -> state.jurisdiction() != expected.jurisdiction()
                         || state.calculationMethod() != expected.calculationMethod()
                         || state.calculationStatus() != StateTaxCalculationStatus.CALCULATED
                         || state.incomeTax().compareTo(year.getStateIncomeTax()) != 0).orElse(true)
+                || year.getIncomeSources().stream().flatMap(source -> source.niit().stream())
+                        .anyMatch(receipt -> (receipt.boundedExclusions() != null) != bounded)
                 || year.getIncomeSources().stream().anyMatch(source -> source.calculationMode().isPresent())
                 || year.getIncomeSources().stream().filter(source -> source.niit().isPresent()).count()
                         != (inputs.niitRules() == null ? 0 : 1))) {
@@ -544,7 +564,7 @@ public record CompleteProjectionSnapshot(int version, UUID id, UUID owner, UUID 
             throw new IllegalArgumentException("Incomplete or oversized projection context.");
         if (!digest(inputsDocument).equals(inputDigest)) throw new IllegalArgumentException("Projection input digest mismatch.");
         if (version != FROZEN_ADVANCED_BOUNDED_NIIT_VERSION && version != FROZEN_INDEPENDENT_FEDERAL_VERSION
-                && !(version == INDEPENDENT_FEDERAL_NIIT_VERSION && ESTIMATOR_NIIT_POLICY.equals(provenance))
+                && version != INDEPENDENT_FEDERAL_NIIT_VERSION
                 && annual.years().stream()
                 .flatMap(year -> year.sources().stream()).anyMatch(source -> source.niit() != null
                         && source.niit().boundedExclusions() != null)) {

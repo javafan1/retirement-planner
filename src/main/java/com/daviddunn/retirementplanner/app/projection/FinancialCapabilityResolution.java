@@ -226,7 +226,8 @@ public record FinancialCapabilityResolution(
                     Boundary.JURISDICTION, "No production calculator for " + facts.residence().name());
         } else {
             try {
-                ConditionalBenefitAdmission.requireDeterministicSupported(plan, modelsNiit);
+                if (IndependentTaxProjection.usesBoundedDetailedNiit(plan)) niit = Niit.BOUNDED;
+                ConditionalBenefitAdmission.requireDeterministicSupported(plan, modelsNiit, niit == Niit.BOUNDED);
             } catch (NiitUnsupportedInputException | ConditionalBenefitAdmission.UnsupportedExecutionException refusal) {
                 return new FinancialCapabilityResolution(policy, facts, entry, state, niit, Optional.empty(),
                         Boundary.SOURCE, refusal.getMessage());

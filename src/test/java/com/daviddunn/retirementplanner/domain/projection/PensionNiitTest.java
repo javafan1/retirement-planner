@@ -27,7 +27,8 @@ class PensionNiitTest {
     @TempDir Path folder;
 
     private RetirementPlan plan(String route, String profile) throws Exception {
-        return CompatibilityFixtures.planForResults(folder, route + "-MI-" + profile);
+        var state = route.startsWith("I06") && profile.startsWith("positive") ? "-FL-" : "-MI-";
+        return CompatibilityFixtures.planForResults(folder, route + state + profile);
     }
 
     private static void money(String expected, BigDecimal actual) {
@@ -57,9 +58,9 @@ class PensionNiitTest {
             var expectedEnd = y.getBeginningInvestableAssets().add(y.getInvestmentGrowth()).add(y.getGuaranteedIncome())
                     .subtract(y.getHouseholdCashSettlement().ordinaryExpenses()).subtract(y.getAnnualMedicarePremium())
                     .subtract(y.getTotalIncomeTax());
-            // Federal tax funding converges within one cent. Estimator cash settlement is exact.
+            // Federal and Detailed tax funding converge within one cent. Estimator cash settlement is exact.
             var difference = expectedEnd.subtract(y.getEndingInvestableAssets()).abs();
-            assertTrue(difference.compareTo(y.stateLocalTaxesDisabled() ? new BigDecimal("0.01") : ZERO) <= 0,
+            assertTrue(difference.compareTo(y.basicEstimatedStateTax().isPresent() ? ZERO : new BigDecimal("0.01")) <= 0,
                     difference::toPlainString);
             for (var s : y.getIncomeSources()) {
                 if (s.kind() != IncomeSourceAttribution.Kind.PENSION) continue;
@@ -72,7 +73,8 @@ class PensionNiitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I02bas", "I02null", "I02adv", "I04bas", "I04null", "I04adv"})
+    @ValueSource(strings = {"I02bas", "I02null", "I02adv", "I04bas", "I04null", "I04adv",
+            "I06bas", "I06null", "I06adv"})
     void ordinaryAndSurvivorIncome(String route) throws Exception {
         for (String profile : List.of("singlePension", "singlePensionClass", "singleMultiPension", "coupleBothPension")) {
             var y = run(plan(route, profile), false).getFirst();
@@ -125,7 +127,7 @@ class PensionNiitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I02", "I04"})
+    @ValueSource(strings = {"I02", "I04", "I06"})
     void inactivePensionAndUnsupportedOrigins(String route) throws Exception {
         for (String profile : List.of("single", "positive", "couplePrimaryDiesPensionSurv")) {
             var plan = plan(route, profile);
@@ -145,7 +147,7 @@ class PensionNiitTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"I02", "I04"})
+    @ValueSource(strings = {"I02", "I04", "I06"})
     void pensionMovesMagiAcrossThresholdWithoutIncreasingInvestmentIncome(String route) throws Exception {
         // Same annuity, conversion and Brokerage funding. Only the monthly pension changes.
         for (int monthly : List.of(2999, 3000, 3001, 4000)) {

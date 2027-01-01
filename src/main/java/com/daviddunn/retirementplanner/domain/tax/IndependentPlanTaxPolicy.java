@@ -25,6 +25,10 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
         return options.stateMode() == StateIncomeTaxMode.ESTIMATOR && options.niitMode() == NiitCalculationMode.OFF;
     }
 
+    public boolean detailedRequested() {
+        return options.stateMode() == StateIncomeTaxMode.FIFTY_STATES;
+    }
+
     public boolean detailedWithoutNiit() {
         return options.stateMode() == StateIncomeTaxMode.FIFTY_STATES && options.niitMode() == NiitCalculationMode.OFF;
     }
@@ -32,7 +36,7 @@ public record IndependentPlanTaxPolicy(int version, TaxCalculationOptions option
     /** Jurisdiction check only. The detailed worker also checks the actual household and source inventory. */
     public void requireSupported(StateTaxJurisdiction residence) {
         if (options.stateMode() != StateIncomeTaxMode.FIFTY_STATES || residence == StateTaxJurisdiction.MI) return;
-        if (!detailedWithoutNiit() || !residence.productionAdmitted() || residence == StateTaxJurisdiction.AR) {
+        if (!residence.productionAdmitted() || residence == StateTaxJurisdiction.AR) {
             throw new UnsupportedOperationException(MICHIGAN_PROFILE_ONLY);
         }
     }

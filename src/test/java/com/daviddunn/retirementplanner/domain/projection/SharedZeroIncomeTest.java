@@ -4,6 +4,7 @@ import com.daviddunn.retirementplanner.app.projection.CompleteProjectionSnapshot
 import com.daviddunn.retirementplanner.domain.benefit.BenefitFixtures;
 import com.daviddunn.retirementplanner.domain.benefit.ConditionalBenefitDefinition.PersonReference;
 import com.daviddunn.retirementplanner.domain.financial.AccountFactory;
+import com.daviddunn.retirementplanner.domain.financial.Expense;
 import com.daviddunn.retirementplanner.domain.income.IncomeSourceAttribution;
 import com.daviddunn.retirementplanner.domain.income.Pension;
 import com.daviddunn.retirementplanner.domain.income.RetirementIncomeSourceOrigin;
@@ -77,9 +78,53 @@ class SharedZeroIncomeTest {
         assertEquals(before, CompleteProjectionSnapshot.freeze(plan));
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "I05,409838.95,14109.60,75829.35", "I06,414693.26,17580.00,77213.26"})
+    void deferredTaxFundingRepricesTheMedicareTier(String route, BigDecimal magi, BigDecimal premium,
+            BigDecimal tax) throws Exception {
+        var plan = CompatibilityFixtures.planForResults(scratch, route + "-FL-positive");
+        // Brokerage is exhausted by spending. Only the IRA can pay the incremental tax.
+        var brokerage = plan.getAccountPortfolio().getAccounts().getLast();
+        assertEquals(AccountType.BROKERAGE, brokerage.getType());
+        brokerage.setCurrentBalance(new BigDecimal("1000"));
+        plan.getHousehold().addExpense(new Expense("Additional spending", new BigDecimal("15350")));
+        boolean modeled = route.equals("I06");
+        var frozen = new CompleteProjectionSnapshot.FrozenIndependentTaxInputs(CompleteProjectionSnapshot.freeze(plan),
+                BasicEstimatedGovernmentRules.captureBundled(), modeled
+                        ? com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled() : null);
+        var completed = assertInstanceOf(ProjectionExecutionResult.Completed.class, frozen.execute());
+        var year = completed.completedYears().getFirst();
+        assertEquals(magi, year.getAdjustedGrossIncome().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertEquals(premium, year.getAnnualMedicarePremium());
+        assertEquals(tax, year.getTaxFundingWithdrawal().setScale(2, java.math.RoundingMode.HALF_UP));
+        assertEquals(0, year.getStateIncomeTax().signum());
+        assertFalse(year.stateLocalTaxesDisabled());
+        var sources = year.getIncomeSources();
+        assertTrue(sources.stream().anyMatch(s -> s.purpose() == IncomeSourceAttribution.Purpose.CASH_FLOW
+                && s.account().orElseThrow().type() == AccountType.BROKERAGE && s.modeledTaxableAmount().isEmpty()));
+        assertTrue(sources.stream().anyMatch(s -> s.purpose() == IncomeSourceAttribution.Purpose.TAX_FUNDING
+                && s.account().orElseThrow().type() == AccountType.TRADITIONAL_IRA));
+        var receipts = sources.stream().flatMap(s -> s.niit().stream()).toList();
+        assertEquals(modeled ? 1 : 0, receipts.size());
+        if (modeled) {
+            assertTrue(receipts.getFirst().boundedExclusions().brokerage());
+            assertEquals(new BigDecimal("218.88"), receipts.getFirst().tax());
+        }
+    }
+
     @Test
     void onlyTheSharedZeroIncomeProfilesQualify() throws Exception {
-        for (var id : List.of("I06-TX-positive", "I05-AZ-positive", "I05-AR-positive", "I05-FL-annuity",
+        var texas = CompatibilityFixtures.planForResults(scratch, "I06-TX-positive");
+        assertThrows(IllegalArgumentException.class, () -> execute(texas)); // Frozen rules are mandatory.
+        var positive = assertInstanceOf(ProjectionExecutionResult.Completed.class,
+                IndependentTaxProjection.executeFrozen(texas, BasicEstimatedGovernmentRules.captureBundled().rules(),
+                        com.daviddunn.retirementplanner.domain.tax.FrozenNiitRules.captureBundled()));
+        var year = positive.completedYears().getFirst();
+        assertEquals(0, year.getStateIncomeTax().signum());
+        assertEquals(0, new BigDecimal("218.88").compareTo(year.getIncomeSources().stream()
+                .flatMap(source -> source.niit().stream()).findFirst().orElseThrow().tax()));
+        for (var id : List.of("I06-AZ-positive", "I05-AZ-positive", "I05-AR-positive", "I05-FL-annuity",
                 "I05-FL-singlePension", "I05-TX-positiveClean")) {
             var other = CompatibilityFixtures.planForResults(scratch, id);
             assertThrows(UnsupportedOperationException.class, () -> execute(other), id);
